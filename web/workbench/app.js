@@ -40,20 +40,30 @@ const panelHead = (title, right = "") => `<div class="panel-head"><h2>${e(title)
 function loginView() {
   const setup = state.setup?.needsSetup;
   const signup = state.view === "register" || setup;
-  app.innerHTML = `<main id="content" class="login"><section class="panel">${wordmark()}
-    <h1>${setup ? "创建管理员账号" : signup ? "创建账号" : "登录工作台"}</h1>
-    <div id="notices">${notices()}</div>
-    <form id="login" data-register="${Boolean(signup)}">
-      ${field("login-name", "账号", { required:true, extra:'autocomplete="username" maxlength="64"' })}
-      ${field("login-password", "密码", { required:true, type:"password", extra:`autocomplete="${signup ? "new-password" : "current-password"}" ${signup ? 'minlength="10"' : ""}` })}
-      <button class="button primary" type="submit">${signup ? "创建账号" : "登录"}</button>
-    </form>
-    ${state.setup?.signupEnabled && !setup ? button(signup ? "返回登录" : "创建账号", "toggle-login", { kind:"text" }) : ""}
-  </section></main>`;
+  app.innerHTML = `<div class="login-shell">
+    <header class="topbar">${wordmark("/work/")}${themeButton()}</header>
+    <main id="content" class="login"><section class="panel" aria-labelledby="login-heading">
+      <h1 id="login-heading">${setup ? "创建管理员账号" : signup ? "创建账号" : "登录工作台"}</h1>
+      <div id="notices">${notices()}</div>
+      <form id="login" method="post" data-register="${Boolean(signup)}">
+        ${field("login-name", "账号", { required:true, extra:'autocomplete="username" maxlength="64"' })}
+        ${field("login-password", "密码", { required:true, type:"password", extra:`autocomplete="${signup ? "new-password" : "current-password"}" ${signup ? 'minlength="10"' : ""}` })}
+        <button class="button primary" type="submit">${signup ? "创建账号" : "登录"}</button>
+      </form>
+      ${state.setup?.signupEnabled && !setup ? button(signup ? "返回登录" : "创建账号", "toggle-login", { kind:"text" }) : ""}
+    </section></main>
+  </div>`;
+}
+
+function themeButton() {
+  const dark = themeMeta.content === "dark";
+  return `<button type="button" id="theme-toggle" class="button theme-button" data-action="toggle-theme" aria-label="深色主题"
+    aria-pressed="${dark}" title="${dark ? "切换为浅色主题" : "切换为深色主题"}">
+    <span class="theme-to-dark">${icon("moon")}</span><span class="theme-to-light">${icon("sun")}</span>
+  </button>`;
 }
 
 function topbar() {
-  const dark = themeMeta.content === "dark";
   const name = state.user.name;
   const avatar = `<span class="avatar" aria-hidden="true">${e(Array.from(name)[0]?.toUpperCase() || "")}</span>`;
   const account = `<div class="account-panel" id="account-panel" ${supportsPopover ? 'popover="auto"' : ""}>
@@ -66,10 +76,7 @@ function topbar() {
       <div class="space-control"><label for="space" class="sr-only">工作空间</label>
         <select id="space" title="${e(state.space?.name || "工作空间")}">${opt("", "选择空间", state.space?.id)}${state.spaces.map(item => opt(item.id,item.name,state.space?.id)).join("")}<option value="new">新建工作空间</option></select>
       </div>
-      <button type="button" id="theme-toggle" class="button theme-button" data-action="toggle-theme" aria-label="深色主题"
-        aria-pressed="${dark}" title="${dark ? "切换为浅色主题" : "切换为深色主题"}">
-        <span class="theme-to-dark">${icon("moon")}</span><span class="theme-to-light">${icon("sun")}</span>
-      </button>
+      ${themeButton()}
       ${supportsPopover
         ? `<button type="button" class="button account-trigger" popovertarget="account-panel" aria-label="账户">${avatar}</button>${account}`
         : `<details class="account"><summary class="account-trigger" aria-label="账户">${avatar}</summary>${account}</details>`}

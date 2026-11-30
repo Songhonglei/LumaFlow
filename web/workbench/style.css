@@ -214,11 +214,20 @@ input[type=checkbox] { width:18px;height:18px; min-height:0; accent-color:var(--
 .submission-error { margin-block:14px 0; }
 .submission-actions { position:sticky; inset-block-end:0; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 16px; padding:12px 22px; background:var(--paper); border-block-start:1px solid var(--line); border-radius:0 0 var(--radius) var(--radius); }
 .submission-actions > .button { min-height:48px; min-inline-size:110px; }
-.login { min-height:100dvh; display:grid; place-items:center; padding:20px; }
-.login .panel { width:min(100%,450px); padding:28px; }
-.login .wordmark { color:var(--ink); padding:0; margin-bottom:23px; }
-.login h1 { font-size:1.8rem; margin-bottom:17px; }
+.login-shell { min-height:100dvh; display:grid; grid-template:"topbar" auto "content" 1fr / minmax(0,1fr); }
+.login-shell .topbar { --topbar-height:60px; }
+.login {
+  grid-area:content; display:grid; place-items:center; padding:24px 16px;
+  background:linear-gradient(145deg,var(--nav-top),var(--nav) 58%,var(--bg));
+}
+.login .panel {
+  width:min(100%,420px); padding:clamp(20px,5vw,32px);
+  box-shadow:0 12px 30px color-mix(in srgb,var(--ink) 9%,transparent);
+}
+.login h1 { font-size:1.55rem; margin-bottom:18px; letter-spacing:-.025em; }
+.login input,.login .button.primary { min-height:46px; }
 .login .button.primary { width:100%; margin-top:16px; }
+.login .button.text { margin-top:8px; }
 .designer { display:grid; grid-template-columns:156px minmax(265px,1fr) minmax(270px,315px); align-items:start; gap:14px; }
 .toolbox { padding:12px; display:grid; gap:5px; }
 .toolbox h2 { padding:6px; font-size:1rem; }

@@ -42,7 +42,7 @@ const paths = {
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
 };
 export const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths[name] || paths.files}</svg>`;
-export const wordmark = () => `<a class="wordmark" href="#home"><span class="brand-icon">${icon("logo")}</span>Luma Flow</a>`;
+export const wordmark = (href = "#home") => `<a class="wordmark" href="${e(href)}"><span class="brand-icon">${icon("logo")}</span>Luma Flow</a>`;
 export function button(label, action, { kind = "secondary", id = "", glyph = "", extra = "" } = {}) {
   return `<button type="button" class="button ${kind}" data-action="${action}" ${id ? `data-id="${e(id)}"` : ""} ${extra}>${glyph ? icon(glyph) : ""}${e(label)}</button>`;
 }
