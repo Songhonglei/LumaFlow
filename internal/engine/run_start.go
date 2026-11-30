@@ -117,7 +117,7 @@ func (e *Engine) startWorkflowDefinition(ctx context.Context, wf domain.Workflow
 // artifacts) after every node is initialized and before it is persisted.
 func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.WorkflowDefinition, input string, repositories []domain.RepositoryContext, executionContext domain.TelemetryContext, workspace bool, seed func(*domain.Run), stableID ...string) (domain.Run, error) {
 	if wf.Business && len(stableID) == 0 {
-		return domain.Run{}, fmt.Errorf("use the LumaLoop business entry point")
+		return domain.Run{}, fmt.Errorf("use the Luma Flow business entry point")
 	}
 	if executionContext.IsEvolutionReplay() {
 		if err := e.validateEvolutionReplayDefinition(wf, repositories); err != nil {

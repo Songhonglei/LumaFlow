@@ -3,11 +3,14 @@ const signIn = document.querySelector("#sign-in");
 const submit = document.querySelector("#submit");
 const results = document.querySelector("#results");
 const message = document.querySelector("#message");
+const tabs = document.querySelector("#app-tabs");
+const panel = document.querySelector("#app-form");
+const emptyApps = document.querySelector("#no-app");
 const fieldArea = document.querySelector("#fields");
 const taskList = document.querySelector("#tasks");
 const details = document.querySelector("#details");
 let schema = [], requestKey = crypto.randomUUID();
-let spaceRevision = 0, appRevision = 0;
+let spaceRevision = 0, appRevision = 0, activeApp = "";
 
 async function api(endpoint, body, idempotencyKey) {
   const headers = {Accept:"application/json"};
@@ -26,18 +29,51 @@ function options(select, list) {
 async function showApps() {
   const revision = ++spaceRevision;
   const space = submit.elements.space.value;
+  activeApp = "";
+  tabs.hidden = panel.hidden = emptyApps.hidden = true;
+  details.replaceChildren();
+  taskList.replaceChildren();
   const apps = space ? await api(prefix + "/apps?projectId=" + encodeURIComponent(space)) : [];
   if (revision !== spaceRevision) return;
-  options(submit.elements.app,(apps || []).filter(item => item.flows?.length));
-  await showFlows();
-  if (revision === spaceRevision) await refresh();
+  const entries = (apps || []).filter(item => item.flows?.length);
+  tabs.replaceChildren(...entries.map((entry,index) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = "app-tab-" + index;
+    tab.dataset.app = entry.id;
+    tab.setAttribute("role","tab");
+    tab.textContent = entry.name;
+    tab.addEventListener("click",() => selectApp(tab).catch(showError));
+    return tab;
+  }));
+  emptyApps.hidden = entries.length > 0;
+  if (tabs.firstElementChild) {
+    tabs.hidden = panel.hidden = false;
+    await selectApp(tabs.firstElementChild);
+  }
+}
+
+async function selectApp(tab) {
+  if (tab.dataset.app === activeApp) return;
+  activeApp = tab.dataset.app;
+  for (const item of tabs.children) {
+    item.setAttribute("aria-selected",String(item === tab));
+    item.tabIndex = item === tab ? 0 : -1;
+  }
+  panel.setAttribute("aria-labelledby",tab.id);
+  details.replaceChildren();
+  taskList.replaceChildren();
+  schema = [];
+  options(submit.elements.flow,[]);
+  showFields();
+  await Promise.all([showFlows(),refresh()]);
 }
 
 async function showFlows() {
   const revision = ++appRevision;
-  const app = submit.elements.app.value;
-  const loading = app ? (await api(prefix + "/apps/" + encodeURIComponent(app) + "/workflows")).workflows : [];
-  if (revision !== appRevision || app !== submit.elements.app.value) return;
+  const app = activeApp;
+  const loading = (await api(prefix + "/apps/" + encodeURIComponent(app) + "/workflows")).workflows;
+  if (revision !== appRevision || app !== activeApp) return;
   schema = loading;
   options(submit.elements.flow,schema);
   showFields();
@@ -64,11 +100,10 @@ function showFields() {
 
 const statuses = {waiting:"待处理",running:"执行中",succeeded:"已完成",failed:"执行失败",needs_input:"待补充",cancelled:"已取消"};
 async function refresh() {
-  if (!submit.elements.app.value) {
-    taskList.replaceChildren();
-    return;
-  }
-  const records = await api(prefix + "/runs?" + new URLSearchParams({projectId:submit.elements.space.value, appId:submit.elements.app.value}));
+  const appId = activeApp, projectId = submit.elements.space.value;
+  if (!appId) return;
+  const records = await api(prefix + "/runs?" + new URLSearchParams({projectId,appId}));
+  if (activeApp !== appId || submit.elements.space.value !== projectId) return;
   taskList.replaceChildren(...(records || []).map(record => {
     const item = document.createElement("li");
     const link = document.createElement("button");
@@ -81,7 +116,9 @@ async function refresh() {
 }
 
 async function showDetails(id) {
+  const app = activeApp;
   const record = await api(prefix + "/runs/" + encodeURIComponent(id));
+  if (app !== activeApp) return;
   const title = document.createElement("h3");
   title.textContent = record.name;
   const state = document.createElement("p");
@@ -119,16 +156,23 @@ signIn.addEventListener("submit",async event => {
   catch (error) { showError(error); }
 });
 submit.elements.space.addEventListener("change",() => showApps().catch(showError));
-submit.elements.app.addEventListener("change",async () => {
-  try { await showFlows(); await refresh(); } catch (error) { showError(error); }
+tabs.addEventListener("keydown",event => {
+  const items = [...tabs.children];
+  const index = items.indexOf(event.target);
+  if (index < 0 || !["ArrowRight","ArrowLeft","Home","End"].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+    (index + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+  items[next].focus();
 });
 submit.elements.flow.addEventListener("change",showFields);
 document.querySelector("#refresh").addEventListener("click",() => refresh().catch(showError));
 submit.addEventListener("submit", async event => {
   event.preventDefault();
-  const button = submit.querySelector("button");
+  const button = submit.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
+    const app = activeApp;
     const release = schema.find(item => item.id === submit.elements.flow.value);
     if (!release) throw new Error("请选择流程");
     const input = {};
@@ -141,11 +185,11 @@ submit.addEventListener("submit", async event => {
         input[field.key] = field.type === "number" ? Number(control.value) : field.type === "boolean" ? control.value === "true" : control.value;
       }
     }
-    const run = await api(prefix + "/runs",{appId:submit.elements.app.value,releaseId:release.id,input},requestKey);
+    const run = await api(prefix + "/runs",{appId:app,releaseId:release.id,input},requestKey);
     requestKey = crypto.randomUUID();
     message.textContent = "任务已提交";
     await refresh();
-    await showDetails(run.id);
+    if (app === activeApp) await showDetails(run.id);
   } catch (error) { showError(error); }
   finally { button.disabled = false; }
 });

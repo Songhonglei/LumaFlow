@@ -1,4 +1,4 @@
-"""MySQL run-boundary acceptance. Run prepare, restart LumaLoop, then resume."""
+"""MySQL run-boundary acceptance. Run prepare, restart Luma Flow, then resume."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar

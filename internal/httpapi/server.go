@@ -233,7 +233,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		g.Use(basicAuth(basicUser, basicPass))
 	}
 	g.Use(d.runWriteGuard(), d.assetWriteGuard())
-	if os.Getenv("LUMALOOP_ENABLED") == "1" {
+	if os.Getenv("LUMAFLOW_ENABLED") == "1" {
 		business := registerBusinessWorkflow(g, d)
 		workbench, _ := fs.Sub(webassets.Files, "workbench")
 		g.GET("/work", func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, "/work/") })

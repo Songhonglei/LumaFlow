@@ -5,6 +5,7 @@ import "agentflow/internal/domain"
 type scriptConfiguration struct {
 	Node       domain.BusinessNode `json:"node"`
 	Connection Connection          `json:"connection"`
+	Defaults   map[string]any      `json:"defaults,omitempty"`
 }
 
 // The script is generated from validated definitions. User inputs and
@@ -64,7 +65,7 @@ def exchange(payload, method="POST", extra=None):
     if method == "GET" and payload:
         endpoint += ("&" if "?" in endpoint else "?") + urllib.parse.urlencode(payload, doseq=True)
     headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", **(extra or {})}
-    secret = os.getenv("LUMALOOP_CONNECTOR_TOKEN")
+    secret = os.getenv("LUMAFLOW_CONNECTOR_TOKEN")
     if secret:
         headers["Authorization"] = "Bearer " + secret
     body = None if method == "GET" else json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -97,7 +98,7 @@ def exchange(payload, method="POST", extra=None):
 def tool_call(fields):
     protocol = "2025-03-26"
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": protocol, "capabilities": {}, "clientInfo": {"name": "LumaLoop", "version": "0.1"}}}
+        "protocolVersion": protocol, "capabilities": {}, "clientInfo": {"name": "Luma Flow", "version": "0.1"}}}
     response, headers = exchange(init)
     result = response.get("result") or {}
     if not result:
@@ -114,7 +115,8 @@ def tool_call(fields):
         raise ValueError("MCP 工具执行失败")
     return result.get("structuredContent") or {"content": result.get("content", [])}
 
-fields = {key: reference(ref) for key, ref in node.get("mapping", {}).items()}
+fields = dict(config.get("defaults", {}))
+fields.update({key: reference(ref) for key, ref in node.get("mapping", {}).items()})
 kind = node["type"]
 route = None
 if kind == "script" and node["config"] == "negative_balances":
@@ -129,9 +131,10 @@ elif kind == "condition":
 elif kind == "mcp":
     output = tool_call(fields)
 elif kind == "llm":
+    options = {key: fields.pop(key) for key in ("temperature", "top_p", "max_tokens") if key in config.get("defaults", {})}
     messages = [{"role": "system", "content": node.get("prompt") or "仅根据输入数据给出简洁的审核说明。"},
                 {"role": "user", "content": json.dumps(fields, ensure_ascii=False)}]
-    result, _ = exchange({"model": connection["model"], "messages": messages, "stream": False})
+    result, _ = exchange({"model": connection["model"], "messages": messages, "stream": False, **options})
     try:
         output = {"text": result["choices"][0]["message"]["content"]}
         if not isinstance(output["text"], str):

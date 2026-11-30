@@ -1,6 +1,8 @@
-# LumaLoop
+# Luma Flow
 
-LumaLoop 基于腾讯 LoopForge，提供面向业务的流程设计、可配置工作台和自定义前台接入。使用方式见 [早期版本开发与接入](docs/lumaloop-alpha.md)。下方保留上游项目说明。
+Luma Flow 基于腾讯 LoopForge，提供面向业务的流程设计、可配置工作台和自定义前台接入。**V0.1** 是首个公开源码版本。 [源码启动与业务接入](docs/lumaflow-alpha.md) · [阶段总结与路线图](docs/lumaflow-progress.md)
+
+下方为上游 LoopForge 的平台说明。
 
 <p align="center">
   <picture>

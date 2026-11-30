@@ -27,7 +27,11 @@ func (r *BusinessWorkflowRepo) BusinessFlow(id string) (domain.BusinessFlow, err
 }
 
 func (r *BusinessWorkflowRepo) SaveBusinessFlow(flow domain.BusinessFlow) (domain.BusinessFlow, error) {
-	err := r.db.Transaction(func(tx *gorm.DB) error {
+	err := r.WithBusinessResources(flow.ProjectID, func(resources *BusinessWorkflowRepo) error {
+		if err := resources.CheckBusinessResources(flow, true); err != nil {
+			return err
+		}
+		tx := resources.db
 		var previous domain.BusinessFlow
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&previous, "id = ?", flow.ID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) && flow.Revision == 0 {
@@ -52,29 +56,39 @@ func (r *BusinessWorkflowRepo) SaveBusinessFlow(flow domain.BusinessFlow) (domai
 	return flow, err
 }
 
-func (r *BusinessWorkflowRepo) PublishBusinessFlow(id string, revision int, compile func(domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
+func (r *BusinessWorkflowRepo) PublishBusinessFlow(projectID, id string, revision int, compile func(*BusinessWorkflowRepo, domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
 	var release domain.BusinessRelease
-	err := r.db.Transaction(func(tx *gorm.DB) error {
+	err := r.WithBusinessResources(projectID, func(resources *BusinessWorkflowRepo) error {
+		tx := resources.db
 		var flow domain.BusinessFlow
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&flow, "id = ?", id).Error; err != nil {
 			return err
 		}
-		if flow.Revision != revision {
+		if flow.Revision != revision || flow.ProjectID != projectID {
 			return ErrBusinessRevision
 		}
+		if err := resources.CheckBusinessResources(flow, false); err != nil {
+			return err
+		}
+		var previous domain.BusinessRelease
 		if flow.Version > 0 {
-			err := tx.First(&release, "id = ?", fmt.Sprintf("%s-v%d", flow.ID, flow.Version)).Error
-			if err != nil {
+			if err := tx.First(&previous, "id = ?", fmt.Sprintf("%s-v%d", flow.ID, flow.Version)).Error; err != nil {
 				return err
 			}
-			if release.Definition.Revision == revision {
+			if previous.Definition.Revision == revision && len(sharedResourceIDs(flow)) == 0 {
+				release = previous
 				return nil
 			}
 		}
 		flow.Version++
-		wf, err := compile(flow)
+		wf, err := compile(resources, flow)
 		if err != nil {
 			return err
+		}
+		if previous.ID != "" && previous.Definition.Revision == revision &&
+			reflect.DeepEqual(previous.Workflow.BusinessResourcePins, wf.BusinessResourcePins) {
+			release = previous
+			return nil
 		}
 		release = domain.BusinessRelease{ID: wf.ID, FlowID: id, ProjectID: flow.ProjectID, Number: flow.Version, Definition: flow, Workflow: wf}
 		if err := tx.Create(&release).Error; err != nil {
@@ -120,16 +134,25 @@ func (r *BusinessWorkflowRepo) BusinessRun(id string) (domain.BusinessRun, error
 	return run, err
 }
 
-func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun) (domain.BusinessRun, error) {
-	err := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&run).Error
-	if err != nil {
-		return run, err
-	}
+func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun, definition domain.BusinessFlow) (domain.BusinessRun, error) {
 	var saved domain.BusinessRun
-	err = r.db.First(&saved, "request_key = ?", run.RequestKey).Error
-	if err == nil && saved.RequestHash != run.RequestHash {
-		err = ErrBusinessRevision
-	}
+	err := r.WithBusinessResources(run.ProjectID, func(resources *BusinessWorkflowRepo) error {
+		err := resources.db.First(&saved, "request_key = ?", run.RequestKey).Error
+		if err == nil {
+			if saved.RequestHash != run.RequestHash {
+				return ErrBusinessRevision
+			}
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := resources.CheckBusinessResources(definition, false); err != nil {
+			return err
+		}
+		saved = run
+		return resources.db.Create(&saved).Error
+	})
 	return saved, err
 }
 
@@ -170,8 +193,20 @@ func (r *BusinessWorkflowRepo) ApplyBusinessDecision(id string) error {
 	return r.db.Model(&domain.BusinessDecision{}).Where("id = ?", id).Update("applied", true).Error
 }
 
-func (r *BusinessWorkflowRepo) SaveBusinessTrial(release domain.BusinessRelease) error {
-	return r.db.Create(&release).Error
+func (r *BusinessWorkflowRepo) SaveBusinessTrial(flow domain.BusinessFlow, compile func(*BusinessWorkflowRepo, domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
+	var release domain.BusinessRelease
+	err := r.WithBusinessResources(flow.ProjectID, func(resources *BusinessWorkflowRepo) error {
+		if err := resources.CheckBusinessResources(flow, false); err != nil {
+			return err
+		}
+		wf, err := compile(resources, flow)
+		if err != nil {
+			return err
+		}
+		release = domain.BusinessRelease{ID: wf.ID, FlowID: flow.ID, ProjectID: flow.ProjectID, Definition: flow, Workflow: wf}
+		return resources.db.Create(&release).Error
+	})
+	return release, err
 }
 
 func (r *BusinessWorkflowRepo) PendingBusinessDecisions() ([]domain.BusinessDecision, error) {
@@ -186,4 +221,35 @@ func (r *BusinessWorkflowRepo) PendingBusinessRuns() ([]domain.BusinessRun, erro
 		Joins("LEFT JOIN runs ON runs.id = CONCAT('luma-', business.id, '-', business.attempt)").
 		Where("runs.id IS NULL AND business.launch_error = ?", "").Order("business.created_at ASC").Limit(16).Find(&runs).Error
 	return runs, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessConnections(projectID string) ([]domain.BusinessConnection, error) {
+	var connections []domain.BusinessConnection
+	err := r.db.Where("project_id = ?", projectID).Order("name ASC").Find(&connections).Error
+	return connections, err
+}
+
+func (r *BusinessWorkflowRepo) SaveBusinessConnection(connection domain.BusinessConnection, updating bool) error {
+	if !updating {
+		return r.db.Create(&connection).Error
+	}
+	result := r.db.Model(&domain.BusinessConnection{}).
+		Where("id = ? AND project_id = ?", connection.ID, connection.ProjectID).
+		Select("name", "kind", "endpoint", "method", "secret", "operation", "model").
+		Updates(connection)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var count int64
+		err := r.db.Model(&domain.BusinessConnection{}).
+			Where("id = ? AND project_id = ?", connection.ID, connection.ProjectID).Count(&count).Error
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return gorm.ErrRecordNotFound
+		}
+	}
+	return nil
 }

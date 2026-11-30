@@ -34,13 +34,15 @@ const paths = {
   link:'<path d="M10 13a3 3 0 0 0 5 .5l4-4a3 3 0 0 0-4-4l-2 2m1 3a3 3 0 0 0-5-.5l-4 4a3 3 0 0 0 4 4l2-2"/>',
   branch:'<path d="M6 4v12m0-4c2-5 9-1 12-5m-12 5c2 5 9 1 12 5"/><circle cx="6" cy="4" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="19" r="2"/>',
   agent:'<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 4v3m-4 6h1m6 0h1m-6 3h4"/>',
+  moon:'<path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/>',
   code:'<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/>',
   exit:'<path d="M11 5H5v14h6m-1-7h11m-4-4 4 4-4 4"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
 };
 export const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths[name] || paths.files}</svg>`;
-export const wordmark = () => `<a class="wordmark" href="#home"><span class="brand-icon">${icon("logo")}</span>LumaLoop</a>`;
+export const wordmark = () => `<a class="wordmark" href="#home"><span class="brand-icon">${icon("logo")}</span>Luma Flow</a>`;
 export function button(label, action, { kind = "secondary", id = "", glyph = "", extra = "" } = {}) {
   return `<button type="button" class="button ${kind}" data-action="${action}" ${id ? `data-id="${e(id)}"` : ""} ${extra}>${glyph ? icon(glyph) : ""}${e(label)}</button>`;
 }
@@ -62,39 +64,6 @@ export function field(id, label, { value = "", type = "text", required = false, 
   const control = options ? `<select ${attr}>${options}</select>` : type === "textarea" ?
     `<textarea ${attr}>${e(value)}</textarea>` : `<input ${attr} type="${type}" ${type === "file" ? "" : `value="${e(value)}"`}>`;
   return `<div class="field"><label for="${e(id)}">${e(label)}</label>${control}<span id="${e(id)}-error" class="field-error">请检查「${e(label)}」</span>${help ? `<span class="field-help">${e(help)}</span>` : ""}</div>`;
-}
-
-export function inputFields(fields, values = {}) {
-  return fields.map(item => {
-    const id = "f-" + item.key;
-    if (item.type === "enum") {
-      return field(id,item.label,{required:item.required,options:opt("", "请选择", values[item.key]) + (item.options || []).map(option => opt(option,option,values[item.key])).join("")});
-    }
-    if (item.type === "boolean") {
-      return field(id, item.label, { required:item.required, options: opt("", "请选择", values[item.key]) + opt("true", "是", values[item.key]) + opt("false", "否", values[item.key]) });
-    }
-    return field(id, item.label, {
-      value:values[item.key], required:item.required, type:item.type === "attachment" ? "file" : item.type,
-      extra:item.type === "number" ? 'step="any"' : item.type === "attachment" ? 'accept=".csv,.txt,.md,.json,text/plain,text/csv"' : 'maxlength="12000"',
-      help:item.type === "attachment" ? "支持文本和 CSV，单文件不超过 64 KB。" : "",
-    });
-  }).join("");
-}
-
-export async function readInput(form, fields) {
-  const data = new FormData(form);
-  const pairs = [];
-  for (const item of fields) {
-    const value = data.get("f-" + item.key);
-    if (item.type === "attachment") {
-      if (!(value instanceof File) || !value.name) continue;
-      if (value.size > 64 * 1024) throw new Error(`「${item.label}」超过 64 KB`);
-      pairs.push([item.key, { name:value.name, text:await value.text() }]);
-    } else if (value !== undefined && value !== null && value !== "") {
-      pairs.push([item.key, item.type === "number" ? Number(value) : item.type === "boolean" ? value === "true" : value]);
-    }
-  }
-  return Object.fromEntries(pairs);
 }
 
 function markValidity(control) {

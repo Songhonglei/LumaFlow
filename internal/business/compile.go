@@ -16,19 +16,9 @@ import (
 )
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
-var envName = regexp.MustCompile(`^LUMALOOP_SECRET_[A-Z0-9_]+$`)
+var envName = regexp.MustCompile(`^LUMAFLOW_SECRET_[A-Z0-9_]+$`)
 
-type Connection struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Kind      string   `json:"kind"`
-	Endpoint  string   `json:"endpoint"`
-	Method    string   `json:"method,omitempty"`
-	Secret    string   `json:"secretEnv,omitempty"`
-	Operation string   `json:"operation,omitempty"`
-	Model     string   `json:"model,omitempty"`
-	Projects  []string `json:"projects,omitempty"`
-}
+type Connection = domain.BusinessConnection
 
 func LoadConnections(path string, allowHTTP bool) ([]Connection, error) {
 	if path == "" {
@@ -43,39 +33,58 @@ func LoadConnections(path string, allowHTTP bool) ([]Connection, error) {
 		return nil, err
 	}
 	seen := map[string]bool{}
-	for i := range connections {
-		conn := &connections[i]
-		endpoint, err := url.Parse(conn.Endpoint)
-		if !identifier.MatchString(conn.ID) || seen[conn.ID] || conn.Name == "" || err != nil ||
-			endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Fragment != "" ||
-			(endpoint.Scheme != "https" && !(allowHTTP && endpoint.Scheme == "http")) {
-			return nil, fmt.Errorf("连接 %q 的名称、标识或访问地址无效", conn.ID)
+	for i, conn := range connections {
+		normalized, err := ValidateConnection(conn, allowHTTP)
+		if err != nil {
+			return nil, err
 		}
-		if conn.Secret != "" && !envName.MatchString(conn.Secret) {
-			return nil, fmt.Errorf("连接 %q 的凭证引用无效", conn.ID)
+		if seen[normalized.ID] {
+			return nil, fmt.Errorf("连接 %q 的标识重复", normalized.ID)
 		}
-		switch conn.Kind {
-		case "api", "external_agent":
-			if conn.Method == "" {
-				conn.Method = "POST"
-			}
-			if conn.Method != "GET" && conn.Method != "POST" {
-				return nil, fmt.Errorf("连接 %q 只支持 GET 或 POST", conn.ID)
-			}
-		case "mcp":
-			if conn.Operation == "" {
-				return nil, fmt.Errorf("连接 %q 缺少 MCP 工具名称", conn.ID)
-			}
-		case "llm":
-			if conn.Model == "" {
-				return nil, fmt.Errorf("连接 %q 缺少模型名称", conn.ID)
-			}
-		default:
-			return nil, fmt.Errorf("连接 %q 的类型无效", conn.ID)
-		}
-		seen[conn.ID] = true
+		seen[normalized.ID] = true
+		connections[i] = normalized
 	}
 	return connections, nil
+}
+
+// ValidateConnection is shared by deployment configuration and workspace registration.
+func ValidateConnection(conn Connection, allowHTTP bool) (Connection, error) {
+	conn.Name, conn.Endpoint = strings.TrimSpace(conn.Name), strings.TrimSpace(conn.Endpoint)
+	conn.Operation, conn.Model = strings.TrimSpace(conn.Operation), strings.TrimSpace(conn.Model)
+	conn.Secret = SecretReference(strings.TrimSpace(conn.Secret))
+	conn.Method = strings.ToUpper(strings.TrimSpace(conn.Method))
+	endpoint, err := url.Parse(conn.Endpoint)
+	if !identifier.MatchString(conn.ID) || conn.Name == "" || len([]rune(conn.Name)) > 100 ||
+		len(conn.Endpoint) > 2000 || err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Fragment != "" ||
+		(endpoint.Scheme != "https" && !(allowHTTP && endpoint.Scheme == "http")) {
+		return conn, fmt.Errorf("请检查连接名称和服务地址")
+	}
+	if conn.Secret != "" && (len(conn.Secret) > 100 || !envName.MatchString(conn.Secret)) {
+		return conn, fmt.Errorf("凭证引用需以 LUMAFLOW_SECRET_ 开头")
+	}
+	switch conn.Kind {
+	case "api", "external_agent":
+		if conn.Method == "" {
+			conn.Method = "POST"
+		}
+		if conn.Method != "GET" && conn.Method != "POST" {
+			return conn, fmt.Errorf("连接只支持 GET 或 POST")
+		}
+		conn.Operation, conn.Model = "", ""
+	case "mcp":
+		if conn.Operation == "" || len(conn.Operation) > 160 {
+			return conn, fmt.Errorf("请填写有效的 MCP 工具名")
+		}
+		conn.Method, conn.Model = "", ""
+	case "llm":
+		if conn.Model == "" || len(conn.Model) > 160 {
+			return conn, fmt.Errorf("请填写有效的模型名")
+		}
+		conn.Method, conn.Operation = "", ""
+	default:
+		return conn, fmt.Errorf("请选择连接类型")
+	}
+	return conn, nil
 }
 
 func VisibleConnections(connections []Connection, projectID string) []Connection {
@@ -132,7 +141,15 @@ type Catalog struct {
 	Connections []Connection
 	CanApprove  func(int64) bool
 	CanRunAgent func(string) bool
+	Shared      map[string]SharedResourceSnapshot
 	SandboxID   string
+}
+
+type SharedResourceSnapshot struct {
+	Pin        string
+	Connection Connection
+	Agent      domain.AgentDefinition
+	Parameters map[string]any
 }
 
 func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
@@ -198,6 +215,7 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 		}
 		spec := domain.WorkflowNode{ID: node.ID, Name: strings.TrimSpace(node.Name), Type: "script", ScriptLanguage: "python", MaxAttempts: 1, OnFailure: "fail"}
 		var conn Connection
+		shared, sharedFound := c.Shared[node.Config]
 		switch node.Type {
 		case "approval":
 			if node.Assignee <= 0 || !c.CanApprove(node.Assignee) {
@@ -205,10 +223,17 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 			}
 			spec.Type, spec.TaskPrompt = "approval", node.Prompt
 		case "agent":
-			if !c.CanRunAgent(node.Config) {
+			if !sharedFound && !c.CanRunAgent(node.Config) {
 				return wf, fmt.Errorf("节点 %q 需要选择可用的 Agent 角色", node.Name)
 			}
 			spec.Type, spec.AgentID, spec.TaskPrompt = "agent", node.Config, node.Prompt
+			if sharedFound {
+				if wf.BusinessAgents == nil {
+					wf.BusinessAgents = map[string]domain.AgentDefinition{}
+				}
+				wf.BusinessAgents[node.Config] = shared.Agent
+				spec.BusinessDefaults = shared.Parameters
+			}
 		case "script":
 			if node.Config != "summary" && node.Config != "negative_balances" {
 				return wf, fmt.Errorf("节点 %q 需要选择脚本模板", node.Name)
@@ -222,6 +247,9 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 			}
 		case "api", "external_agent", "mcp", "llm":
 			conn = allowed[node.Config]
+			if sharedFound {
+				conn = shared.Connection
+			}
 			if conn.Kind != node.Type {
 				return wf, fmt.Errorf("节点 %q 需要选择已授权的连接", node.Name)
 			}
@@ -229,11 +257,17 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 		default:
 			return wf, fmt.Errorf("节点 %q 的类型无效", node.Name)
 		}
+		if sharedFound && (node.Type == "agent" || conn.Kind == node.Type) {
+			if wf.BusinessResourcePins == nil {
+				wf.BusinessResourcePins = map[string]string{}
+			}
+			wf.BusinessResourcePins[node.Config] = shared.Pin
+		}
 		if spec.Type != "approval" {
 			spec.ArtifactOutputs = []domain.ArtifactContract{{Name: node.ID + "-result", Path: "luma/" + node.ID + ".json", MediaType: "application/json", Required: true}}
 		}
 		if spec.Type == "script" {
-			config, _ := json.Marshal(scriptConfiguration{Node: node, Connection: conn})
+			config, _ := json.Marshal(scriptConfiguration{Node: node, Connection: conn, Defaults: shared.Parameters})
 			spec.Script = "config_b64 = " + strconv.Quote(base64.StdEncoding.EncodeToString(config)) + "\n" + nodeScript
 		}
 		wf.Nodes = append(wf.Nodes, spec)

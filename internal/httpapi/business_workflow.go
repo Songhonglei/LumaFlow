@@ -28,11 +28,11 @@ type businessWorkflowHandlers struct {
 const workAPI = "/api/work/v1"
 
 func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers {
-	connections, err := business.LoadConnections(os.Getenv("LUMALOOP_CONNECTIONS_FILE"), os.Getenv("LUMALOOP_ALLOW_HTTP_CONNECTIONS") == "1")
+	connections, err := business.LoadConnections(os.Getenv("LUMAFLOW_CONNECTIONS_FILE"), os.Getenv("LUMAFLOW_ALLOW_HTTP_CONNECTIONS") == "1")
 	if err != nil {
-		log.Printf("LumaLoop connections unavailable: %v", err)
+		log.Printf("Luma Flow connections unavailable: %v", err)
 	}
-	sandboxID := strings.TrimSpace(os.Getenv("LUMALOOP_SANDBOX_ID"))
+	sandboxID := strings.TrimSpace(os.Getenv("LUMAFLOW_SANDBOX_ID"))
 	if sandboxID == "" {
 		sandboxID = "generic-docker"
 	}
@@ -41,8 +41,16 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group := g.Group(workAPI, h.authenticate)
 	group.GET("/session", h.session)
 	group.GET("/spaces", h.spaces)
+	group.GET("/platform/resources", h.platformResources)
+	group.POST("/platform/resources", h.savePlatformResource)
+	group.POST("/platform/resources/status", h.setPlatformResourceStatus)
+	group.POST("/spaces/:id/resources/shared", h.changeSharedResource)
 	group.POST("/spaces", h.newSpace)
 	group.GET("/spaces/:id/catalog", h.catalog)
+	group.GET("/spaces/:id/resources", h.resources)
+	group.POST("/spaces/:id/resources/agents", h.saveResourceAgent)
+	group.POST("/spaces/:id/resources/connections", h.saveResourceConnection)
+	group.POST("/spaces/:id/resources/lifecycle", h.changeResourceState)
 	group.PUT("/spaces/:id/member", h.addMember)
 	group.GET("/flows", h.flows)
 	group.POST("/flows", h.saveFlow)
@@ -68,7 +76,7 @@ func (h *businessWorkflowHandlers) protectManagement(c *gin.Context) {
 		!strings.HasPrefix(path, "/api/auth/") && path != "/api/health" &&
 		!isBusinessTransportPath(path)) || path == "/mcp"
 	if protected && !h.isPlatformAdmin(c.Request) {
-		workAbort(c, 403, "请通过 LumaLoop 工作台访问流程和任务")
+		workAbort(c, 403, "请通过 Luma Flow 工作台访问流程和任务")
 		return
 	}
 	c.Next()
@@ -106,11 +114,11 @@ func workAbort(c *gin.Context, code int, message string) {
 }
 
 func workError(c *gin.Context, err error) {
-	log.Printf("LumaLoop operation failed: %T", err)
+	log.Printf("Luma Flow operation failed: %T", err)
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		workAbort(c, 404, "未找到记录")
-	case errors.Is(err, repo.ErrBusinessRevision):
+	case errors.Is(err, repo.ErrBusinessRevision), errors.Is(err, repo.ErrBusinessResource):
 		workAbort(c, 409, err.Error())
 	default:
 		workAbort(c, 500, "操作未完成，请重试")
@@ -127,7 +135,7 @@ func workBind(c *gin.Context, data any) bool {
 
 func (h *businessWorkflowHandlers) session(c *gin.Context) {
 	u := workActor(c)
-	c.JSON(200, gin.H{"id": u.ID, "name": u.LoginName})
+	c.JSON(200, gin.H{"id": u.ID, "name": u.LoginName, "platformAdmin": h.isPlatformAdmin(c.Request)})
 }
 
 func (h *businessWorkflowHandlers) space(c *gin.Context, id string, design bool) (domain.Project, bool) {
@@ -210,6 +218,11 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 	if !ok {
 		return
 	}
+	states, err := h.repo.BusinessResourceStates(p.ID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
 	users, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}
 	for _, u := range h.repo.Users() {
 		if p.HasWritableMember(u.ID) {
@@ -217,12 +230,34 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		}
 	}
 	for _, agent := range h.repo.Agents() {
-		if agent.ProjectID == p.ID || agent.Shared {
+		if (agent.ProjectID == p.ID || agent.Shared) && states[repo.BusinessResourceKey{Type: "agent", ID: agent.ID}] == "" {
 			agents = append(agents, gin.H{"id": agent.ID, "name": agent.Name})
 		}
 	}
-	for _, conn := range business.VisibleConnections(h.connections, p.ID) {
-		connections = append(connections, gin.H{"id": conn.ID, "name": conn.Name, "kind": conn.Kind})
+	available, err := h.workspaceConnections(p.ID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	for _, conn := range available {
+		if states[repo.BusinessResourceKey{Type: "connection", ID: conn.ID}] == "" {
+			connections = append(connections, gin.H{"id": conn.ID, "name": conn.Name, "kind": conn.Kind})
+		}
+	}
+	shared, err := h.repo.BusinessSharedResources()
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	for _, row := range shared {
+		if row.Disabled || !row.Allows(p.ID) || states[sharedResourceKey(row)] != repo.BusinessResourceEnabled {
+			continue
+		}
+		if row.Kind == "agent" {
+			agents = append(agents, gin.H{"id": row.ID, "name": row.Name})
+		} else {
+			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
+		}
 	}
 	c.JSON(200, gin.H{"members": users, "agents": agents, "connections": connections, "canManageMembers": p.OwnerID == workActor(c).ID || h.isPlatformAdmin(c.Request)})
 }
@@ -270,14 +305,22 @@ func (h *businessWorkflowHandlers) saveFlow(c *gin.Context) {
 	c.JSON(200, saved)
 }
 
-func (h *businessWorkflowHandlers) compiler(p domain.Project) business.Catalog {
-	return business.Catalog{Connections: h.connections, SandboxID: h.sandboxID,
+func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (business.Catalog, error) {
+	connections, err := h.resourceConnections(resources, p.ID)
+	if err != nil {
+		return business.Catalog{}, err
+	}
+	shared, err := sharedResourceSnapshots(resources, flow)
+	if err != nil {
+		return business.Catalog{}, err
+	}
+	return business.Catalog{Connections: connections, SandboxID: h.sandboxID, Shared: shared,
 		CanApprove: p.HasWritableMember,
 		CanRunAgent: func(id string) bool {
 			asset, ok := h.repo.Agent(id)
 			return ok && (asset.ProjectID == p.ID || asset.Shared)
 		},
-	}
+	}, nil
 }
 
 func (h *businessWorkflowHandlers) publishFlow(c *gin.Context) {
@@ -294,9 +337,12 @@ func (h *businessWorkflowHandlers) publishFlow(c *gin.Context) {
 	if !workBind(c, &req) {
 		return
 	}
-	compiler := h.compiler(p)
 	var invalid error
-	release, err := h.repo.PublishBusinessFlow(flow.ID, req.Revision, func(flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
+	release, err := h.repo.PublishBusinessFlow(p.ID, flow.ID, req.Revision, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
+		compiler, err := h.compiler(p, resources, flow)
+		if err != nil {
+			return domain.WorkflowDefinition{}, err
+		}
 		wf, err := compiler.Compile(flow)
 		invalid = err
 		return wf, err

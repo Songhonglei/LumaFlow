@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"agentflow/internal/business"
 	"agentflow/internal/domain"
 	"agentflow/internal/gitwork"
 	"agentflow/internal/repo"
@@ -9,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -772,11 +772,11 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				if wf.Business {
 					commandSpec.Stdin = strings.NewReader(current.Input)
 					if node.BusinessSecret != "" {
-						secret := os.Getenv(node.BusinessSecret)
-						if secret == "" {
+						credentialEnv := business.ConnectorEnvironment(script, node.BusinessSecret)
+						if len(credentialEnv) == 0 {
 							return "", fmt.Errorf("连接凭证尚未配置")
 						}
-						execCtx = runtime.WithProjectCredentialEnv(execCtx, map[string]string{"LUMALOOP_CONNECTOR_TOKEN": secret})
+						execCtx = runtime.WithProjectCredentialEnv(execCtx, credentialEnv)
 					}
 				}
 				scriptSpec, err := runtime.CommandSpecWithCredentialEnv(commandSpec, effectiveNode.CredentialEnv, sb.credentialSnapshot())

@@ -1,4 +1,4 @@
-// lumaloop-example is an independently hosted client for the versioned business API.
+// lumaflow-example is an independently hosted client for the versioned business API.
 package main
 
 import (
@@ -22,7 +22,7 @@ var resource = regexp.MustCompile(`^/api/work/v1/runs/[a-f0-9-]{36}(?:/(?:decisi
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:18944", "listen address")
-	target := flag.String("platform", "http://127.0.0.1:18942", "LumaLoop origin")
+	target := flag.String("platform", "http://127.0.0.1:18942", "Luma Flow origin")
 	flag.Parse()
 	platform, err := url.Parse(*target)
 	if err != nil || platform.Host == "" || (platform.Scheme != "http" && platform.Scheme != "https") || platform.User != nil || platform.Path != "" || platform.RawQuery != "" || platform.Fragment != "" {
@@ -65,7 +65,7 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]string{"platform": platform.String()})
 	})
 	server := http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	log.Printf("LumaLoop custom frontend listening on %s", *addr)
+	log.Printf("Luma Flow custom frontend listening on %s", *addr)
 	log.Fatal(server.ListenAndServe())
 }
 

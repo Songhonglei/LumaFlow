@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: LumaLoop Business Workflow API
-  version: 0.1.0-alpha.2
+  title: Luma Flow Business Workflow API
+  version: 'V0.1'
   description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin.
 servers:
   - url: /api/work/v1
@@ -128,6 +128,7 @@ paths:
       - $ref: '#/components/parameters/run'
     post:
       operationId: resubmit
+      description: 将 keepAttachments 中的附件字段从本次退回的表单带入。input 中显式提交的新附件优先。
       requestBody:
         required: true
         content:
@@ -138,6 +139,7 @@ paths:
               properties:
                 attempt: {type: integer, minimum: 1}
                 input: {$ref: '#/components/schemas/Input'}
+                keepAttachments: {type: array, items: {type: string}}
       responses:
         '202': {$ref: '#/components/responses/Run'}
         '409': {$ref: '#/components/responses/Problem'}
@@ -204,7 +206,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Run'}
     Problem:
-      description: LumaLoop operation error
+      description: Luma Flow operation error
       content:
         application/json:
           schema:

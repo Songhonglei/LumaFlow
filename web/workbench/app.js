@@ -1,11 +1,23 @@
-import { request, e, path, button, icon, wordmark, status, time, empty, opt, field, inputFields, readInput } from "./components.js";
+import { request, e, path, button, icon, wordmark, status, time, empty, opt, field } from "./components.js";
 import { blankFlow, addNode, editorBody, connectCanvas, types } from "./editor.js";
+import { currentRunNode, runGraph } from "./run-graph.js";
+import { businessResults, resultBody } from "./run-results.js";
+import { bindSubmission, submissionForm } from "./submission.js";
+import { bindOverrides, bindPlatformResourceForm, overrideFields, parameterFields, readOverrides, readPlatformParameters, scopeFields } from "./resource-forms.js";
+import { agentFields, connectionFields, resourceKinds, resourcePanels, selectResourceTab, showConnectionFields } from "./resources.js";
 
 const app = document.getElementById("app");
+const themeMeta = document.querySelector('meta[name="color-scheme"]');
+const themeKey = "lumaflow.theme";
+const spaceKey = "lumaflow.space";
+const oldSpaceKey = "luma-space";
+const supportsPopover = "popover" in HTMLElement.prototype;
+const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
 const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[],
-  catalog:{ members:[], agents:[], connections:[] }, draft:null, selected:"", tab:"nodes", run:null, message:"", error:"", loading:false, query:"" };
-const nav = [["home","工作台","home"],["inbox","待我处理","inbox"],["runs","我的任务","files"],["flows","流程设计","flow"],["apps","工作台配置","apps"],["members","空间成员","users"]];
-const labels = Object.fromEntries(nav.map(([id,label]) => [id,label]));
+  catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", message:"", error:"", loading:false, query:"" };
+const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","我的任务","files"]];
+const platformNav = [["platform-resources","共享资源","link"]];
+const settingsNav = [["flows","流程","flow"],["apps","工作台","apps"],["resources","流程资源","link"],["members","成员","users"]];
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
 const currentApp = () => state.apps.find(item => item.id === state.appId);
@@ -40,52 +52,142 @@ function loginView() {
   </section></main>`;
 }
 
-function layout(content) {
-  const items = nav.filter(([id]) => ["home","inbox","runs"].includes(id) || canDesign());
-  const tasks = state.runs.filter(run => run.canReview).length;
-  app.innerHTML = `<div class="app-shell">
-    <aside class="sidebar">
-      ${wordmark()}
-      <div class="space-control"><label for="space">工作空间</label>
-        <select id="space">${opt("", "选择空间", state.space?.id)}${state.spaces.map(item => opt(item.id,item.name,state.space?.id)).join("")}<option value="new">新建工作空间</option></select>
+function topbar() {
+  const dark = themeMeta.content === "dark";
+  const name = state.user.name;
+  const avatar = `<span class="avatar" aria-hidden="true">${e(Array.from(name)[0]?.toUpperCase() || "")}</span>`;
+  const account = `<div class="account-panel" id="account-panel" ${supportsPopover ? 'popover="auto"' : ""}>
+    <div class="account-name">${e(name)}</div>
+    ${button("退出登录","logout",{glyph:"exit",kind:"ghost account-logout"})}
+  </div>`;
+  return `<header class="topbar">
+    ${wordmark()}
+    <div class="topbar-controls">
+      <div class="space-control"><label for="space" class="sr-only">工作空间</label>
+        <select id="space" title="${e(state.space?.name || "工作空间")}">${opt("", "选择空间", state.space?.id)}${state.spaces.map(item => opt(item.id,item.name,state.space?.id)).join("")}<option value="new">新建工作空间</option></select>
       </div>
-      <nav class="nav" aria-label="工作台导航">${items.map(([id,label,glyph]) => {
-        const active = state.view === id || (state.view === "editor" && id === "flows");
-        const group = id === "flows" ? '<div class="sidebar-title">配置</div>' : "";
-        return group + `<button type="button" data-action="navigate" data-id="${id}" ${active ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${id === "inbox" && tasks ? ` <span aria-label="${tasks} 项待办">(${tasks})</span>` : ""}</button>`;
-      }).join("")}</nav>
-      <div class="side-footer"><span class="avatar" aria-hidden="true">${e(state.user.name.slice(0,1).toUpperCase())}</span><span>${e(state.user.name)}</span>
-        ${button("", "logout", { glyph:"exit", extra:'aria-label="退出登录"' , kind:"ghost"})}</div>
+      <button type="button" id="theme-toggle" class="button theme-button" data-action="toggle-theme" aria-label="深色主题"
+        aria-pressed="${dark}" title="${dark ? "切换为浅色主题" : "切换为深色主题"}">
+        <span class="theme-to-dark">${icon("moon")}</span><span class="theme-to-light">${icon("sun")}</span>
+      </button>
+      ${supportsPopover
+        ? `<button type="button" class="button account-trigger" popovertarget="account-panel" aria-label="账户">${avatar}</button>${account}`
+        : `<details class="account"><summary class="account-trigger" aria-label="账户">${avatar}</summary>${account}</details>`}
+    </div>
+  </header>`;
+}
+
+function applyTheme(theme) {
+  themeMeta.content = theme;
+  const control = document.getElementById("theme-toggle");
+  if (control) {
+    const dark = theme === "dark";
+    control.setAttribute("aria-pressed", String(dark));
+    control.title = dark ? "切换为浅色主题" : "切换为深色主题";
+  }
+}
+
+window.addEventListener("storage", event => {
+  if (event.key === themeKey || event.key === null) {
+    applyTheme(event.newValue === "dark" ? "dark" : "light");
+  }
+});
+
+if (!supportsPopover) {
+  document.addEventListener("click", event => {
+    if (!event.target.closest(".account")) openAccount()?.removeAttribute("open");
+  });
+  document.addEventListener("keydown", event => {
+    const account = event.key === "Escape" && openAccount();
+    if (account) {
+      account.open = false;
+      account.querySelector("summary").focus();
+    }
+  });
+}
+
+function layout(content) {
+  const tasks = state.runs.filter(run => run.canReview).length;
+  const navButtons = items => items.map(([id,label,glyph]) => {
+    const active = state.view === id || (state.view === "editor" && id === "flows");
+    return `<button type="button" data-action="navigate" data-id="${id}" ${active ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${id === "inbox" && tasks ? ` <span aria-hidden="true">(${tasks})</span><span class="sr-only"> ${tasks} 项</span>` : ""}</button>`;
+  }).join("");
+  app.innerHTML = `<div class="app-shell">
+    ${topbar()}
+    <aside class="sidebar">
+      <nav class="nav" aria-label="工作台导航">
+        <div class="nav-group" role="group" aria-label="日常">${navButtons(dailyNav)}</div>
+        ${canDesign() ? `<div class="sidebar-title" id="settings-label">配置</div>
+          <div class="nav-group" role="group" aria-labelledby="settings-label">${navButtons(settingsNav)}</div>` : ""}
+        ${state.user.platformAdmin ? `<div class="sidebar-title" id="platform-label">平台管理</div>
+          <div class="nav-group" role="group" aria-labelledby="platform-label">${navButtons(platformNav)}</div>` : ""}
+      </nav>
     </aside>
-    <div class="screen">
-      <header class="topbar"><p>${e(state.space?.name || "工作空间")} <span aria-hidden="true">/</span> <span class="crumb">${e(labels[state.view] || (state.view === "editor" ? "流程设计" : "任务详情"))}</span></p>
-        <div class="row">${state.apps.length ? `<select id="active-app" aria-label="筛选工作台">${opt("", "全部工作台", state.appId)}${state.apps.map(item => opt(item.id,item.name,state.appId)).join("")}</select>` : ""}
-        ${button("", "logout", { glyph:"exit", extra:'aria-label="退出登录"', kind:"ghost mobile-logout" })}</div>
-      </header>
-      <main id="content" class="page" tabindex="-1"><div id="notices">${notices()}</div>${content}</main>
-    </div></div>`;
+    <main id="content" class="page" tabindex="-1"><div id="notices">${notices()}</div>${content}</main>
+  </div>`;
 }
 
 function render() {
   if (!state.user) return loginView();
+  if (state.view === "platform-resources" && state.user.platformAdmin && state.platformResources) {
+    const items = state.platformResources.items || [];
+    return layout(heading("共享资源") + resourcePanels({
+      agents:items.filter(item => item.kind === "agent").map(item => ({...item,voided:item.disabled})),
+      connections:items.filter(item => item.kind !== "agent").map(item => ({...item,voided:item.disabled})),
+      executors:state.platformResources.executors, canManageConnections:true,
+    },state.resourceTab,true));
+  }
   if (!state.space) return layout(heading("工作空间", "", button("新建工作空间","new-space",{glyph:"plus",kind:"primary"})) +
     `<section class="panel">${empty("还没有工作空间", "创建一个工作空间，或请已有空间负责人添加你的账号。")}</section>`);
+  if (state.view === "submission" && state.submission) {
+    const view = state.submission;
+    layout(`<div class="submission-page">
+      <header class="page-head"><div><h1 id="submission-title">${e(view.title)}</h1><p>${e(view.caption)}</p></div>${button("返回","back-submission")}</header>
+      ${view.note ? `<div class="note submission-note"><strong>退回原因</strong><p>${e(view.note)}</p></div>` : ""}
+      ${submissionForm(view)}
+    </div>`);
+    bindSubmission(app.querySelector("#submission-form"), view, (release,values) => submitWorkflow(view,release,values));
+    return;
+  }
   if (state.view === "editor" && state.draft) {
     layout(editorPage());
     requestAnimationFrame(drawConnections);
     return;
   }
-  if (state.view === "detail" && state.run) return layout(detailPage());
+  if (state.view === "detail" && state.run) {
+    if (state.results?.id !== state.run.id) {
+      state.results = {id:state.run.id,cache:new Map(),historyOpen:false};
+    }
+    layout(detailPage());
+    requestAnimationFrame(drawConnections);
+    loadVisibleResults();
+    return;
+  }
   if (state.view === "flows" && canDesign()) return layout(flowsPage());
   if (state.view === "apps" && canDesign()) return layout(appsPage());
   if (state.view === "members" && canDesign()) return layout(membersPage());
-  if (state.view === "inbox") return layout(heading("待我处理", "查看已分配给你的审批。") + listPanel("待审批任务", filteredRuns().filter(run => run.canReview), "当前没有需要你审批的任务"));
-  if (state.view === "runs") return layout(heading("我的任务", "", startButton()) + listPanel("任务列表", filteredRuns().filter(run => run.isOwner), "还没有发起任务", true));
+  if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
+  if (state.view === "inbox") return layout(heading("待办") +
+    workbenchTabs(listPanel("待审批", filteredRuns().filter(run => run.canReview), "暂无待审批任务")));
+  if (state.view === "runs") return layout(heading("我的任务", "", startButton()) +
+    workbenchTabs(listPanel("任务列表", filteredRuns().filter(run => run.isOwner), "还没有发起任务", true)));
   layout(homePage());
 }
 
+function workbenchTabs(content) {
+  if (!state.apps.length) return content;
+  const tabs = [{id:"", name:"全部工作台"}, ...state.apps];
+  const selected = tabs.findIndex(item => item.id === state.appId);
+  return `<div class="content-tabs workbench-tabs" role="tablist" aria-label="工作台">${tabs.map((item,index) => `
+    <button id="workbench-tab-${index}" type="button" role="tab" aria-selected="${index === selected}" tabindex="${index === selected ? "0" : "-1"}"
+      data-action="switch-app" data-id="${e(item.id)}">${e(item.name)}</button>`).join("")}</div>
+    <div role="tabpanel" aria-labelledby="workbench-tab-${selected}">${content}</div>`;
+}
+
 function startButton() {
-  return state.apps.some(a => a.flows?.length) ? button("发起任务","start",{kind:"primary",glyph:"plus"}) : "";
+  const eligible = state.apps.filter(item => item.flows?.length);
+  const active = currentApp() ?? (eligible.length === 1 ? eligible[0] : null);
+  return active?.flows?.length ? button("发起任务","start",{id:active.id,kind:"primary",glyph:"plus"}) : "";
 }
 
 function filteredRuns() {
@@ -133,20 +235,20 @@ function homePage() {
   const appRows = apps.map(item => `<li class="start-item"><span class="tile-icon">${icon("apps")}</span><div><h3>${e(item.name)}</h3>
     <p class="muted">${e(item.description || `${item.flows?.length || 0} 条可发起流程`)}</p></div>
     ${item.flows?.length ? button("发起","start",{id:item.id,kind:"text",glyph:"right"}) : ""}</li>`).join("");
-  return heading("工作台", "", startButton()) + `<div class="workgrid"><div class="section-stack">
-    ${listPanel("待我处理", pending, "今天没有待审批的任务")}
+  return heading("工作台", "", startButton()) + workbenchTabs(`<div class="workgrid"><div class="section-stack">
+    ${listPanel("待办", pending, "暂无待审批任务")}
     ${listPanel("最近发起", recent, "还没有发起任务")}
   </div><section class="panel home-apps">${panelHead("业务入口",canDesign() ? button("配置","navigate",{id:"apps",kind:"text"}) : "")}
     ${appRows ? `<ul class="start-list">${appRows}</ul>` : empty("还没有业务入口",canDesign() ? "发布流程后，配置一个工作台。" : "请联系空间负责人配置工作台。")}
-  </section></div>`;
+  </section></div>`);
 }
 
 function flowsPage() {
   const rows = state.flows.map(flow => `<li class="start-item"><span class="tile-icon">${icon("flow")}</span>
     <div><h3>${e(flow.name)}</h3><p class="muted">${flow.version ? `已发布 v${flow.version}` : "草稿"} · ${flow.nodes?.length || 0} 个节点</p></div>
     ${button("编辑","edit-flow",{id:flow.id,kind:"text",glyph:"right"})}</li>`).join("");
-  return heading("流程设计", "", button("新建流程","new-flow",{kind:"primary",glyph:"plus"})) +
-    `<section class="panel">${panelHead("流程列表")}${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有流程", "创建一个流程，用表单和节点定义业务步骤。")}</section>`;
+  return heading("流程", "", button("新建","new-flow",{kind:"primary",glyph:"plus"})) +
+    `<section class="panel">${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有流程")}</section>`;
 }
 
 function editorPage() {
@@ -161,53 +263,115 @@ function editorPage() {
 function appsPage() {
   const rows = state.apps.map(item => `<li class="start-item"><span class="tile-icon">${icon("apps")}</span>
     <div><h3>${e(item.name)}</h3><p class="muted">${e(item.description || `${item.flows?.length || 0} 条流程`)}</p></div>
-    ${button("配置","edit-app",{id:item.id,kind:"text",glyph:"right"})}</li>`).join("");
-  return heading("工作台配置", "为业务入口选择流程和列表字段。", button("新建工作台","new-app",{kind:"primary",glyph:"plus"})) +
-    `<section class="panel">${panelHead("工作台列表")}${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有工作台")}</section>`;
+    ${button("编辑","edit-app",{id:item.id,kind:"text",glyph:"right"})}</li>`).join("");
+  return heading("工作台", "", button("新建","new-app",{kind:"primary",glyph:"plus"})) +
+    `<section class="panel">${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有工作台")}</section>`;
 }
 
 function membersPage() {
-  return heading("空间成员", "", state.catalog.canManageMembers ? button("添加成员","add-member",{kind:"primary",glyph:"plus"}) : "") +
-    `<section class="panel">${panelHead("可分配的成员")}<ul class="start-list">${state.catalog.members.map(u =>
+  return heading("成员", "", state.catalog.canManageMembers ? button("添加","add-member",{kind:"primary",glyph:"plus"}) : "") +
+    `<section class="panel"><ul class="start-list">${state.catalog.members.map(u =>
       `<li class="start-item"><span class="tile-icon">${icon("users")}</span>${e(u.name)}</li>`).join("")}</ul></section>`;
+}
+
+function resourcesPage() {
+  return heading("流程资源", "", state.resourceKind ? button("返回", "return-editor") : "") +
+    resourcePanels(state.resources,state.resourceTab);
+}
+
+function detailTabs(info, decisions) {
+  const tabs = [
+    {id:"application", label:"申请详情", content:info ? `<dl>${info}</dl>` : empty("暂无申请信息")},
+    {id:"decisions", label:"审批记录", content:decisions ? `<ul class="events">${decisions}</ul>` : empty("暂无审批记录")},
+  ];
+  const active = tab => tab.id === state.runDetailTab;
+  return `<section class="panel detail">
+    <div class="content-tabs detail-tabs" role="tablist" aria-label="任务详情">
+      ${tabs.map(tab => `<button type="button" role="tab" id="detail-tab-${tab.id}" data-tab="${tab.id}"
+        aria-selected="${active(tab)}" tabindex="${active(tab) ? 0 : -1}">${tab.label}</button>`).join("")}
+    </div>
+    ${tabs.map(tab => `<div id="detail-tab-${tab.id}-panel" role="tabpanel" aria-labelledby="detail-tab-${tab.id}"
+      ${active(tab) ? 'tabindex="0"' : "hidden"}>${tab.content}</div>`).join("")}
+  </section>`;
+}
+
+function selectDetailTab(selected) {
+  state.runDetailTab = selected.dataset.tab;
+  for (const tab of selected.parentElement.querySelectorAll('[role="tab"]')) {
+    const active = tab === selected;
+    tab.setAttribute("aria-selected",String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const panel = document.getElementById(tab.id + "-panel");
+    panel.hidden = !active;
+    if (active) panel.tabIndex = 0;
+    else panel.removeAttribute("tabindex");
+  }
+  selected.focus({preventScroll:true});
 }
 
 function detailPage() {
   const run = state.run;
   const info = (run.fields || []).map(f => `<dt>${e(f.label)}</dt><dd>${e(run.input?.[f.key] ?? "—")}</dd>`).join("");
-  const steps = (run.nodes || []).map(node => `<li><div><h3>${e(node.name)}</h3>
-    ${node.note ? `<p class="muted">${e(node.note)}</p>` : ""}</div><div class="row">${status(node.status)}
-    ${node.canDecide ? button("批准","approve",{id:node.id,kind:"primary",glyph:"check"}) + button("退回","return",{id:node.id}) : ""}</div></li>`).join("");
-  const evidence = (run.evidence || []).map(item => `<li><div><strong>${e((run.nodes || []).find(node => node.id === item.nodeId)?.name || item.name)}</strong>
-    <p class="muted">第 ${e(item.attempt)} 次 · JSON</p></div><div class="row">
-    ${button("查看","preview-evidence",{id:item.url,kind:"text"})}<a class="button text" href="${e(item.url)}">${icon("download")}下载</a></div></li>`).join("");
+  const nodes = run.nodes || [];
+  const selected = currentRunNode(nodes,state.runNode);
   const decisions = (run.decisions || []).map(item => `<li><div><strong>${item.action === "approve" ? "批准" : "退回"} · 第 ${e(item.attempt)} 次</strong>
     <p class="muted">${e(item.note || "")}${item.applied ? "" : " 正在同步决定"}</p></div><span class="muted">${e(time(item.createdAt))}</span></li>`).join("");
   const actions = run.isOwner ? (run.status === "needs_input" ? button("补充材料","resubmit",{kind:"primary"}) :
     run.status === "failed" ? button("重试","retry",{kind:"primary"}) :
     ["running","waiting","queued"].includes(run.status) ? button("取消任务","cancel",{kind:"secondary"}) : "") : "";
-  return heading(run.name, run.version ? `流程版本 v${run.version} · 第 ${run.attempt} 次运行` : "试跑",`<div class="row">${status(run.status)}${actions}${button("返回","navigate",{id:run.isOwner ? "runs" : "inbox"})}</div>`)
+  const bench = state.apps.find(item => item.id === run.appId)?.name;
+  const caption = run.version ? [bench,`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
+  return heading(run.name, caption,`<div class="row">${status(run.status)}${actions}${button("返回","back-run")}</div>`)
     + (run.launchError ? `<p class="notice error">${e(run.launchError)}</p>` : "") +
-    `<div class="detail"><div class="section-stack">
-      <section class="panel">${panelHead("流程进度")}<ul class="steps">${steps}</ul></section>
-      <section class="panel">${panelHead("审批记录")}${decisions ? `<ul class="events">${decisions}</ul>` : empty("暂无审批记录")}</section>
-      </div><div class="section-stack">
-      <section class="panel">${panelHead("提交材料")}${info ? `<dl>${info}</dl>` : empty("未提交表单字段")}</section>
-      <section class="panel">${panelHead("运行产物")}${evidence ? `<ul class="events">${evidence}</ul>` : empty("暂无产物")}</section>
-      </div></div>`;
+    `<section class="panel run-flow">${panelHead("流程进度")}${runGraph(nodes,selected)}</section>
+    ${businessResults(run,state.results)}
+    ${detailTabs(info,decisions)}`;
 }
 
-function dialog(title, markup, submitLabel, onSubmit) {
+function loadVisibleResults() {
+  for (const row of app.querySelectorAll(".result-item")) {
+    if (!row.closest(".result-history:not([open])")) loadResult(row.dataset.result);
+  }
+}
+
+async function loadResult(url) {
+  const view = state.results;
+  if (!view || view.cache.has(url)) return;
+  const body = () => state.results === view ? app.querySelector(`[data-result="${CSS.escape(url)}"] > .result-body`) : null;
+  view.cache.set(url,{loading:true});
+  const loading = body();
+  if (loading) loading.innerHTML = resultBody(view.cache.get(url),url,[]);
+  try {
+    view.cache.set(url,{data:await request(url)});
+  } catch {
+    view.cache.set(url,{error:true});
+  }
+  const target = body();
+  if (target) target.innerHTML = resultBody(view.cache.get(url),url,state.run.fields || []);
+}
+
+app.addEventListener("toggle",event => {
+  const details = event.target;
+  if (details.id !== "result-history" || state.view !== "detail" || !details.isConnected) return;
+  state.results.historyOpen = details.open;
+  if (details.open) loadVisibleResults();
+},true);
+
+function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false} = {}) {
   const previous = document.activeElement;
   const item = document.createElement("dialog");
-  item.className = "dialog";
+  item.className = resourceForm ? "dialog resource-dialog" : "dialog";
   item.setAttribute("aria-labelledby","dialog-title");
   item.innerHTML = `<div class="panel-head"><h2 id="dialog-title">${e(title)}</h2><button type="button" class="button ghost" aria-label="关闭">${icon("close")}</button></div>
-    <form><div class="dialog-error" role="alert"></div>${markup}<div class="row end"><button type="button" class="button secondary" data-close>取消</button><button class="button primary" type="submit">${e(submitLabel)}</button></div></form>`;
+    <form method="post">${resourceForm ? '<div class="dialog-fields">' : ""}<div class="dialog-error" role="alert"></div>${markup}${resourceForm ? "</div>" : ""}<div class="row end"><button type="button" class="button secondary" data-close>取消</button><button class="button primary" type="submit">${e(submitLabel)}</button></div></form>`;
   document.body.append(item);
   const form = item.querySelector("form");
   item.querySelectorAll('button[type="button"][aria-label="关闭"], [data-close]').forEach(button => button.addEventListener("click",() => item.close()));
-  item.addEventListener("close",() => { item.remove(); if (previous?.isConnected) previous.focus(); });
+  item.addEventListener("close",() => {
+    item.remove();
+    if (previous?.isConnected) previous.focus();
+    else if (resourceForm) document.querySelector('.resource-tabs [aria-selected="true"]')?.focus();
+  });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const submit = form.querySelector('[type="submit"]');
@@ -228,14 +392,19 @@ function dialog(title, markup, submitLabel, onSubmit) {
 async function loadSpace(id) {
   state.space = state.spaces.find(space => space.id === id) || state.spaces[0] || null;
   state.appId = "";
+  state.resourceKind = "";
+  state.resources = null;
   state.draft = null;
+  state.submission = null;
   state.run = null;
+  state.results = null;
   state.query = "";
   if (!state.space) {
     state.flows = []; state.apps = []; state.runs = [];
     return;
   }
-  localStorage.setItem("luma-space",state.space.id);
+  localStorage.setItem(spaceKey,state.space.id);
+  localStorage.removeItem(oldSpaceKey);
   const q = spaceParams();
   const [apps, runs, flows, catalog] = await Promise.all([
     request("/apps" + q), request("/runs" + q), canDesign() ? request("/flows" + q) : [],
@@ -259,7 +428,7 @@ async function login() {
   }
   state.view = "home";
   state.spaces = await request("/spaces");
-  await loadSpace(localStorage.getItem("luma-space"));
+  await loadSpace(localStorage.getItem(spaceKey) || localStorage.getItem(oldSpaceKey));
   render();
 }
 
@@ -267,17 +436,26 @@ async function refreshLists() {
   if (!state.space) return;
   state.runs = await request("/runs" + spaceParams());
   state.apps = (await request("/apps" + spaceParams())) ?? [];
+  if (state.appId && !currentApp()) state.appId = "";
   if (canDesign()) state.flows = (await request("/flows" + spaceParams())) ?? [];
 }
 
-async function showRun(id) {
-  state.run = await request("/runs/" + path(id));
+async function showRun(id, source = state.view, submission = null) {
+  const run = await request("/runs/" + path(id));
+  if (submission && (state.view !== "submission" || state.submission !== submission)) return;
+  if (source !== "detail") state.runBack = source;
+  if (source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "application";
+  if (state.run?.id !== run.id || state.run?.attempt !== run.attempt) state.runNode = "";
+  state.run = run;
+  state.submission = null;
   state.view = "detail";
   render();
+  if (submission) document.querySelector("#content")?.focus();
 }
 
 function drawConnections() {
   if (state.draft && state.view === "editor") connectCanvas(document.getElementById("flow-canvas"),state.draft);
+  if (state.run && state.view === "detail") connectCanvas(document.getElementById("run-canvas"),state.run,true);
 }
 window.addEventListener("resize",drawConnections);
 
@@ -301,10 +479,10 @@ function appDialog(existing = {}) {
   for (const flow of state.flows.filter(item => item.version)) {
     for (const field of flow.fields || []) if (field.type !== "attachment") choices["field:" + field.key] = field.label;
   }
-  dialog(existing.id ? "配置工作台" : "新建工作台",
+  dialog(existing.id ? "编辑工作台" : "新建工作台",
     field("app-name","工作台名称",{value:existing.name,required:true}) +
     field("app-description","说明",{value:existing.description, extra:'maxlength="200"'}) +
-    `<fieldset><legend>可发起的流程</legend>${state.flows.filter(f => f.version).map(x => `<label class="check"><input type="checkbox" name="flow" value="${e(x.id)}" ${existing.flows?.includes(x.id) ? "checked" : ""}>${e(x.name)}</label>`).join("") || '<p class="muted">先在流程设计中发布流程。</p>'}</fieldset>
+    `<fieldset><legend>可发起的流程</legend>${state.flows.filter(f => f.version).map(x => `<label class="check"><input type="checkbox" name="flow" value="${e(x.id)}" ${existing.flows?.includes(x.id) ? "checked" : ""}>${e(x.name)}</label>`).join("") || '<p class="muted">先发布流程。</p>'}</fieldset>
     <fieldset><legend>任务列表附加列</legend>${Object.entries(choices).map(([id,name]) => `<label class="check"><input type="checkbox" name="column" value="${e(id)}" ${(existing.columns ?? ["updatedAt"]).includes(id) ? "checked" : ""}>${e(name)}</label>`).join("")}</fieldset>`,
     "保存", async form => {
       const data = new FormData(form);
@@ -315,37 +493,207 @@ function appDialog(existing = {}) {
     });
 }
 
-async function startDialog(appId) {
-  const options = state.apps.filter(item => item.flows?.length);
-  const active = appId || state.appId || options[0]?.id;
-  if (!active) throw new Error("请先配置可发起的业务流程");
-  let selected = await request("/apps/" + path(active) + "/workflows");
-  let release = selected.workflows[0];
-  const key = crypto.randomUUID();
-  const item = dialog("发起任务", field("launch-app","工作台",{options:options.map(x => opt(x.id,x.name,active)).join("")})
-    + '<div id="launch-form"></div>',"提交", async form => {
-    if (!release) throw new Error("请选择一个流程");
-    const data = await readInput(form,release.fields || []);
-    const run = await request("/runs","POST",{ appId:selected.app.id, releaseId:release.id, input:data },key);
-    await showRun(run.id);
-  });
-  const content = item.querySelector("#launch-form");
-  function draw() {
-    content.innerHTML = field("launch-flow","流程",{required:true,options:selected.workflows.map(x => opt(x.id,`${x.name} · v${x.version}`,release?.id)).join("")})
-      + `<div id="launch-fields" class="launch-fields">${inputFields(release?.fields || [])}</div>`;
-    content.querySelector("#launch-flow").addEventListener("change", event => {
-      release = selected.workflows.find(x => x.id === event.target.value);
-      content.querySelector("#launch-fields").innerHTML = inputFields(release?.fields || []);
-    });
+function openSubmission(view) {
+  state.submission = {...view, from:state.view, keys:new Map()};
+  frame("submission");
+}
+
+async function submitWorkflow(view, release, values) {
+  if (!view.accepted) {
+    if (!view.keys.has(release.id)) view.keys.set(release.id,crypto.randomUUID());
+    const result = await view.send(release,values,view.keys.get(release.id));
+    view.accepted = result.id;
   }
-  draw();
-  item.querySelector("#launch-app").addEventListener("change", async event => {
-    try {
-      selected = await request("/apps/" + path(event.target.value) + "/workflows");
-      release = selected.workflows[0];
-      draw();
-    } catch (err) { item.querySelector(".dialog-error").textContent = err.message; }
+  try {
+    await showRun(view.accepted,view.from,view);
+  } catch {
+    throw new Error("任务已提交，详情暂时无法打开。请重试查看任务。");
+  }
+}
+
+async function startSubmission(appId) {
+  const active = appId || state.appId;
+  if (!active) throw new Error("请先选择可发起任务的工作台");
+  const spaceId = state.space.id;
+  const selected = await request("/apps/" + path(active) + "/workflows");
+  if (spaceId !== state.space?.id) return;
+  const releases = selected.workflows || [];
+  if (!releases.length) throw new Error("该工作台暂无可发起的流程");
+  const first = releases[0];
+  openSubmission({
+    title:"发起任务", submitLabel:"提交",
+    caption:releases.length === 1 ? `${first.name} · v${first.version}` : selected.app.name,
+    releases,
+    send:(release,{input},key) => request("/runs","POST",{appId:selected.app.id, releaseId:release.id, input},key),
   });
+}
+
+const resourcePath = () => state.space ? "/spaces/" + path(state.space.id) : "";
+async function refreshResources(base) {
+  const [resources,catalog] = await Promise.all([request(base + "/resources"),request(base + "/catalog")]);
+  if (base !== resourcePath()) return false;
+  state.resources = resources;
+  state.catalog = catalog;
+  return true;
+}
+
+async function openResources(kind = "") {
+  if (!await refreshResources(resourcePath())) return;
+  state.resourceKind = kind;
+  state.resourceTab = kind || "agent";
+  frame("resources");
+}
+
+async function openPlatformResources() {
+  state.platformResources = await request("/platform/resources");
+  state.resourceTab = "agent";
+  frame("platform-resources");
+}
+
+function platformResourceDialog(kind, existing = {}) {
+  const agent = kind === "agent";
+  const config = {...(agent ? existing.agent : existing.connection),kind,name:existing.name};
+  const item = dialog((existing.id ? "编辑 " : "注册 ") + resourceKinds[kind],
+    (agent ? agentFields(config,state.platformResources.executors) : connectionFields(config)) +
+      scopeFields(existing,state.spaces) + parameterFields(existing.defaults),
+    "保存",async form => {
+      const formData = new FormData(form);
+      if (formData.get("scope") === "selected" && !formData.getAll("projects").length) {
+        form.querySelector('[name="projects"]')?.focus();
+        throw new Error("至少选择一个空间");
+      }
+      const next = {
+        id:existing.id || "", kind, name:formData.get("name"), revision:existing.revision || 0,
+        disabled:existing.disabled || false, scope:formData.get("scope"), projects:formData.getAll("projects"),
+        defaults:readPlatformParameters(form),
+      };
+      if (agent) next.agent = Object.fromEntries(["executorId","model","prompt"].map(key => [key,formData.get(key)]));
+      else next.connection = Object.fromEntries(["endpoint","method","operation","model","secretEnv"]
+        .filter(key => formData.has(key)).map(key => [key,formData.get(key)]));
+      await request("/platform/resources","POST",next);
+      state.platformResources = await request("/platform/resources");
+      render();
+      setNotice("共享资源已保存");
+    },{resourceForm:true});
+  const form = item.querySelector("form");
+  if (!agent) showConnectionFields(form);
+  bindPlatformResourceForm(form);
+}
+
+function managedResource(id) {
+  return [...state.resources.agents,...state.resources.connections].find(item => item.id === id);
+}
+
+function selectAddedResource(item, confirmation) {
+  const node = state.resourceKind && state.draft?.nodes.find(node => node.id === state.selected);
+  if (node?.type !== item.kind) return false;
+  node.config = item.id;
+  frame("editor");
+  confirmation.addEventListener("close",() => document.querySelector("#node-config")?.focus(),{once:true});
+  return true;
+}
+
+async function changeWorkspaceResource(base, payload) {
+  await request(base + "/resources/shared","POST",payload);
+  return refreshResources(base);
+}
+
+function addSharedResource(kind) {
+  const available = state.resources.sharedAvailable.filter(item => item.kind === kind);
+  const base = resourcePath();
+  const confirmation = dialog("添加共享资源",
+    field("shared-choice","资源",{required:true,options:opt("","选择资源","") + available.map(item => opt(item.id,item.name,"")).join("")}),
+    "启用",async form => {
+      const id = form.elements["shared-choice"].value;
+      if (!await changeWorkspaceResource(base,{id,action:"enable"})) return;
+      if (!selectAddedResource({id,kind},confirmation)) render();
+      setNotice("共享资源已启用");
+    });
+}
+
+function configureSharedResource(id) {
+  const resource = managedResource(id);
+  if (!resource) return;
+  const base = resourcePath();
+  const confirmation = dialog("设置参数",overrideFields(resource),"保存",async form => {
+    const overrides = readOverrides(form,resource.defaults);
+    if (await changeWorkspaceResource(base,{id,action:"configure",revision:resource.revision,overrides})) {
+      render();
+      setNotice("空间参数已保存");
+    }
+  },{resourceForm:true});
+  bindOverrides(confirmation.querySelector("form"));
+}
+
+function toggleSharedResource(id, enabled) {
+  const resource = managedResource(id);
+  if (!resource) return;
+  const base = resourcePath();
+  const apply = async () => {
+    if (await changeWorkspaceResource(base,{id,action:enabled ? "enable" : "disable"})) {
+      render();
+      setNotice(enabled ? "共享资源已启用" : "共享资源已停用");
+    }
+  };
+  if (enabled) return apply();
+  dialog("停用共享资源",`<p>停用「${e(resource.name)}」后，本空间的新任务将无法使用它。</p>`,"停用",apply);
+}
+
+function togglePlatformResource(id) {
+  const resource = state.platformResources.items.find(item => item.id === id);
+  if (!resource) return;
+  const action = resource.disabled ? "恢复" : "停用";
+  dialog(action + "共享资源",`<p>${action}「${e(resource.name)}」？该操作适用于所有已授权空间。</p>`,action,async () => {
+    await request("/platform/resources/status","POST",{id,revision:resource.revision,disabled:!resource.disabled});
+    state.platformResources = await request("/platform/resources");
+    render();
+    setNotice("共享资源已" + action);
+  });
+}
+
+function resourceDialog(type, existing = {}) {
+  const agent = type === "agents";
+  const title = (existing.id ? "编辑 " : "注册 ") + resourceKinds[agent ? "agent" : existing.kind];
+  const base = resourcePath();
+  const item = dialog(title, agent ? agentFields(existing,state.resources.executors) : connectionFields(existing),
+    "保存", async form => {
+      const saved = await request(base + "/resources/" + type,"POST",{ ...Object.fromEntries(new FormData(form)), id:existing.id || "" });
+      if (!await refreshResources(base)) return;
+      if (selectAddedResource(saved,item)) {
+        setNotice("资源已保存，并选入当前节点");
+      } else {
+        render();
+        setNotice("资源已保存");
+      }
+    });
+  if (!agent) showConnectionFields(item.querySelector("form"));
+}
+
+function resourceLifecycle(type, id, action) {
+  const items = type === "agent" ? state.resources.agents : state.resources.connections;
+  const item = items.find(resource => resource.id === id);
+  if (!item) return;
+  const deleting = action === "delete";
+  const label = deleting ? "删除" : "作废";
+  const base = resourcePath();
+  const description = deleting ? "资源将从当前空间的流程资源列表移除。" :
+    "资源将停止用于新任务。已发起的任务可以继续处理。";
+  const confirmation = dialog(label + "资源", `<p>${label}「${e(item.name)}」？${description}</p>`, label, async () => {
+    await request(base + "/resources/lifecycle","POST",{type,id,action});
+    if (!await refreshResources(base)) return;
+    render();
+    confirmation.addEventListener("close",() => {
+      const tab = document.querySelector('.resource-tabs [aria-selected="true"]');
+      if (tab) selectResourceTab(tab);
+    },{once:true});
+    setNotice("资源已" + label);
+  });
+  confirmation.querySelector("[data-close]").focus();
+}
+
+function activateResourceTab(tab) {
+  state.resourceTab = tab.dataset.kind;
+  selectResourceTab(tab);
 }
 
 function stepDecision(action, nodeId) {
@@ -364,10 +712,58 @@ function stepDecision(action, nodeId) {
 
 const actions = {
   "toggle-login": () => { frame(state.view === "register" ? "login" : "register"); },
+  "toggle-theme": () => {
+    const theme = themeMeta.content === "dark" ? "light" : "dark";
+    applyTheme(theme);
+    try { localStorage.setItem(themeKey,theme); } catch { /* This page still uses the chosen theme. */ }
+  },
   logout: async () => { await request("/api/auth/logout","POST",{}); await login(); },
   navigate: async id => {
+    if (id === "resources") return openResources();
+    if (id === "platform-resources") return openPlatformResources();
     if (["home","inbox","runs"].includes(id) && state.space) state.runs = await request("/runs" + spaceParams());
     frame(id);
+  },
+  "switch-app": id => {
+    if (state.appId === id) return;
+    state.appId = id;
+    state.query = "";
+    render();
+    const selected = document.querySelector('.workbench-tabs [aria-selected="true"]');
+    selected?.focus({preventScroll:true});
+    selected?.scrollIntoView({block:"nearest",inline:"nearest",container:"nearest"});
+  },
+  "node-resources": openResources,
+  "return-editor": () => frame("editor"),
+  "platform-new": kind => platformResourceDialog(kind),
+  "platform-edit": id => {
+    const resource = state.platformResources.items.find(item => item.id === id);
+    if (resource) platformResourceDialog(resource.kind,resource);
+  },
+  "platform-toggle": togglePlatformResource,
+  "shared-add": addSharedResource,
+  "shared-configure": configureSharedResource,
+  "shared-enable": id => toggleSharedResource(id,true),
+  "shared-disable": id => toggleSharedResource(id,false),
+  "new-agent": () => resourceDialog("agents"),
+  "edit-agent": id => resourceDialog("agents",state.resources.agents.find(item => item.id === id)),
+  "new-connection": kind => resourceDialog("connections",{kind}),
+  "edit-connection": id => resourceDialog("connections",state.resources.connections.find(item => item.id === id)),
+  "void-agent": id => resourceLifecycle("agent",id,"void"),
+  "delete-agent": id => resourceLifecycle("agent",id,"delete"),
+  "void-connection": id => resourceLifecycle("connection",id,"void"),
+  "delete-connection": id => resourceLifecycle("connection",id,"delete"),
+  "select-run-node": id => {
+    const scroll = document.getElementById("run-canvas")?.scrollLeft;
+    state.runNode = id;
+    render();
+    const canvas = document.getElementById("run-canvas");
+    if (canvas) canvas.scrollLeft = scroll;
+    canvas?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+  },
+  "back-run": () => {
+    if (state.runBack === "editor" && state.draft) return frame("editor");
+    return actions.navigate(["home","runs","inbox"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
   },
   "new-space": () => dialog("新建工作空间",field("new-space-name","空间名称",{required:true}),"创建",async form => {
     const space = await request("/spaces","POST",{name:new FormData(form).get("new-space-name")});
@@ -400,9 +796,9 @@ const actions = {
   },
   trial: async () => {
     const saved = await saveDraft();
-    dialog("试跑草稿", inputFields(saved.fields || []) || '<p class="muted">这条流程无需填写表单。</p>', "开始试跑", async form => {
-      const result = await request("/flows/" + path(saved.id) + "/test","POST",{input:await readInput(form,saved.fields || [])},crypto.randomUUID());
-      await showRun(result.id);
+    openSubmission({
+      title:"试跑草稿", caption:saved.name, submitLabel:"开始试跑", releases:[saved],
+      send:(_,{input},key) => request("/flows/" + path(saved.id) + "/test","POST",{input},key),
     });
   },
   tab: id => { state.tab = id; render(); },
@@ -433,33 +829,53 @@ const actions = {
   },
   "new-app": () => appDialog(),
   "edit-app": id => appDialog(state.apps.find(item => item.id === id)),
-  start: startDialog,
+  start: startSubmission,
+  "back-submission": () => {
+    const from = state.submission.from;
+    state.submission = null;
+    frame(from);
+  },
   "view-run": showRun,
   approve: id => stepDecision("approve",id),
   return: id => stepDecision("return",id),
   retry: async () => { await request("/runs/" + path(state.run.id) + "/retry","POST",{}); await showRun(state.run.id); },
   cancel: () => {
     const id = state.run.id;
-    dialog("取消任务","<p>执行中的步骤会停止，已生成的产物可继续查看。</p>","确认取消",async () => {
+    dialog("取消任务","<p>执行中的步骤会停止，已生成的结果可继续查看。</p>","确认取消",async () => {
       await request("/runs/" + path(id) + "/cancel","POST",{});
       await showRun(id);
     });
   },
   resubmit: () => {
     const run = state.run;
-    dialog("补充材料", inputFields(run.fields || [],run.input || {}),"重新提交",async form => {
-      await request("/runs/" + path(run.id) + "/resubmit","POST",{attempt:run.attempt,input:await readInput(form,run.fields || [])});
-      await showRun(run.id);
+    const note = run.decisions?.findLast(decision => decision.attempt === run.attempt && decision.action === "return")?.note;
+    openSubmission({
+      title:"补充材料", caption:run.name, note, submitLabel:"重新提交", releases:[run], values:run.input,
+      send:(_,values) => request("/runs/" + path(run.id) + "/resubmit","POST",{attempt:run.attempt,...values}),
     });
   },
-  "preview-evidence": async url => {
-    const data = await request(url);
-    const item = dialog("运行产物",`<pre class="artifact-preview">${e(JSON.stringify(data,null,2))}</pre>`,"关闭",async () => {});
-    item.querySelector("[data-close]").hidden = true;
-  },
+  "retry-result": url => { state.results.cache.delete(url); return loadResult(url); },
 };
 
+app.addEventListener("keydown", event => {
+  const list = event.target.closest(".content-tabs");
+  if (!list || !["ArrowRight","ArrowLeft","Home","End"].includes(event.key)) return;
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+    (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  if (list.classList.contains("detail-tabs")) selectDetailTab(tabs[next]);
+  else if (list.classList.contains("resource-tabs")) activateResourceTab(tabs[next]);
+  else actions["switch-app"](tabs[next].dataset.id);
+});
+
 app.addEventListener("click", async event => {
+  const detailTab = event.target.closest('.detail-tabs [role="tab"]');
+  if (detailTab) return selectDetailTab(detailTab);
+  const resourceTab = event.target.closest('.resource-tabs [role="tab"]');
+  if (resourceTab) return activateResourceTab(resourceTab);
   const element = event.target.closest("[data-action]");
   if (!element || element.disabled) return;
   const action = actions[element.dataset.action];
@@ -508,9 +924,6 @@ app.addEventListener("change", async event => {
     if (element.id === "space") {
       if (element.value === "new") { element.value = state.space?.id || ""; actions["new-space"](); return; }
       await loadSpace(element.value); frame("home");
-    } else if (element.id === "active-app") {
-      state.appId = element.value;
-      if (["detail","editor"].includes(state.view)) frame("home"); else render();
     } else if (state.view === "editor") {
       if (element.dataset.fieldIndex !== undefined && element.dataset.key === "type") {
         render();
@@ -558,19 +971,35 @@ window.addEventListener("hashchange",() => {
 });
 
 setInterval(async () => {
-  if (!state.user || !state.space || document.querySelector("dialog[open]") || document.activeElement?.matches("input, select, textarea")) return;
+  if (!state.user || !state.space || openAccount() || document.querySelector("dialog[open]") || document.activeElement?.matches("input, select, textarea")) return;
   const view = state.view, spaceID = state.space.id;
   try {
     if (view === "detail" && state.run && !["succeeded","failed","cancelled","needs_input"].includes(state.run.status)) {
       const id = state.run.id;
       const next = await request("/runs/" + path(id));
-      if (state.view === view && state.run?.id === id && JSON.stringify(next) !== JSON.stringify(state.run)) {
+      if (state.view === view && state.run?.id === id && !openAccount() && JSON.stringify(next) !== JSON.stringify(state.run)) {
+        if (state.run.attempt !== next.attempt) state.runNode = "";
+        const canvas = document.getElementById("run-canvas");
+        const scroll = canvas?.scrollLeft || 0;
+        const focused = canvas?.contains(document.activeElement) ? document.activeElement : null;
+        const detailFocus = document.activeElement?.closest(".detail") ? document.activeElement.id : "";
         state.run = next; render();
+        if (detailFocus) document.getElementById(detailFocus)?.focus({preventScroll:true});
+        const updated = document.getElementById("run-canvas");
+        if (updated) {
+          updated.scrollLeft = scroll;
+          if (focused) {
+            const target = focused.dataset.id ? updated.querySelector(`[data-id="${CSS.escape(focused.dataset.id)}"]`) : updated;
+            target?.focus({preventScroll:true});
+          }
+        }
       }
     } else if (["home","inbox","runs"].includes(view)) {
       const runs = await request("/runs" + spaceParams());
-      if (state.view === view && state.space?.id === spaceID && JSON.stringify(runs) !== JSON.stringify(state.runs)) {
+      if (state.view === view && state.space?.id === spaceID && !openAccount() && JSON.stringify(runs) !== JSON.stringify(state.runs)) {
+        const focused = document.activeElement?.matches('.workbench-tabs [role="tab"]');
         state.runs = runs; render();
+        if (focused) document.querySelector('.workbench-tabs [aria-selected="true"]')?.focus();
       }
     }
   } catch (error) {

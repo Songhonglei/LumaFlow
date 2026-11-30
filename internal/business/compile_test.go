@@ -19,14 +19,14 @@ func TestBusinessFlowCompileRoutesAndTrustedConnections(t *testing.T) {
 		},
 	}
 	c := Catalog{
-		Connections: []Connection{{ID: "approved", Kind: "llm", Endpoint: "https://models.example.test/v1/chat/completions", Model: "regular", Secret: "LUMALOOP_SECRET_MODEL", Projects: []string{"payroll"}}},
+		Connections: []Connection{{ID: "approved", Kind: "llm", Endpoint: "https://models.example.test/v1/chat/completions", Model: "regular", Secret: "LUMAFLOW_SECRET_MODEL", Projects: []string{"payroll"}}},
 		SandboxID:   "native", CanApprove: func(id int64) bool { return id == 7 },
 	}
 	wf, err := c.Compile(flow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !wf.Business || len(wf.Edges) != 4 || wf.Edges[0].When != "branch:true" || wf.Edges[1].When != "branch:false" || wf.Nodes[2].BusinessSecret != "LUMALOOP_SECRET_MODEL" {
+	if !wf.Business || len(wf.Edges) != 4 || wf.Edges[0].When != "branch:true" || wf.Edges[1].When != "branch:false" || wf.Nodes[2].BusinessSecret != "LUMAFLOW_SECRET_MODEL" {
 		t.Fatalf("unexpected compilation %+v", wf)
 	}
 	flow.ProjectID = "other"

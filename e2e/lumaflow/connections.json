@@ -2,5 +2,5 @@
  {"id":"materials","name":"材料清单接口","kind":"api","endpoint":"http://127.0.0.1:18943/material","method":"POST"},
  {"id":"remote_review","name":"外部审核 Agent","kind":"external_agent","endpoint":"http://127.0.0.1:18943/agent"},
  {"id":"review_tool","name":"证据核验 MCP","kind":"mcp","endpoint":"http://127.0.0.1:18943/mcp","operation":"check"},
- {"id":"review_model","name":"审核说明模型","kind":"llm","endpoint":"http://127.0.0.1:18943/llm","model":"test-model","secretEnv":"LUMALOOP_SECRET_TEST"}
+ {"id":"review_model","name":"审核说明模型","kind":"llm","endpoint":"http://127.0.0.1:18943/llm","model":"test-model","secretEnv":"LUMAFLOW_SECRET_TEST"}
 ]

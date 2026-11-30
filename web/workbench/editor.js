@@ -18,14 +18,15 @@ export function addNode(draft, type) {
   return node.id;
 }
 
-function rowsFor(nodes) {
+export function rowsFor(nodes) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
   const levels = new Map();
   const visiting = new Set();
   function level(node) {
     if (levels.has(node.id)) return levels.get(node.id);
     if (visiting.has(node.id)) return 0;
     visiting.add(node.id);
-    const parents = (node.after || []).map(id => nodes.find(item => item.id === id)).filter(Boolean);
+    const parents = (node.after || []).map(id => byId.get(id)).filter(Boolean);
     const value = parents.length ? 1 + Math.max(...parents.map(level)) : 0;
     visiting.delete(node.id);
     levels.set(node.id, value);
@@ -71,6 +72,12 @@ function mappingFields(draft, node) {
   </section>`;
 }
 
+function resourceOptions(items, selected, hint) {
+  const missing = selected && !items.some(item => item.id === selected);
+  return opt("",hint,selected) + (missing ? opt(selected,"原资源不可用，请重新选择",selected) : "") +
+    items.map(item => opt(item.id,item.name,selected)).join("");
+}
+
 function inspector(draft, node, catalog) {
   if (!node) return `<aside class="panel inspector">${empty("选择一个节点", "在画布上选择节点以配置参数。")}</aside>`;
   const others = draft.nodes.filter(n => n.id !== node.id);
@@ -82,9 +89,11 @@ function inspector(draft, node, catalog) {
   } else if (node.type === "approval") {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
   } else if (node.type === "agent") {
-    config = field("node-config", "Agent 角色", { options:opt("", "选择已配置角色", node.config) + catalog.agents.map(item => opt(item.id, item.name, node.config)).join("") });
+    config = field("node-config", "Agent 角色", { options:resourceOptions(catalog.agents, node.config, "选择已配置角色") });
+    config += button(catalog.agents.length ? "管理 Agent 角色" : "注册 Agent 角色", "node-resources", { id:node.type, kind:"text", glyph:"right" });
   } else if (node.type !== "condition") {
-    config = field("node-config", "连接", { options:opt("", "选择已授权连接", node.config) + catalog.connections.filter(item => item.kind === node.type).map(item => opt(item.id, item.name, node.config)).join(""), help:"由平台维护人员登记连接和凭证。" });
+    config = field("node-config", node.type === "mcp" ? "MCP 工具" : "连接", { options:resourceOptions(catalog.connections.filter(item => item.kind === node.type), node.config, "选择已授权连接") });
+    config += button(node.type === "mcp" ? "查看 MCP 工具" : "查看连接", "node-resources", { id:node.type, kind:"text", glyph:"right" });
   }
   if (["llm","approval","agent"].includes(node.type)) {
     config += field("node-prompt", node.type === "approval" ? "审批说明" : "任务说明", { type:"textarea", value:node.prompt });
@@ -125,7 +134,7 @@ export function editorBody(draft, selected, tab, catalog) {
     ${inspector(draft, draft.nodes.find(n => n.id === selected), catalog)}</div>`;
 }
 
-export function connectCanvas(canvas, draft) {
+export function connectCanvas(canvas, draft, horizontal = false) {
   const svg = canvas?.querySelector(".canvas-links");
   if (!svg) return;
   const ns = "http://www.w3.org/2000/svg";
@@ -133,20 +142,29 @@ export function connectCanvas(canvas, draft) {
   svg.setAttribute("viewBox", `0 0 ${canvas.scrollWidth} ${canvas.scrollHeight}`);
   svg.setAttribute("width", canvas.scrollWidth);
   svg.setAttribute("height", canvas.scrollHeight);
-  svg.replaceChildren();
+  for (const edge of svg.querySelectorAll(":scope > path")) edge.remove();
   const cards = new Map([...canvas.querySelectorAll(".node")].map(element => [element.dataset.id, element.getBoundingClientRect()]));
   for (const node of draft.nodes) {
     const child = cards.get(node.id);
     if (!child) continue;
     for (const source of node.after || []) {
       const parent = cards.get(source);
-      if (!parent || child.top <= parent.bottom) continue;
+      if (!parent || (horizontal ? child.left <= parent.right : child.top <= parent.bottom)) continue;
       const x = rect => Math.round(rect.left + rect.width / 2 - stage.left + canvas.scrollLeft);
       const start = Math.round(parent.bottom - stage.top + canvas.scrollTop);
       const end = Math.round(child.top - stage.top + canvas.scrollTop);
       const middle = Math.round((start + end) / 2);
       const path = document.createElementNS(ns,"path");
-      path.setAttribute("d", `M ${x(parent)} ${start} C ${x(parent)} ${middle}, ${x(child)} ${middle}, ${x(child)} ${end}`);
+      if (horizontal) {
+        const y = rect => Math.round(rect.top + rect.height / 2 - stage.top + canvas.scrollTop);
+        const left = Math.round(parent.right - stage.left + canvas.scrollLeft);
+        const right = Math.round(child.left - stage.left + canvas.scrollLeft);
+        const center = Math.round((left + right) / 2);
+        path.setAttribute("d", `M ${left} ${y(parent)} C ${center} ${y(parent)}, ${center} ${y(child)}, ${right} ${y(child)}`);
+        path.setAttribute("marker-end", "url(#run-edge-arrow)");
+      } else {
+        path.setAttribute("d", `M ${x(parent)} ${start} C ${x(parent)} ${middle}, ${x(child)} ${middle}, ${x(child)} ${end}`);
+      }
       if (node.route) path.dataset.route = node.route;
       svg.append(path);
     }

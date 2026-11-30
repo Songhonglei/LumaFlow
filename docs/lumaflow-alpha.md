@@ -1,0 +1,81 @@
+# Luma Flow V0.1 源码启动与接入
+
+Luma Flow 在 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/releases/tag/v0.4.3) 的执行引擎上增加业务流程设计和工作台。上游及第三方版权见 [LICENSE](../LICENSE) 和 [第三方声明](../THIRD_PARTY_NOTICES.md)。
+
+## 启动业务工作台
+
+```bash
+git clone --branch V0.1 https://github.com/Songhonglei/LumaFlow.git
+cd LumaFlow
+```
+
+1. 按上游要求准备 Go、Node.js、MySQL 和执行环境。第一次从源代码运行先执行 `make build-chatbot`，再执行 `go build -o bin/agentflow ./cmd/agentflow`。
+2. 设置 `AGENTFLOW_MYSQL_DSN` 与独立随机的 `AGENTFLOW_SESSION_SECRET`，按 [部署文档](deployment.md) 准备原生部署所需的迁移、种子和沙箱。默认使用 `generic-docker`。本地原生验收使用预先登记的 native 沙箱标识。
+3. 设置 `LUMAFLOW_ENABLED=1`。如需使用已配置的其他沙箱，设置 `LUMAFLOW_SANDBOX_ID`。启动服务后使用 `/work/`。平台管理员可以使用 `/studio` 配置底层资产。
+4. 使用两个独立账号验证。负责人创建工作空间并添加成员，配置发起表单及审批人，发布后创建可发起该流程的工作台。
+
+从早期版本升级时，将部署配置中的品牌环境变量前缀改为 `LUMAFLOW_`，再重启服务。已发布版本所引用的旧凭证名称会解析到新环境变量，原有任务及版本可继续读取。
+
+业务接口位于 `/api/work/v1`，见 [OpenAPI 契约](lumaflow-openapi.yaml)。支持平台签发的登录 Cookie 或现有个人 API Token。Cookie 请求的写操作校验来源。公开部署按实际需求配置统一登录、关闭开放注册并使用 HTTPS。审批人必须是当前工作空间中的具备写权限的成员。
+
+## 接入业务系统
+
+选择工作空间后，打开左侧「流程资源」。流程负责人可以注册 Agent 角色，平台管理员可以为当前空间注册 MCP 工具、业务 API、外部 Agent 和模型 API。节点设置可以直接打开对应资源。注册成功后返回原草稿，新资源自动选入当前节点。
+
+| 类型 | 登记与使用 |
+| --- | --- |
+| API | 登记请求地址和方法，节点用字段映射提交请求 |
+| 外部 Agent | 登记返回 JSON 的调用端点，节点将返回结果作为产物 |
+| MCP | 登记 Streamable HTTP 地址和工具名，运行时完成初始化与工具调用 |
+| 模型 API | 登记 Chat Completions 兼容地址和模型名，节点配置任务说明与输入字段 |
+| LoopForge Agent 角色 | 在「流程资源」填写执行器、模型和工作指令。仍可在 `/studio` 配置 Skills、角色所用的 MCP 等底层资产。业务流程可以选择本空间或共享角色 |
+
+页面只保存 `LUMAFLOW_SECRET_*` 环境变量名，执行环境负责提供密钥。节点使用发布时的连接配置，修改连接后需要重新发布流程。生产使用 HTTPS。合成测试可设置 `LUMAFLOW_ALLOW_HTTP_CONNECTIONS=1` 使用本地协议夹具。
+
+### 共享资源与空间专用资源
+
+- 平台管理员在「平台管理 → 共享资源」注册五类资源。「所有空间」是默认值，覆盖现有及未来空间。也可选「指定空间」并勾选多个。平台授权后，空间负责人在相应标签页的「添加共享资源」中启用。
+- 「流程资源」列表显示有效数量和资源来源。空间负责人可以覆盖平台已定义的文本、数字或开关参数，取消覆盖后继承平台值。空间可以注册专用 Agent。具有连接注册权限的平台管理员可以在此为该空间注册专用 MCP、业务 API、外部 Agent 或模型 API。
+- 业务 API、外部 Agent、MCP 将有效默认参数作为调用输入，节点映射优先。Agent 角色接收默认参数作为任务上下文。模型 API 把 `temperature`、`top_p`、`max_tokens` 这些已声明的参数作为模型调用选项，其余参数随业务输入发送。服务地址、模型标识、凭证和 MCP 工具名由平台维护。
+- 流程发布时保存资源配置和有效参数。一条已发布的流程在共享资源配置变更后可直接重新发布，即使草稿节点未变。空间停用、平台停用或撤销授权后，后端拦截使用该资源的新任务，已受理任务和历史结果保持可查。恢复权限后，已启用的空间按原流程版本继续使用。
+- 已有的空间资源、部署预设和 Studio 共享角色继续按原规则使用。平台通过本页新增的资源采用新授权规则，资源密钥仍由部署环境提供。
+
+也可以通过 `LUMAFLOW_CONNECTIONS_FILE` 配置部署预设。维护人员更新文件后重启 API，工作台可查看和选用预设。
+
+```json
+[
+  {
+    "id": "lookup",
+    "name": "查询材料清单",
+    "kind": "api",
+    "method": "POST",
+    "endpoint": "https://business.example.test/materials",
+    "secretEnv": "LUMAFLOW_SECRET_MATERIALS",
+    "projects": ["workspace-id"]
+  }
+]
+```
+
+回调任务、长时间运行的外部 Agent 轮询和任意二进制附件另行实现。当前附件用于 UTF-8 文本和 CSV，每文件上限 64 KB。配置有副作用的调用时应由业务接口支持去重和对账。请求结果不明时，当前版本暂不提供 API、MCP 和外部 Agent 节点自动重试。
+
+## 自定义前台
+
+`go run ./cmd/lumaflow-example -platform http://127.0.0.1:18942 -addr 127.0.0.1:18944` 启动独立示例。用实际业务账号登录，选工作空间、工作台和已发布流程。从示例发起后可以在默认工作台审批，并回到示例查看决定和结果。示例的受限代理只转发登录和业务运行请求。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /spaces`、`GET /apps?projectId=…` | 获取账号可以使用的空间及应用 |
+| `GET /apps/{appId}/workflows` | 获取可发起版本和表单字段 |
+| `POST /runs` | 传入 `appId`、`releaseId`、`input`，带 `Idempotency-Key` |
+| `GET /runs?projectId=…&appId=…` | 查询当前账号可见的任务。待办使用 `canReview` |
+| `GET /runs/{runId}` | 查看状态、节点、审批和产物链接。流程图使用节点的 `after`（前置节点 ID）与 `route`（命中为 `"true"`，默认为 `"false"`） |
+| `POST /runs/{runId}/decision` | 传入 `nodeId`、`attempt`、`nodeAttempt`、`action` 和 `note`。动作支持 `approve` 和 `return` |
+| `POST /runs/{runId}/resubmit` | 传入当前尝试号及新表单。可用 `keepAttachments` 沿用未替换的附件。继续按同一发布版本运行，并保留上次结果 |
+
+## 开发验收
+
+`e2e/lumaflow/connections.py` 提供本地合成 API、外部 Agent、MCP 和模型接口。以 `e2e/lumaflow/connections.json` 为部署预设，执行 `e2e/lumaflow/browser.py`。用 `e2e/lumaflow/runtime.py` 的 `prepare` 和 `resume` 验证重复发起、版本隔离和重启恢复。
+
+在独立验收环境运行 `e2e/lumaflow/shared_resources.py` 可检查多空间开放范围、凭证配置权限、覆盖与继承、发布快照、停用和空间专用资源隔离。脚本从环境读取平台管理员测试账号。
+
+月结脚本使用示例数据格式和示例规则。真实财务口径、企业连接和模型服务需要在授权环境分别验收。

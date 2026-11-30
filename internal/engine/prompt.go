@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"agentflow/internal/business"
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
 	"fmt"
@@ -42,6 +43,9 @@ func applyPromptPlaceholders(st *repo.Store, wf domain.WorkflowDefinition, node 
 	}
 	prompt = strings.ReplaceAll(prompt, "{{input}}", run.Input)
 	prompt = strings.ReplaceAll(prompt, "{{repository}}", promptRepositoryLine(run))
+	if wf.Business && node.Type == "agent" {
+		prompt += business.ResourceParameterContext(node.BusinessDefaults)
+	}
 	repositories := run.RepositoryContexts()
 	if run.UsesConversationWorkspace() {
 		prompt += "\n\n## 对话工作区\n\n在交接的工作区内继续，保留已有文件和本地改动。"

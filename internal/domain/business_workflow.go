@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"slices"
 	"strconv"
 	"time"
 )
@@ -94,4 +95,49 @@ type BusinessDecision struct {
 	Note      string    `json:"note" gorm:"type:text"`
 	Applied   bool      `json:"applied"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// BusinessConnection defines one operation used by a workflow node. Secret
+// names reference deployment configuration; credential values are never stored.
+type BusinessConnection struct {
+	ID        string   `json:"id" gorm:"size:64;primaryKey"`
+	ProjectID string   `json:"-" gorm:"size:64;index;not null"`
+	Name      string   `json:"name" gorm:"size:160;not null"`
+	Kind      string   `json:"kind" gorm:"size:32;not null"`
+	Endpoint  string   `json:"endpoint" gorm:"type:text;not null"`
+	Method    string   `json:"method,omitempty" gorm:"size:8"`
+	Secret    string   `json:"secretEnv,omitempty" gorm:"size:100"`
+	Operation string   `json:"operation,omitempty" gorm:"size:160"`
+	Model     string   `json:"model,omitempty" gorm:"size:160"`
+	Projects  []string `json:"projects,omitempty" gorm:"-"`
+}
+
+// BusinessResourceState records a workspace's lifecycle decision without modifying shared assets.
+type BusinessResourceState struct {
+	ProjectID    string         `gorm:"size:64;primaryKey"`
+	ResourceType string         `gorm:"size:16;primaryKey"`
+	ResourceID   string         `gorm:"size:128;primaryKey"`
+	State        string         `gorm:"size:16;not null"`
+	Overrides    map[string]any `gorm:"serializer:json;type:mediumtext"`
+	UpdatedAt    time.Time
+}
+
+// BusinessSharedResource stores platform-owned configuration and its current access scope.
+// The published workflow carries an execution snapshot of the selected configuration.
+type BusinessSharedResource struct {
+	ID         string             `json:"id" gorm:"size:64;primaryKey"`
+	Name       string             `json:"name" gorm:"size:160;not null"`
+	Kind       string             `json:"kind" gorm:"size:32;not null"`
+	Revision   int                `json:"revision"`
+	Scope      string             `json:"scope" gorm:"size:16;not null"`
+	Projects   []string           `json:"projects" gorm:"serializer:json;type:mediumtext"`
+	Disabled   bool               `json:"disabled"`
+	Connection BusinessConnection `json:"connection" gorm:"serializer:json;type:mediumtext"`
+	Agent      AgentDefinition    `json:"agent" gorm:"serializer:json;type:mediumtext"`
+	Defaults   map[string]any     `json:"defaults" gorm:"serializer:json;type:mediumtext"`
+	UpdatedAt  time.Time          `json:"updatedAt"`
+}
+
+func (r BusinessSharedResource) Allows(projectID string) bool {
+	return r.Scope == "all" || slices.Contains(r.Projects, projectID)
 }

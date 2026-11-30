@@ -201,6 +201,9 @@ func ruleTargetsWorkflow(rule domain.RuleDefinition, workflowID string) bool {
 }
 
 func workflowAgent(st *repo.Store, wf domain.WorkflowDefinition, id string) (domain.AgentDefinition, bool) {
+	if agent, ok := wf.BusinessAgents[id]; wf.Business && ok {
+		return agent, true
+	}
 	if domain.IsPreviewBuildAgent(id) {
 		return domain.PreviewBuildAgent(wf.Preview), true
 	}

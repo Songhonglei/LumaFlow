@@ -78,17 +78,26 @@ func (h *businessWorkflowHandlers) testFlow(c *gin.Context) {
 		return
 	}
 	flow.Version = 0
-	wf, err := h.compiler(p).Compile(flow)
-	if err != nil {
-		workAbort(c, 400, err.Error())
+	var invalid error
+	release, err := h.repo.SaveBusinessTrial(flow, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
+		compiler, err := h.compiler(p, resources, flow)
+		if err != nil {
+			return domain.WorkflowDefinition{}, err
+		}
+		wf, err := compiler.Compile(flow)
+		invalid = err
+		wf.ID = "bt-" + uuid.NewString()
+		return wf, err
+	})
+	if invalid != nil {
+		workAbort(c, 400, invalid.Error())
 		return
 	}
-	wf.ID = "bt-" + uuid.NewString()
-	release := domain.BusinessRelease{ID: wf.ID, FlowID: flow.ID, ProjectID: flow.ProjectID, Definition: flow, Workflow: wf}
-	if err := h.repo.SaveBusinessTrial(release); err != nil {
+	if err != nil {
 		workError(c, err)
 		return
 	}
+
 	h.createRun(c, "", release, req.Input)
 }
 
@@ -109,7 +118,7 @@ func (h *businessWorkflowHandlers) createRun(c *gin.Context, appID string, relea
 		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, ReleaseID: release.ID, OwnerID: actor.ID,
 		RequestKey:  workHash(fmt.Sprintf("%s/%s/%d/%s", release.ProjectID, appID, actor.ID, requestKey)),
 		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values,
-	})
+	}, release.Definition)
 	if err != nil {
 		workError(c, err)
 		return
@@ -146,7 +155,7 @@ func (h *businessWorkflowHandlers) launchBusinessRun(id string, allowRetry bool)
 		_, err = h.engine.StartBusinessWorkflow(ctx, release.Workflow, run.EngineID(), string(data), run.OwnerID)
 		if err != nil {
 			run.LaunchError = "启动流程失败，请检查执行环境后重试"
-			log.Printf("LumaLoop release %s dispatch failed: %v", run.ReleaseID, err)
+			log.Printf("Luma Flow release %s dispatch failed: %v", run.ReleaseID, err)
 		} else {
 			run.LaunchError = ""
 		}
@@ -231,13 +240,15 @@ func (h *businessWorkflowHandlers) businessRun(c *gin.Context) {
 }
 
 type workNodeView struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Type      string `json:"type"`
-	Status    string `json:"status"`
-	Attempt   int    `json:"attempt"`
-	CanDecide bool   `json:"canDecide"`
-	Note      string `json:"note,omitempty"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Type      string   `json:"type"`
+	Status    string   `json:"status"`
+	Attempt   int      `json:"attempt"`
+	CanDecide bool     `json:"canDecide"`
+	Note      string   `json:"note,omitempty"`
+	After     []string `json:"after,omitempty"`
+	Route     string   `json:"route,omitempty"`
 }
 
 func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool) gin.H {
@@ -266,7 +277,7 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 	nodes := make([]workNodeView, 0, len(release.Definition.Nodes))
 	canReview := false
 	for _, node := range release.Definition.Nodes {
-		view := workNodeView{ID: node.ID, Name: node.Name, Type: node.Type, Status: "pending"}
+		view := workNodeView{ID: node.ID, Name: node.Name, Type: node.Type, Status: "pending", After: node.After, Route: node.Route}
 		if current := execution.Nodes[node.ID]; current != nil {
 			view.Status, view.Attempt = current.Status, current.Attempt
 			if !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && node.Assignee == actor && (run.OwnerID != actor || release.Number == 0) && !reserved[node.ID] {
@@ -422,7 +433,7 @@ func (h *businessWorkflowHandlers) applyBusinessDecision(decision domain.Busines
 		return
 	}
 	if node.Status == "waiting_approval" && !domain.TerminalRunStatus(current.Status) && !current.CancelRequested {
-		context := fmt.Sprintf("LumaLoop 复核人 #%d\n%s", decision.ActorID, decision.Note)
+		context := fmt.Sprintf("Luma Flow 复核人 #%d\n%s", decision.ActorID, decision.Note)
 		expect := engine.NodeExpectation{NodeID: node.NodeID, Status: node.Status, Attempt: node.Attempt}
 		_ = h.engine.Approve(engineID, node.NodeID, context, expect)
 	}
@@ -443,11 +454,23 @@ func (h *businessWorkflowHandlers) resubmit(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Attempt int
-		Input   map[string]any
+		Attempt         int
+		Input           map[string]any
+		KeepAttachments []string
 	}
 	if !workBind(c, &req) {
 		return
+	}
+	if req.Input == nil {
+		req.Input = make(map[string]any)
+	}
+	for _, field := range release.Definition.Fields {
+		if field.Type != "attachment" || !slices.Contains(req.KeepAttachments, field.Key) {
+			continue
+		}
+		if _, replaced := req.Input[field.Key]; !replaced {
+			req.Input[field.Key] = run.Input[field.Key]
+		}
 	}
 	input, err := business.ValidateInput(release.Definition, req.Input)
 	if err != nil {

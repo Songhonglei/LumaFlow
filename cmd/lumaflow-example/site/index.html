@@ -8,7 +8,7 @@
 <body>
   <header><strong>材料提交台</strong><nav aria-label="业务入口"><button id="refresh" type="button">刷新任务</button></nav></header>
   <main>
-    <h1>提交材料</h1>
+    <h1>申请详情</h1>
     <div id="message" role="status"></div>
     <form id="sign-in" hidden>
       <label>平台账号 <input name="login" required autocomplete="username"></label>
@@ -17,10 +17,13 @@
     </form>
     <form id="submit" hidden>
       <label>工作空间 <select name="space"></select></label>
-      <label>工作台 <select name="app"></select></label>
-      <label>流程 <select name="flow"></select></label>
-      <div id="fields"></div>
-      <button type="submit">提交材料</button>
+      <div id="app-tabs" role="tablist" aria-label="工作台" hidden></div>
+      <div id="app-form" role="tabpanel" hidden>
+        <label>流程 <select name="flow" required></select></label>
+        <div id="fields"></div>
+        <button type="submit">提交申请</button>
+      </div>
+      <p id="no-app" hidden>当前工作空间没有可发起任务的工作台。</p>
     </form>
     <section id="results" hidden><h2>我的任务</h2><ul id="tasks"></ul><article id="details"></article></section>
   </main>

@@ -37,7 +37,8 @@ type WorkflowRequirement struct {
 }
 
 type WorkflowNode struct {
-	BusinessSecret string `json:"businessSecret,omitempty"`
+	BusinessDefaults map[string]any `json:"businessDefaults,omitempty"`
+	BusinessSecret   string         `json:"businessSecret,omitempty"`
 	// TaskPrompt is what an approval node asks its approver to check
 	// (「需要确认什么」). Role nodes take their whole brief from the role's
 	// prompt; the field is not read for them.
@@ -185,11 +186,13 @@ type WorkflowDefinition struct {
 	SandboxSnapshot *RunnerSandboxSpec `json:"sandboxSnapshot,omitempty"`
 	// Preview is the optional frontend delivery contract. It is frozen into
 	// the run snapshot so later LOOP edits cannot change an in-flight archive.
-	Preview   *PreviewContract `json:"preview,omitempty"`
-	Nodes     []WorkflowNode   `json:"nodes"`
-	Edges     []WorkflowEdge   `json:"edges"`
-	CreatedAt time.Time        `json:"createdAt"`
-	UpdatedAt time.Time        `json:"updatedAt"`
+	Preview              *PreviewContract           `json:"preview,omitempty"`
+	BusinessAgents       map[string]AgentDefinition `json:"businessAgents,omitempty"`
+	BusinessResourcePins map[string]string          `json:"businessResourcePins,omitempty"`
+	Nodes                []WorkflowNode             `json:"nodes"`
+	Edges                []WorkflowEdge             `json:"edges"`
+	CreatedAt            time.Time                  `json:"createdAt"`
+	UpdatedAt            time.Time                  `json:"updatedAt"`
 	// ExecutorDefaults is populated on a run snapshot for roles
 	// that inherit the responsible user's executor. An empty entry defers
 	// selection until the role starts on the bound machine.
