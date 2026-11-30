@@ -908,8 +908,12 @@ app.addEventListener("click", async event => {
   if (!element || element.disabled) return;
   const action = actions[element.dataset.action];
   if (!action) return;
-  element.disabled = true;
-  try { await action(element.dataset.id); }
+  try {
+    // Let a synchronous dialog capture its focused opener before disabling it.
+    const result = action(element.dataset.id);
+    element.disabled = true;
+    await result;
+  }
   catch (error) { setNotice("",error.message); }
   finally { element.disabled = false; }
 });

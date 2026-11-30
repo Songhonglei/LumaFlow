@@ -14,6 +14,7 @@ def open_template(page, name):
     picker = dialog(page).get_by_label("流程模板")
     expect(picker).to_be_focused()
     picker.press("Escape")
+    expect(dialog(page)).not_to_be_visible()
     expect(trigger).to_be_focused()
     trigger.click()
     picker.select_option(label=name)
