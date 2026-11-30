@@ -2,6 +2,8 @@
 
 Luma Flow 在 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/releases/tag/v0.4.3) 的执行引擎上增加业务流程设计和工作台。上游及第三方版权见 [LICENSE](../LICENSE) 和 [第三方声明](../THIRD_PARTY_NOTICES.md)。
 
+当前开发版的容器安装及模板使用见 [v0.1.5 自托管快速开始](lumaflow-self-host.md)。
+
 ## 启动业务工作台
 
 ```bash

@@ -1,5 +1,6 @@
 import { request, e, path, button, icon, wordmark, status, time, empty, opt, field } from "./components.js";
 import { blankFlow, addNode, editorBody, connectCanvas, types } from "./editor.js";
+import { flowTemplates } from "./flow-templates.js";
 import { currentRunNode, runGraph } from "./run-graph.js";
 import { businessResults, resultBody } from "./run-results.js";
 import { bindSubmission, submissionForm } from "./submission.js";
@@ -19,6 +20,7 @@ const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs"
 const platformNav = [["platform-resources","共享资源","link"]];
 const settingsNav = [["flows","流程","flow"],["apps","工作台","apps"],["resources","流程资源","link"],["members","成员","users"]];
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
+const memberRoleNames = { owner:"空间负责人", maintainer:"流程负责人", member:"成员", viewer:"仅查看" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
 const currentApp = () => state.apps.find(item => item.id === state.appId);
 const canDesign = () => Boolean(state.space?.design);
@@ -254,7 +256,7 @@ function flowsPage() {
   const rows = state.flows.map(flow => `<li class="start-item"><span class="tile-icon">${icon("flow")}</span>
     <div><h3>${e(flow.name)}</h3><p class="muted">${flow.version ? `已发布 v${flow.version}` : "草稿"} · ${flow.nodes?.length || 0} 个节点</p></div>
     ${button("编辑","edit-flow",{id:flow.id,kind:"text",glyph:"right"})}</li>`).join("");
-  return heading("流程", "", button("新建","new-flow",{kind:"primary",glyph:"plus"})) +
+  return heading("流程", "", `<div class="row">${button("从模板创建","template-flow")}${button("新建","new-flow",{kind:"primary",glyph:"plus"})}</div>`) +
     `<section class="panel">${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有流程")}</section>`;
 }
 
@@ -267,6 +269,26 @@ function editorPage() {
     ${editorBody(draft,state.selected,state.tab,state.catalog)}`;
 }
 
+function openFlowEditor(draft, selected = draft.nodes?.[0]?.id || "") {
+  state.draft = {...draft, fields:draft.fields || [], nodes:draft.nodes || []};
+  state.selected = selected;
+  state.tab = "nodes";
+  frame("editor");
+}
+
+function chooseFlowTemplate() {
+  const options = Object.entries(flowTemplates).map(([id, template]) => opt(id,template.name)).join("");
+  dialog("从模板创建",field("flow-template","流程模板",{
+    options:opt("","请选择","") + options, required:true, extra:"autofocus",
+  }),"创建草稿",(form, item) => {
+    const template = structuredClone(flowTemplates[form.elements["flow-template"].value]);
+    item.close();
+    openFlowEditor({...blankFlow(state.space.id), ...template}, template.nodes.find(node => node.type === "approval").id);
+    document.querySelector("#node-assignee")?.focus();
+    return false;
+  });
+}
+
 function appsPage() {
   const rows = state.apps.map(item => `<li class="start-item"><span class="tile-icon">${icon("apps")}</span>
     <div><h3>${e(item.name)}</h3><p class="muted">${e(item.description || `${item.flows?.length || 0} 条流程`)}</p></div>
@@ -276,9 +298,13 @@ function appsPage() {
 }
 
 function membersPage() {
+  const rows = (state.catalog.workspaceMembers || []).map(member =>
+    `<tr><th scope="row">${e(member.name)}</th><td>${e(memberRoleNames[member.role] || memberRoleNames.member)}</td></tr>`).join("");
   return heading("成员", "", state.catalog.canManageMembers ? button("添加","add-member",{kind:"primary",glyph:"plus"}) : "") +
-    `<section class="panel"><ul class="start-list">${state.catalog.members.map(u =>
-      `<li class="start-item"><span class="tile-icon">${icon("users")}</span>${e(u.name)}</li>`).join("")}</ul></section>`;
+    `<section class="panel member-list" role="region" aria-label="空间成员" tabindex="0"><table class="member-table">
+      <thead><tr><th scope="col">名称</th><th scope="col">角色</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="2" class="muted">还没有成员</td></tr>'}</tbody>
+    </table></section>`;
 }
 
 function resourcesPage() {
@@ -779,20 +805,15 @@ const actions = {
     frame("home");
   }),
   "add-member": () => dialog("添加成员",field("member-login","成员账号",{required:true}) +
-    field("member-role","权限",{options:opt("member","成员","member") + opt("maintainer","流程负责人","member") + opt("viewer","仅查看","member")}),"保存",async form => {
+    field("member-role","角色",{options:["member","maintainer","viewer"].map(role => opt(role,memberRoleNames[role],"member")).join("")}),"保存",async form => {
       const data = new FormData(form);
       await request("/spaces/" + path(state.space.id) + "/member","PUT",{login:data.get("member-login"),role:data.get("member-role")});
       state.catalog = await request("/spaces/" + path(state.space.id) + "/catalog");
       render(); setNotice("成员已保存");
     }),
-  "new-flow": () => { state.draft = blankFlow(state.space.id); state.selected = ""; state.tab = "nodes"; frame("editor"); },
-  "edit-flow": id => {
-    const flow = structuredClone(state.flows.find(item => item.id === id));
-    state.draft = {...flow, fields:flow.fields || [], nodes:flow.nodes || []};
-    state.selected = state.draft.nodes[0]?.id || "";
-    state.tab = "nodes";
-    frame("editor");
-  },
+  "new-flow": () => openFlowEditor(blankFlow(state.space.id)),
+  "template-flow": chooseFlowTemplate,
+  "edit-flow": id => openFlowEditor(structuredClone(state.flows.find(item => item.id === id))),
   "save-flow": async () => { await saveDraft(); await refreshLists(); render(); setNotice("草稿已保存"); },
   publish: async () => {
     const saved = await saveDraft();
@@ -915,6 +936,9 @@ app.addEventListener("input", event => {
     document.querySelector("#run-results").innerHTML = runTable(filteredRuns().filter(run => run.isOwner),"没有符合条件的任务","任务列表");
   }
   if (!state.draft || state.view !== "editor") return;
+  if (state.error && (element.id === "flow-name" || element.dataset.fieldIndex !== undefined || nodeProps[element.id])) {
+    setNotice("");
+  }
   if (element.id === "flow-name") state.draft.name = element.value;
   if (element.dataset.fieldIndex !== undefined) {
     const item = state.draft.fields[Number(element.dataset.fieldIndex)];

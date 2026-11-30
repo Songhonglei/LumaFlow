@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Luma Flow Business Workflow API
-  version: 'V0.1'
+  version: '0.1.5'
   description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin.
 servers:
   - url: /api/work/v1

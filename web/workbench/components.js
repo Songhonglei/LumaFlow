@@ -59,11 +59,11 @@ export const time = value => value && !value.startsWith("0001") ? new Intl.DateT
 export const empty = (title, help = "") => `<div class="empty"><strong>${e(title)}</strong>${help ? `<p>${e(help)}</p>` : ""}</div>`;
 export const opt = (value, text, chosen) => `<option value="${e(value)}" ${String(value) === String(chosen) ? "selected" : ""}>${e(text)}</option>`;
 
-export function field(id, label, { value = "", type = "text", required = false, options, help = "", extra = "" } = {}) {
+export function field(id, label, { value = "", type = "text", required = false, options, help = "", extra = "", hideLabel = false } = {}) {
   const attr = `id="${e(id)}" name="${e(id)}" aria-invalid="false" data-error="${e(id)}-error" ${required ? "required" : ""} ${extra}`;
   const control = options ? `<select ${attr}>${options}</select>` : type === "textarea" ?
     `<textarea ${attr}>${e(value)}</textarea>` : `<input ${attr} type="${type}" ${type === "file" ? "" : `value="${e(value)}"`}>`;
-  return `<div class="field"><label for="${e(id)}">${e(label)}</label>${control}<span id="${e(id)}-error" class="field-error">请检查「${e(label)}」</span>${help ? `<span class="field-help">${e(help)}</span>` : ""}</div>`;
+  return `<div class="field"><label for="${e(id)}"${hideLabel ? ' class="sr-only"' : ""}>${e(label)}</label>${control}<span id="${e(id)}-error" class="field-error">请检查「${e(label)}」</span>${help ? `<span class="field-help">${e(help)}</span>` : ""}</div>`;
 }
 
 function markValidity(control) {

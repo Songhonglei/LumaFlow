@@ -223,8 +223,15 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	users, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}
+	users, workspaceMembers, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}, []gin.H{}
 	for _, u := range h.repo.Users() {
+		role := domain.ProjectMemberRole(p, u.ID)
+		if u.ID == p.OwnerID {
+			role = "owner"
+		}
+		if role != "" {
+			workspaceMembers = append(workspaceMembers, gin.H{"id": u.ID, "name": u.LoginName, "role": role})
+		}
 		if p.HasWritableMember(u.ID) {
 			users = append(users, gin.H{"id": u.ID, "name": u.LoginName})
 		}
@@ -259,7 +266,7 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
 		}
 	}
-	c.JSON(200, gin.H{"members": users, "agents": agents, "connections": connections, "canManageMembers": p.OwnerID == workActor(c).ID || h.isPlatformAdmin(c.Request)})
+	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": p.OwnerID == workActor(c).ID || h.isPlatformAdmin(c.Request)})
 }
 
 func (h *businessWorkflowHandlers) flows(c *gin.Context) {

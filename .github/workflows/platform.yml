@@ -248,18 +248,61 @@ jobs:
           name: first-run-results
           path: e2e/test-results/
           if-no-files-found: ignore
+  lumaflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Start Luma Flow from a clean checkout
+        run: bash scripts/lumaflow.sh up
+      - name: Install Chromium for the Python browser checks
+        run: |
+          python3 -m pip install playwright==1.56.0
+          python3 -m playwright install --with-deps chromium
+      - name: Verify templates and both workbenches
+        run: |
+          go build -o "$RUNNER_TEMP/lumaflow-example" ./cmd/lumaflow-example
+          "$RUNNER_TEMP/lumaflow-example" -platform http://127.0.0.1:8090 -addr 127.0.0.1:18944 > "$RUNNER_TEMP/lumaflow-example.log" 2>&1 &
+          example_pid=$!
+          trap 'kill "$example_pid" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18944/ > /dev/null
+          python3 e2e/lumaflow/templates.py --platform http://127.0.0.1:8090 --output "$RUNNER_TEMP/lumaflow-evidence"
+      - name: Verify concurrent launch and approval across a service restart
+        run: |
+          checkpoint="$RUNNER_TEMP/lumaflow-checkpoint.json"
+          python3 e2e/lumaflow/runtime.py prepare --platform http://127.0.0.1:8090 --checkpoint "$checkpoint"
+          bash scripts/lumaflow.sh restart platform
+          curl --retry 10 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8090/api/health > /dev/null
+          python3 e2e/lumaflow/runtime.py resume --platform http://127.0.0.1:8090 --checkpoint "$checkpoint"
+      - name: Collect platform logs on failure
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/lumaflow-evidence"
+          bash scripts/lumaflow.sh logs --no-color --tail=250 platform > "$RUNNER_TEMP/lumaflow-evidence/platform.log"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lumaflow-evidence
+          path: ${{ runner.temp }}/lumaflow-evidence
+          if-no-files-found: ignore
   platform-required:
     # Stable check name for branch protection. An admin marks this required
     # in GitHub; the workflow does not change repository settings.
     name: platform-required
     if: always()
-    needs: [core, browser, first-run]
+    needs: [core, browser, first-run, lumaflow]
     runs-on: ubuntu-latest
     steps:
       - name: Require every platform job to pass
         working-directory: ${{ runner.temp }}
         run: |
-          if [[ "${{ needs.core.result }}" != "success" || "${{ needs.browser.result }}" != "success" || "${{ needs.first-run.result }}" != "success" ]]; then
-            echo "core=${{ needs.core.result }} browser=${{ needs.browser.result }} first-run=${{ needs.first-run.result }}" >&2
+          if [[ "${{ needs.core.result }}" != "success" || "${{ needs.browser.result }}" != "success" || "${{ needs.first-run.result }}" != "success" || "${{ needs.lumaflow.result }}" != "success" ]]; then
+            echo "core=${{ needs.core.result }} browser=${{ needs.browser.result }} first-run=${{ needs.first-run.result }} lumaflow=${{ needs.lumaflow.result }}" >&2
             exit 1
           fi

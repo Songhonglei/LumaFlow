@@ -1,6 +1,6 @@
 # Luma Flow
 
-Luma Flow adds business workflow design, configurable workbenches, and a versioned integration API to Tencent LoopForge. **V0.1** is the first public source snapshot. [Build from source and connect a workbench](docs/lumaflow-alpha.md) · [V0.1 milestone and roadmap](docs/lumaflow-progress.md).
+Luma Flow adds business workflow design, configurable workbenches, and a versioned integration API to Tencent LoopForge. **V0.1** is the first public source snapshot. [v0.1.5 self-hosted quick start](docs/lumaflow-self-host.md#english-quick-start) · [Workflow API and integrations](docs/lumaflow-alpha.md) · [Roadmap](docs/lumaflow-progress.md).
 
 The documentation below covers the upstream LoopForge platform.
 

@@ -1,0 +1,181 @@
+"""First-use acceptance for both built-in workflow templates."""
+import argparse
+from pathlib import Path
+import uuid
+
+from browser import API, PASSWORD, button, create_app, decide_ui, dialog, expect, get, measure
+from browser import nav_button, open_inbox, sign_up, sync_playwright, wait_run
+
+
+def open_template(page, name):
+    nav_button(page, "流程", "配置").click()
+    trigger = button(page, "从模板创建")
+    trigger.click()
+    picker = dialog(page).get_by_label("流程模板")
+    expect(picker).to_be_focused()
+    picker.press("Escape")
+    expect(trigger).to_be_focused()
+    trigger.click()
+    picker.select_option(label=name)
+    dialog(page).get_by_role("button", name="创建草稿").click()
+    expect(page.get_by_label("流程名称")).to_have_value(name)
+    expect(page.get_by_label("审批人")).to_be_focused()
+
+
+def publish(page, base, project, name):
+    button(page, "发布").click()
+    expect(page.get_by_role("status")).to_contain_text("已发布 v1")
+    return next(flow for flow in get(page, base, API + "/flows?projectId=" + project) if flow["name"] == name)
+
+
+def submit(page, form, action="提交", endpoint="/runs"):
+    with page.expect_response(lambda res: res.url.endswith(endpoint) and res.request.method == "POST") as call:
+        form.get_by_role("button", name=action, exact=True).click()
+    response = call.value
+    assert response.status == 202, response.text()
+    return response.json()["id"]
+
+
+def monthly_input(form, csv):
+    form.get_by_label("账期", exact=True).fill("2026-10-31")
+    form.get_by_label("主体", exact=True).fill("合成主体")
+    form.get_by_label("科目余额", exact=True).set_input_files({
+        "name": "sample.csv", "mimeType": "text/csv", "buffer": csv.encode(),
+    })
+
+
+def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
+    name = "月结异常检查"
+    open_template(owner, name)
+    button(owner, "发布").click()
+    expect(owner.get_by_role("alert")).to_contain_text("需要指定工作空间中的审批人")
+    owner.get_by_label("审批人").select_option(str(reviewer_id))
+    expect(owner.get_by_role("alert")).to_have_count(0)
+    owner.screenshot(path=output / "月结模板-PC.png", animations="disabled")
+    owner.set_viewport_size({"width": 390, "height": 844})
+    measure(owner)
+    owner.set_viewport_size({"width": 1440, "height": 900})
+
+    original = "entity,account,balance\nA,1001,-2.50\nA,1002,1\n"
+    button(owner, "试跑").click()
+    trial = owner.get_by_role("form", name="试跑草稿")
+    monthly_input(trial, original)
+    trial_id = submit(owner, trial, "开始试跑", "/test")
+    assert wait_run(owner, base, trial_id, {"waiting"})["version"] == 0
+    button(owner, "取消任务").click()
+    panel = dialog(owner)
+    panel.get_by_role("button", name="确认取消", exact=True).click()
+    wait_run(owner, base, trial_id, {"cancelled"})
+    button(owner, "返回").click()
+    flow = publish(owner, base, project, name)
+    create_app(owner, base, project, "月结工作台", [flow])
+
+    nav_button(owner, "工作台").click()
+    owner.get_by_role("tab", name="月结工作台").click()
+    button(owner, "发起任务").click()
+    form = owner.get_by_role("form", name="发起任务")
+    monthly_input(form, original)
+    run = submit(owner, form)
+    pending = wait_run(owner, base, run, {"waiting"})
+    evidence = get(owner, base, pending["evidence"][0]["url"])
+    assert evidence["exceptions"] == [{"subject": "A", "account": "1001", "balance": "-2.50", "line": 2}]
+    open_inbox(reviewer, project, name)
+    expect(reviewer.get_by_role("cell", name="-2.50", exact=True)).to_be_visible()
+    decide_ui(reviewer, "退回", "请更新科目余额")
+    wait_run(owner, base, run, {"needs_input"})
+
+    nav_button(owner, "我的任务").click()
+    owner.get_by_role("row").filter(has_text=name).get_by_role("button", name="查看").click()
+    button(owner, "补充材料").click()
+    supplement = owner.get_by_role("form", name="补充材料")
+    monthly_input(supplement, original.replace("-2.50", "2.50"))
+    assert submit(owner, supplement, "重新提交", "/resubmit") == run
+    pending = wait_run(owner, base, run, {"waiting"})
+    current = next(item for item in pending["evidence"] if item["attempt"] == 2)
+    assert get(owner, base, current["url"])["count"] == 0
+    open_inbox(reviewer, project, name)
+    decide_ui(reviewer, "批准", "余额已复核")
+    result = wait_run(owner, base, run, {"succeeded"})
+    assert result["version"] == 1 and [item["action"] for item in result["decisions"]] == ["return", "approve"]
+    assert get(owner, base, evidence_url(result, 1)) == evidence
+    print("月结模板：试跑、发布、合成 CSV 对账、退回补交、批准和首轮证据回查通过")
+
+
+def evidence_url(run, attempt):
+    return next(item["url"] for item in run["evidence"] if item["attempt"] == attempt)
+
+
+def material_flow(owner, reviewer, external, base, example, project, owner_name, reviewer_id):
+    name = "材料审核"
+    open_template(owner, name)
+    expect(owner.get_by_label("审批人")).to_have_value("")
+    owner.get_by_label("审批人").select_option(str(reviewer_id))
+    flow = publish(owner, base, project, name)
+    create_app(owner, base, project, "材料工作台", [flow])
+    external.goto(example + "/")
+    external.wait_for_load_state("networkidle")
+    external.get_by_label("平台账号").fill(owner_name)
+    external.get_by_label("密码", exact=True).fill(PASSWORD)
+    button(external, "登录").click()
+    external.get_by_label("工作空间").select_option(project)
+    external.get_by_role("tab", name="材料工作台").click()
+    external.get_by_label("申请说明").fill("合成材料")
+    external.get_by_label("材料类型").select_option("补件")
+    run = submit(external, external, "提交申请")
+    pending = wait_run(owner, base, run, {"waiting"})
+    nodes = {node["id"]: node["status"] for node in pending["nodes"]}
+    assert nodes["missing"] == "succeeded" and nodes["ready"] == "skipped", nodes
+    open_inbox(reviewer, project, name)
+    decide_ui(reviewer, "批准", "材料已复核")
+    result = wait_run(owner, base, run, {"succeeded"})
+    assert result["decisions"][0]["note"] == "材料已复核"
+    button(external, "刷新任务").click()
+    button(external, "查看 " + name).click()
+    expect(external.locator("#details")).to_contain_text(run)
+    expect(external.locator("#details")).to_contain_text("已批准 · 材料已复核")
+    approval = get(external, example, API + "/runs/" + run)
+    assert approval["id"] == run and approval["status"] == "succeeded"
+    assert approval["decisions"][0]["note"] == "材料已复核"
+    assert approval["evidence"]
+    print("材料模板：独立前台发起、分支、默认工作台批准、原前台结果读回通过")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--platform", default="http://127.0.0.1:18942")
+    parser.add_argument("--example", default="http://127.0.0.1:18944")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    suffix = uuid.uuid4().hex[:9]
+    maker_name, reviewer_name = ("template-" + role + "-" + suffix for role in ("maker", "reviewer"))
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, executable_path=args.chromium)
+        owner, reviewer, external = (browser.new_page(viewport={"width": 1440, "height": 900}) for _ in range(3))
+        errors = []
+        for page in (owner, reviewer, external):
+            page.on("pageerror", lambda error: errors.append(str(error)))
+        sign_up(owner, args.platform, maker_name)
+        sign_up(reviewer, args.platform, reviewer_name)
+        reviewer_id = get(reviewer, args.platform, API + "/session")["id"]
+        workspace = owner.get_by_label("工作空间", exact=True)
+        workspace.select_option("new")
+        workspace_name = "模板验收 " + suffix
+        dialog(owner).get_by_label("空间名称").fill(workspace_name)
+        dialog(owner).get_by_role("button", name="创建", exact=True).click()
+        expect(workspace.locator("option:checked")).to_have_text(workspace_name)
+        project = workspace.input_value()
+        nav_button(owner, "成员", "配置").click()
+        button(owner, "添加").click()
+        dialog(owner).get_by_label("成员账号").fill(reviewer_name)
+        dialog(owner).get_by_role("button", name="保存", exact=True).click()
+        expect(owner.get_by_text(reviewer_name, exact=True)).to_be_visible()
+        monthly_flow(owner, reviewer, args.platform, project, reviewer_id, args.output)
+        material_flow(owner, reviewer, external, args.platform, args.example, project, maker_name, reviewer_id)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()

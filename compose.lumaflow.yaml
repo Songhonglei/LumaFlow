@@ -1,0 +1,14 @@
+# Source-built business workbench. Use with compose.yaml via scripts/lumaflow.sh.
+services:
+  platform:
+    image: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}
+    build:
+      context: .
+      args:
+        LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}
+        LOOPFORGE_RELEASE_VERSION: v0.1.5
+        CODEBUDDY_PACKAGE: ${CODEBUDDY_PACKAGE-}
+    environment:
+      AGENTFLOW_ISOLATED_IMAGE: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}
+      LUMAFLOW_ENABLED: "1"
+      LUMAFLOW_SANDBOX_ID: ${LUMAFLOW_SANDBOX_ID:-generic-docker}

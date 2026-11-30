@@ -1,4 +1,4 @@
-import { e, field, opt } from "./components.js";
+import { e, field, icon, opt } from "./components.js";
 
 const typeNames = {string:"文本", number:"数字", boolean:"开关"};
 
@@ -19,29 +19,34 @@ export function scopeFields(resource, spaces) {
   </fieldset>`;
 }
 
-function parameterValue(id, label, type, value) {
+function parameterValue(id, label, type, value, hideLabel = false) {
   if (type === "boolean") {
-    return field(id,label,{options:opt("true","是",value) + opt("false","否",value)});
+    return field(id,label,{options:opt("true","是",value) + opt("false","否",value),hideLabel});
   }
-  return field(id,label,{value,type:type === "number" ? "number" : "text",required:type === "number",
+  return field(id,label,{value,type:type === "number" ? "number" : "text",required:type === "number",hideLabel,
     extra:type === "number" ? 'step="any"' : 'maxlength="1000"'});
 }
 
 function parameterRow(index, key = "", value = "") {
   const type = typeof value;
-  return `<div class="parameter-row" data-param-index="${index}">
-    ${field("param-key-" + index,"参数名",{value:key,required:true,extra:'pattern="[a-z][a-z0-9_]{0,39}"'})}
-    ${field("param-type-" + index,"类型",{options:Object.entries(typeNames).map(([id,label]) => opt(id,label,type)).join("")})}
-    <div data-param-value>${parameterValue("param-value-" + index,"默认值",type,value)}</div>
-    <button type="button" class="button text error" data-remove-param>移除</button>
-  </div>`;
+  return `<tr data-param-index="${index}">
+    <td>${field("param-key-" + index,"参数名",{value:key,required:true,hideLabel:true,extra:'pattern="[a-z][a-z0-9_]{0,39}"'})}</td>
+    <td>${field("param-type-" + index,"类型",{options:Object.entries(typeNames).map(([id,label]) => opt(id,label,type)).join(""),hideLabel:true})}</td>
+    <td data-param-value>${parameterValue("param-value-" + index,"默认值",type,value,true)}</td>
+    <td><button type="button" class="button text" data-remove-param>移除</button></td>
+  </tr>`;
 }
 
 export function parameterFields(defaults = {}) {
   return `<fieldset class="resource-form-group"><legend>默认参数</legend>
     <p class="muted">空间可覆盖这些值。参数名示例 region_code。凭证请在连接中配置。</p>
-    <div data-parameter-rows>${Object.entries(defaults || {}).map(([key,value],index) => parameterRow(index,key,value)).join("")}</div>
-    <button type="button" class="button text" data-add-param>添加参数</button>
+    <div class="parameter-list" role="region" aria-label="默认参数列表" tabindex="0">
+      <table class="parameter-table">
+        <thead><tr><th scope="col">参数名</th><th scope="col">类型</th><th scope="col">默认值</th><th scope="col">操作</th></tr></thead>
+        <tbody data-parameter-rows>${Object.entries(defaults || {}).map(([key,value],index) => parameterRow(index,key,value)).join("")}</tbody>
+      </table>
+    </div>
+    <button type="button" class="button text parameter-add" data-add-param>${icon("plus")}添加参数</button>
   </fieldset>`;
 }
 
@@ -62,7 +67,7 @@ export function bindPlatformResourceForm(form) {
     const row = control.closest("[data-param-index]");
     const id = row.dataset.paramIndex;
     const initial = {string:"",number:"",boolean:false}[control.value];
-    row.querySelector("[data-param-value]").innerHTML = parameterValue("param-value-" + id,"默认值",control.value,initial);
+    row.querySelector("[data-param-value]").innerHTML = parameterValue("param-value-" + id,"默认值",control.value,initial,true);
   });
   form.addEventListener("click", event => {
     if (event.target.closest("[data-add-param]")) {
