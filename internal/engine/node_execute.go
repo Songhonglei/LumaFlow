@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -119,6 +120,17 @@ func (e *Engine) execute(ctx context.Context, runID string) {
 			return
 		}
 		wf := workflowForRun(e.repo, r)
+		if skipped := businessSkippedNodes(wf, r); len(skipped) > 0 {
+			e.updateRun(runID, func(current *domain.Run) {
+				for _, id := range skipped {
+					if node := current.Nodes[id]; node != nil && node.Status == "pending" {
+						node.Status, node.FinishedAt = "skipped", time.Now().UTC()
+						e.event(current, id, "node.skipped", "条件分支未选中")
+					}
+				}
+			})
+			continue
+		}
 		e.reconcileNodeExecutions(runID)
 		inflightMu.Lock()
 		var ready []domain.WorkflowNode
@@ -755,11 +767,23 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				if err := runtime.ProvisionMCPAssets(ctx, sb, sb.Workspace(), scriptAssets, targetSink); err != nil {
 					return "", err
 				}
-				scriptSpec, err := runtime.CommandSpecWithCredentialEnv(runtime.CommandSpec{Argv: []string{"sh", "-lc", bound}, Provider: "script", CredentialBindings: []runtime.CredentialBinding{runtime.BindGit, runtime.BindMCP}}, effectiveNode.CredentialEnv, sb.credentialSnapshot())
+				execCtx := ctx
+				commandSpec := runtime.CommandSpec{Argv: []string{"sh", "-lc", bound}, Provider: "script", CredentialBindings: []runtime.CredentialBinding{runtime.BindGit, runtime.BindMCP}}
+				if wf.Business {
+					commandSpec.Stdin = strings.NewReader(current.Input)
+					if node.BusinessSecret != "" {
+						secret := os.Getenv(node.BusinessSecret)
+						if secret == "" {
+							return "", fmt.Errorf("连接凭证尚未配置")
+						}
+						execCtx = runtime.WithProjectCredentialEnv(execCtx, map[string]string{"LUMALOOP_CONNECTOR_TOKEN": secret})
+					}
+				}
+				scriptSpec, err := runtime.CommandSpecWithCredentialEnv(commandSpec, effectiveNode.CredentialEnv, sb.credentialSnapshot())
 				if err != nil {
 					return "", err
 				}
-				return sb.Exec(ctx, scriptSpec, targetSink)
+				return sb.Exec(execCtx, scriptSpec, targetSink)
 			})
 			if execMachine := e.defaultExecutionRunner(current); execMachine != "" {
 				workspace := runnerWorkspaceRel(current, node.ID)

@@ -37,6 +37,7 @@ type WorkflowRequirement struct {
 }
 
 type WorkflowNode struct {
+	BusinessSecret string `json:"businessSecret,omitempty"`
 	// TaskPrompt is what an approval node asks its approver to check
 	// (「需要确认什么」). Role nodes take their whole brief from the role's
 	// prompt; the field is not read for them.
@@ -144,6 +145,7 @@ type GroupSOPHandoff struct {
 }
 
 type WorkflowDefinition struct {
+	Business          bool                  `json:"business,omitempty"`
 	GroupSOPHandoff   *GroupSOPHandoff      `json:"groupSopHandoff,omitempty"`
 	GroupCompletion   *GroupCompletion      `json:"groupCompletion,omitempty"`
 	GroupMembers      []string              `json:"groupMembers,omitempty"`

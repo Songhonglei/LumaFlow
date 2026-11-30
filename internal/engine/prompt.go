@@ -27,6 +27,14 @@ func applyPromptPlaceholders(st *repo.Store, wf domain.WorkflowDefinition, node 
 	if role != nil && strings.TrimSpace(role.Prompt) != "" {
 		prompt = compileTaskPrompt(node, role.Name, role.Prompt, role.Verification)
 	}
+	if wf.Business && node.Type == "agent" {
+		if note := strings.TrimSpace(node.TaskPrompt); note != "" {
+			prompt += "\n\n## 业务任务\n\n" + note
+		}
+		for _, artifact := range node.ArtifactOutputs {
+			prompt += fmt.Sprintf("\n\n请把业务结果写入 %q，使用一个有效的 JSON 对象。该结果会由流程读取。", artifact.Path)
+		}
+	}
 	// A role prompt may not reference {{input}}; never silently drop the run
 	// input.
 	if strings.TrimSpace(run.Input) != "" && !strings.Contains(prompt, "{{input}}") {

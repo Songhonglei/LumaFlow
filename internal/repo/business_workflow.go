@@ -1,0 +1,189 @@
+package repo
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+
+	"agentflow/internal/domain"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type BusinessWorkflowRepo struct{ db *gorm.DB }
+
+var ErrBusinessRevision = errors.New("配置已更新，请刷新后重试")
+
+func (r *BusinessWorkflowRepo) BusinessFlows(projectID string) ([]domain.BusinessFlow, error) {
+	var flows []domain.BusinessFlow
+	err := r.db.Where("project_id = ?", projectID).Order("updated_at DESC").Find(&flows).Error
+	return flows, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessFlow(id string) (domain.BusinessFlow, error) {
+	var flow domain.BusinessFlow
+	err := r.db.First(&flow, "id = ?", id).Error
+	return flow, err
+}
+
+func (r *BusinessWorkflowRepo) SaveBusinessFlow(flow domain.BusinessFlow) (domain.BusinessFlow, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var previous domain.BusinessFlow
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&previous, "id = ?", flow.ID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) && flow.Revision == 0 {
+			flow.Revision = 1
+			flow.Version = 0
+			return tx.Create(&flow).Error
+		}
+		if err != nil {
+			return err
+		}
+		if previous.Revision != flow.Revision || previous.ProjectID != flow.ProjectID {
+			return ErrBusinessRevision
+		}
+		if flow.Name == previous.Name && reflect.DeepEqual(flow.Fields, previous.Fields) && reflect.DeepEqual(flow.Nodes, previous.Nodes) {
+			flow = previous
+			return nil
+		}
+		flow.Version = previous.Version
+		flow.Revision++
+		return tx.Save(&flow).Error
+	})
+	return flow, err
+}
+
+func (r *BusinessWorkflowRepo) PublishBusinessFlow(id string, revision int, compile func(domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
+	var release domain.BusinessRelease
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var flow domain.BusinessFlow
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&flow, "id = ?", id).Error; err != nil {
+			return err
+		}
+		if flow.Revision != revision {
+			return ErrBusinessRevision
+		}
+		if flow.Version > 0 {
+			err := tx.First(&release, "id = ?", fmt.Sprintf("%s-v%d", flow.ID, flow.Version)).Error
+			if err != nil {
+				return err
+			}
+			if release.Definition.Revision == revision {
+				return nil
+			}
+		}
+		flow.Version++
+		wf, err := compile(flow)
+		if err != nil {
+			return err
+		}
+		release = domain.BusinessRelease{ID: wf.ID, FlowID: id, ProjectID: flow.ProjectID, Number: flow.Version, Definition: flow, Workflow: wf}
+		if err := tx.Create(&release).Error; err != nil {
+			return err
+		}
+		return tx.Model(&flow).Update("version", flow.Version).Error
+	})
+	return release, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessRelease(id string) (domain.BusinessRelease, error) {
+	var release domain.BusinessRelease
+	err := r.db.First(&release, "id = ?", id).Error
+	return release, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessApps(projectID string) ([]domain.BusinessApp, error) {
+	var apps []domain.BusinessApp
+	err := r.db.Where("project_id = ?", projectID).Order("name ASC").Find(&apps).Error
+	return apps, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessApp(id string) (domain.BusinessApp, error) {
+	var app domain.BusinessApp
+	err := r.db.First(&app, "id = ?", id).Error
+	return app, err
+}
+
+func (r *BusinessWorkflowRepo) SaveBusinessApp(app domain.BusinessApp) (domain.BusinessApp, error) {
+	err := r.db.Save(&app).Error
+	return app, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessRuns(projectID string) ([]domain.BusinessRun, error) {
+	var runs []domain.BusinessRun
+	err := r.db.Where("project_id = ?", projectID).Order("created_at DESC").Limit(200).Find(&runs).Error
+	return runs, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessRun(id string) (domain.BusinessRun, error) {
+	var run domain.BusinessRun
+	err := r.db.First(&run, "id = ?", id).Error
+	return run, err
+}
+
+func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun) (domain.BusinessRun, error) {
+	err := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&run).Error
+	if err != nil {
+		return run, err
+	}
+	var saved domain.BusinessRun
+	err = r.db.First(&saved, "request_key = ?", run.RequestKey).Error
+	if err == nil && saved.RequestHash != run.RequestHash {
+		err = ErrBusinessRevision
+	}
+	return saved, err
+}
+
+func (r *BusinessWorkflowRepo) WithBusinessRun(id string, work func(*domain.BusinessRun) error) (domain.BusinessRun, error) {
+	var run domain.BusinessRun
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&run, "id = ?", id).Error; err != nil {
+			return err
+		}
+		if err := work(&run); err != nil {
+			return err
+		}
+		return tx.Save(&run).Error
+	})
+	return run, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessDecisions(runID string) ([]domain.BusinessDecision, error) {
+	var decisions []domain.BusinessDecision
+	err := r.db.Where("run_id = ?", runID).Order("created_at ASC").Find(&decisions).Error
+	return decisions, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessDecision(id string) (domain.BusinessDecision, error) {
+	var decision domain.BusinessDecision
+	err := r.db.First(&decision, "id = ?", id).Error
+	return decision, err
+}
+
+func (r *BusinessWorkflowRepo) ReserveBusinessDecision(decision domain.BusinessDecision) (domain.BusinessDecision, error) {
+	if err := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&decision).Error; err != nil {
+		return decision, err
+	}
+	return r.BusinessDecision(decision.ID)
+}
+
+func (r *BusinessWorkflowRepo) ApplyBusinessDecision(id string) error {
+	return r.db.Model(&domain.BusinessDecision{}).Where("id = ?", id).Update("applied", true).Error
+}
+
+func (r *BusinessWorkflowRepo) SaveBusinessTrial(release domain.BusinessRelease) error {
+	return r.db.Create(&release).Error
+}
+
+func (r *BusinessWorkflowRepo) PendingBusinessDecisions() ([]domain.BusinessDecision, error) {
+	var decisions []domain.BusinessDecision
+	err := r.db.Where("applied = ?", false).Order("created_at ASC").Limit(32).Find(&decisions).Error
+	return decisions, err
+}
+
+func (r *BusinessWorkflowRepo) PendingBusinessRuns() ([]domain.BusinessRun, error) {
+	var runs []domain.BusinessRun
+	err := r.db.Table("business_runs AS business").Select("business.*").
+		Joins("LEFT JOIN runs ON runs.id = CONCAT('luma-', business.id, '-', business.attempt)").
+		Where("runs.id IS NULL AND business.launch_error = ?", "").Order("business.created_at ASC").Limit(16).Find(&runs).Error
+	return runs, err
+}

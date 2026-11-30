@@ -233,6 +233,24 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		g.Use(basicAuth(basicUser, basicPass))
 	}
 	g.Use(d.runWriteGuard(), d.assetWriteGuard())
+	if os.Getenv("LUMALOOP_ENABLED") == "1" {
+		business := registerBusinessWorkflow(g, d)
+		workbench, _ := fs.Sub(webassets.Files, "workbench")
+		g.GET("/work", func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, "/work/") })
+		g.GET("/", func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, "/work/") })
+		g.StaticFS("/work", http.FS(workbench))
+		g.GET("/studio", func(c *gin.Context) {
+			if !d.isPlatformAdmin(c.Request) {
+				c.Status(http.StatusForbidden)
+				return
+			}
+			c.Request.URL.Path = "/"
+			studioFileServer(webassets.Files).ServeHTTP(c.Writer, c.Request)
+		})
+		if bg != nil && bg.sopDetectionContext != nil {
+			go business.recoverBusinessWork(bg.sopDetectionContext, bg.gate())
+		}
+	}
 
 	g.GET("/api/notification-bots", api.notifications.bots)
 	g.POST("/api/notification-bots", api.notifications.bots)

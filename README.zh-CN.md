@@ -1,3 +1,7 @@
+# LumaLoop
+
+LumaLoop 基于腾讯 LoopForge，提供面向业务的流程设计、可配置工作台和自定义前台接入。使用方式见 [早期版本开发与接入](docs/lumaloop-alpha.md)。下方保留上游项目说明。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.svg">

@@ -9,6 +9,10 @@ import (
 )
 
 func readyNodes(wf domain.WorkflowDefinition, r domain.Run) []domain.WorkflowNode {
+	if wf.Business {
+		ready, _ := businessNodeStates(wf, r)
+		return ready
+	}
 	deps := map[string][]string{}
 	for _, e := range wf.Edges {
 		deps[e.Target] = append(deps[e.Target], e.Source)
@@ -29,6 +33,53 @@ func readyNodes(wf domain.WorkflowDefinition, r domain.Run) []domain.WorkflowNod
 		}
 	}
 	return out
+}
+
+// A business edge is inactive if its source was skipped or chose the other
+// route. A join can run after all active sources succeed. Failed sources
+// stay unresolved so their descendants cannot be mistaken for skipped work.
+func businessNodeStates(wf domain.WorkflowDefinition, run domain.Run) (ready []domain.WorkflowNode, skipped []string) {
+	incoming := map[string][]domain.WorkflowEdge{}
+	for _, edge := range wf.Edges {
+		incoming[edge.Target] = append(incoming[edge.Target], edge)
+	}
+	for _, node := range wf.Nodes {
+		current := run.Nodes[node.ID]
+		if current == nil || current.Status != "pending" {
+			continue
+		}
+		active, resolved := 0, true
+		for _, edge := range incoming[node.ID] {
+			upstream := run.Nodes[edge.Source]
+			if upstream == nil || (upstream.Status != "succeeded" && upstream.Status != "skipped") {
+				resolved = false
+				break
+			}
+			if upstream.Status == "skipped" {
+				continue
+			}
+			if route, conditional := strings.CutPrefix(edge.When, "branch:"); conditional {
+				if strings.TrimSpace(upstream.Output) != "luma-route:"+route {
+					continue
+				}
+			}
+			active++
+		}
+		if resolved && len(incoming[node.ID]) > 0 && active == 0 {
+			skipped = append(skipped, node.ID)
+		} else if resolved {
+			ready = append(ready, node)
+		}
+	}
+	return ready, skipped
+}
+
+func businessSkippedNodes(wf domain.WorkflowDefinition, run domain.Run) []string {
+	if !wf.Business {
+		return nil
+	}
+	_, skipped := businessNodeStates(wf, run)
+	return skipped
 }
 
 func latestWorkflowDefinition(st *repo.Store, id string) (domain.WorkflowDefinition, bool) {
@@ -104,6 +155,9 @@ func replayUpstreamSucceeded(run domain.Run, nodeID string) bool {
 				continue
 			}
 			upstream := run.Nodes[edge.Source]
+			if run.WorkflowSnapshot.Business && upstream != nil && upstream.Status == "skipped" {
+				continue
+			}
 			if upstream == nil || upstream.Status != "succeeded" {
 				return false
 			}
@@ -117,7 +171,7 @@ func replayUpstreamSucceeded(run domain.Run, nodeID string) bool {
 func allSucceeded(wf domain.WorkflowDefinition, r domain.Run) bool {
 	for _, definition := range wf.Nodes {
 		n := r.Nodes[definition.ID]
-		if n == nil || n.Status != "succeeded" {
+		if n == nil || (n.Status != "succeeded" && !(wf.Business && n.Status == "skipped")) {
 			return false
 		}
 	}

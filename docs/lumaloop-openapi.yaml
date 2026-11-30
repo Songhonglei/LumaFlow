@@ -1,0 +1,246 @@
+openapi: 3.1.0
+info:
+  title: LumaLoop Business Workflow API
+  version: 0.1.0-alpha.2
+  description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin.
+servers:
+  - url: /api/work/v1
+security:
+  - browserSession: []
+  - personalToken: []
+paths:
+  /spaces:
+    get:
+      operationId: listSpaces
+      responses:
+        '200':
+          description: Workspaces accessible to the signed-in caller
+  /apps:
+    get:
+      operationId: listApps
+      parameters:
+        - $ref: '#/components/parameters/project'
+      responses:
+        '200':
+          description: Applications in the workspace
+  /apps/{appId}/workflows:
+    get:
+      operationId: listPublishedWorkflows
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: The application and its currently published workflow schemas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, workflows]
+                properties:
+                  app: {type: object}
+                  workflows:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, version, fields]
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        version: {type: integer}
+                        fields:
+                          type: array
+                          items: {$ref: '#/components/schemas/Field'}
+  /runs:
+    get:
+      operationId: listRuns
+      parameters:
+        - $ref: '#/components/parameters/project'
+        - name: appId
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Visible runs, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Run'}
+    post:
+      operationId: startRun
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Scoped to the caller and application. Changing input with the same key returns 409.
+          schema: {type: string, minLength: 1, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [appId, releaseId, input]
+              properties:
+                appId: {type: string}
+                releaseId: {type: string}
+                input: {$ref: '#/components/schemas/Input'}
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/run'
+    get:
+      operationId: getRun
+      responses:
+        '200': {$ref: '#/components/responses/Run'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/decision:
+    parameters:
+      - $ref: '#/components/parameters/run'
+    post:
+      operationId: decide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeId, attempt, nodeAttempt, action]
+              properties:
+                nodeId: {type: string}
+                attempt: {type: integer, minimum: 1}
+                nodeAttempt: {type: integer, minimum: 1}
+                action: {type: string, enum: [approve, return]}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '200': {$ref: '#/components/responses/Run'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/resubmit:
+    parameters:
+      - $ref: '#/components/parameters/run'
+    post:
+      operationId: resubmit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attempt, input]
+              properties:
+                attempt: {type: integer, minimum: 1}
+                input: {$ref: '#/components/schemas/Input'}
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/retry:
+    parameters:
+      - $ref: '#/components/parameters/run'
+    post:
+      operationId: retry
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/run'
+    post:
+      operationId: cancel
+      responses:
+        '202': {$ref: '#/components/responses/Run'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/evidence/{artifact}:
+    parameters:
+      - $ref: '#/components/parameters/run'
+      - name: artifact
+        in: path
+        required: true
+        schema: {type: string}
+      - name: attempt
+        in: query
+        required: true
+        schema: {type: integer, minimum: 1}
+    get:
+      operationId: downloadEvidence
+      responses:
+        '200':
+          description: JSON evidence with attachment disposition
+          content:
+            application/json:
+              schema: {type: object}
+        '404': {$ref: '#/components/responses/Problem'}
+components:
+  parameters:
+    project:
+      name: projectId
+      in: query
+      required: true
+      schema: {type: string}
+    run:
+      name: runId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: agentflow_user
+    personalToken:
+      type: http
+      scheme: bearer
+  responses:
+    Run:
+      description: Business run visible to the caller
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Run'}
+    Problem:
+      description: LumaLoop operation error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+  schemas:
+    Field:
+      type: object
+      required: [key, label, type, required]
+      properties:
+        key: {type: string}
+        label: {type: string}
+        type: {type: string, enum: [text, number, date, boolean, enum, attachment]}
+        required: {type: boolean}
+        options: {type: array, items: {type: string}}
+    Input:
+      type: object
+      description: Keys are taken from the selected published workflow form. For a text attachment use an object with name and text fields.
+      additionalProperties:
+        type: [string, number, boolean, object, 'null']
+    Run:
+      type: object
+      required: [id, appId, releaseId, version, attempt, status, ownerId, isOwner, canReview]
+      properties:
+        id: {type: string, format: uuid}
+        appId: {type: string}
+        releaseId: {type: string}
+        version: {type: integer}
+        name: {type: string}
+        status: {type: string}
+        attempt: {type: integer}
+        ownerId: {type: integer}
+        isOwner: {type: boolean}
+        canReview: {type: boolean}
+        nodes: {type: array, items: {type: object}}
+        decisions: {type: array, items: {type: object}}
+        evidence: {type: array, items: {type: object}}

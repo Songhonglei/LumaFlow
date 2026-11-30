@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>材料提交台</title>
+  <link rel="stylesheet" href="/site.css"><script type="module" src="/site.js"></script>
+</head>
+<body>
+  <header><strong>材料提交台</strong><nav aria-label="业务入口"><button id="refresh" type="button">刷新任务</button></nav></header>
+  <main>
+    <h1>提交材料</h1>
+    <div id="message" role="status"></div>
+    <form id="sign-in" hidden>
+      <label>平台账号 <input name="login" required autocomplete="username"></label>
+      <label>密码 <input name="password" required type="password" autocomplete="current-password"></label>
+      <button>登录</button>
+    </form>
+    <form id="submit" hidden>
+      <label>工作空间 <select name="space"></select></label>
+      <label>工作台 <select name="app"></select></label>
+      <label>流程 <select name="flow"></select></label>
+      <div id="fields"></div>
+      <button type="submit">提交材料</button>
+    </form>
+    <section id="results" hidden><h2>我的任务</h2><ul id="tasks"></ul><article id="details"></article></section>
+  </main>
+</body>
+</html>

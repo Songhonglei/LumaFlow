@@ -1,3 +1,7 @@
+# LumaLoop
+
+LumaLoop adds business workflow design, configurable workbenches, and a versioned integration API to Tencent LoopForge. See the [alpha setup and integration guide](docs/lumaloop-alpha.md). The following section preserves the upstream project documentation.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-en-dark.svg">

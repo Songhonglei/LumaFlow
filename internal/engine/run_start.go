@@ -91,6 +91,22 @@ func (e *Engine) StartWithRepositories(ctx context.Context, workflowID, input st
 	return e.startWorkflowDefinition(ctx, wf, input, repositories, executionContext, false)
 }
 
+// StartBusinessWorkflow runs a published definition directly. The business
+// service serializes launches for each stable ID across server instances.
+func (e *Engine) StartBusinessWorkflow(ctx context.Context, wf domain.WorkflowDefinition, id, input string, actor int64) (domain.Run, error) {
+	if !wf.Business || !strings.HasPrefix(id, "luma-") || actor <= 0 {
+		return domain.Run{}, fmt.Errorf("invalid business run")
+	}
+	if existing, ok := e.repo.RunState(id); ok {
+		if !existing.WorkflowSnapshot.Business || existing.WorkflowID != wf.ID {
+			return domain.Run{}, fmt.Errorf("business run ID collision")
+		}
+		return existing, nil
+	}
+	ec := domain.TelemetryContext{ProjectID: wf.ProjectID, ResponsibleUserID: actor, ExecutionPinned: true}
+	return e.startWorkflowDefinitionSeeded(ctx, wf, input, nil, ec, false, nil, id)
+}
+
 // startWorkflowDefinition also accepts a run-only conversation workspace definition.
 // It never writes a template to the catalog.
 func (e *Engine) startWorkflowDefinition(ctx context.Context, wf domain.WorkflowDefinition, input string, repositories []domain.RepositoryContext, executionContext domain.TelemetryContext, workspace bool) (domain.Run, error) {
@@ -99,7 +115,10 @@ func (e *Engine) startWorkflowDefinition(ctx context.Context, wf domain.Workflow
 
 // startWorkflowDefinitionSeeded lets seed adjust the new run (node states,
 // artifacts) after every node is initialized and before it is persisted.
-func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.WorkflowDefinition, input string, repositories []domain.RepositoryContext, executionContext domain.TelemetryContext, workspace bool, seed func(*domain.Run)) (domain.Run, error) {
+func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.WorkflowDefinition, input string, repositories []domain.RepositoryContext, executionContext domain.TelemetryContext, workspace bool, seed func(*domain.Run), stableID ...string) (domain.Run, error) {
+	if wf.Business && len(stableID) == 0 {
+		return domain.Run{}, fmt.Errorf("use the LumaLoop business entry point")
+	}
 	if executionContext.IsEvolutionReplay() {
 		if err := e.validateEvolutionReplayDefinition(wf, repositories); err != nil {
 			return domain.Run{}, err
@@ -257,6 +276,9 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	}
 	now := time.Now().UTC()
 	id := fmt.Sprintf("run-%d", now.UnixNano())
+	if len(stableID) > 0 {
+		id = stableID[0]
+	}
 	var firstRepository domain.RepositoryContext
 	if len(repositories) > 0 {
 		firstRepository = repositories[0]
