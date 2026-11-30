@@ -249,7 +249,8 @@ jobs:
           path: e2e/test-results/
           if-no-files-found: ignore
   lumaflow:
-    runs-on: ubuntu-latest
+    # Python Playwright 1.56 supports Ubuntu 24.04; ubuntu-latest can move ahead.
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
@@ -264,7 +265,7 @@ jobs:
       - name: Install Chromium for the Python browser checks
         run: |
           python3 -m pip install playwright==1.56.0
-          python3 -m playwright install --with-deps chromium
+          bash scripts/install-playwright-deps.sh python3 -m playwright
       - name: Verify templates and both workbenches
         run: |
           go build -o "$RUNNER_TEMP/lumaflow-example" ./cmd/lumaflow-example
