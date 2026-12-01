@@ -142,7 +142,7 @@ AGENTFLOW_BOT_FAULT_TEST_MYSQL_DSN='user:pass@tcp(127.0.0.1:3306)/bot_fault?pars
 
 ### 4A.3 连接与送达
 
-- **连接**：平台自行实现 Stream 连接层，只用官方 SDK 的帧和事件数据结构（原因见 `scripts/im-sdk-probe/README.md`）。每 60 秒发一次 WebSocket ping，70 秒内没有任何数据就断开重连；收到服务端 `disconnect` 立即重连；重连由接收服务按 1 秒起的退避执行，每次重新读取凭据。
+- **连接**：平台自行实现 Stream 连接层，使用官方 SDK 的帧和事件数据结构。每 60 秒发一次 WebSocket ping，70 秒内没有任何数据就断开重连；收到服务端 `disconnect` 立即重连；重连由接收服务按 1 秒起的退避执行，每次重新读取凭据。连接和重连由 [适配器回归测试](../internal/botinteraction/channel_dingtalk_test.go) 验证。
 - **入站确认**：消息入库后回执 200；数据库慢或不可用时，2.5 秒内回执 500，由钉钉重投，重投按 `msgId` 去重。
 - **会话回复**：sessionWebhook 只接受 `https://oapi.dingtalk.com/robot/sendBySession`，禁止重定向；以密文保存，绑定到这条交互，回复成功或过期后清除。
 - **过期**：发送时离 `sessionWebhookExpiredTime` 不足 10 秒，记为“回复失败 · 会话回复授权已过期”，回复内容保留在记录页，不能在原会话再次发送。

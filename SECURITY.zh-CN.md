@@ -14,7 +14,7 @@
 
 ## Supported versions
 
-目前仅维护最新稳定版本和默认分支。安全修复会进入后续补丁版本。
+Luma Flow 处于 Alpha 阶段，安全修复进入默认分支。报告问题时请注明使用的提交或版本。
 
 ## Deployment responsibility
 

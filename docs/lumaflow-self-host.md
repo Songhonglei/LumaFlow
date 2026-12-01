@@ -4,11 +4,13 @@
 
 ## 快速开始
 
-准备 Linux、运行中的 Docker Engine、Docker Compose v2 和 Python 3。首次构建需要访问镜像仓库、Go 模块源及 npm。
+准备 Linux、Git、运行中的 Docker Engine、Docker Compose v2 和 Python 3。首次构建需要访问镜像仓库、Go 模块源及 npm。 [完整依赖](lumaflow-dependencies.md)
 
 从仓库根目录运行以下命令。
 
 ```sh
+git clone https://github.com/Songhonglei/LumaFlow.git
+cd LumaFlow
 bash scripts/lumaflow.sh up
 ```
 
@@ -26,6 +28,12 @@ bash scripts/lumaflow.sh ps
 bash scripts/lumaflow.sh logs --tail=100 platform
 bash scripts/lumaflow.sh stop
 ```
+
+## 部署边界
+
+默认绑定本机。将工作台用于可信团队试用，公开入口使用 HTTPS，并配置访问控制。首次创建管理员和复核账号后，在 `.env` 设置 `AGENTFLOW_ALLOW_SIGNUP=false`，再运行 `bash scripts/lumaflow.sh up` 应用配置。业务工作台按空间和角色限制访问，底座 Studio、Runner、Docker socket 另有管理权限。运行环境需要信任部署者和执行机。
+
+对外系统可使用 [Webhook](lumaflow-webhooks.md) 或 [业务 API](lumaflow-openapi.yaml)。真实财务规则、备份恢复、账号与连接权限应在试点环境验证。
 
 ## 备份、恢复和升级
 
@@ -50,11 +58,11 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 bash scripts/lumaflow.sh up
 ```
 
-源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
+源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理数据库结构时，按 [Webhook 迁移说明](lumaflow-webhooks.md) 应用新增迁移。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
 
 ## English quick start
 
-Install Docker Engine, Docker Compose v2, and Python 3 on Linux. From this checkout run `bash scripts/lumaflow.sh up`. The first build needs access to container registries, Go modules, and npm.
+Install Git, Docker Engine, Docker Compose v2, and Python 3 on Linux. From this checkout run `bash scripts/lumaflow.sh up`. The first build needs access to container registries, Go modules, and npm. [Dependencies](lumaflow-dependencies.md)
 
 1. Open [the workbench](http://127.0.0.1:8090/work/) and create the administrator account on a fresh database. Create a second account for review in a separate browser session.
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.

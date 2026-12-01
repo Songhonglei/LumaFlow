@@ -1,6 +1,6 @@
 # Contributing
 
-LoopForge has a platform at the repository root and a complementary local workflow edition in `local/`. Read the applicable `AGENTS.md` before changing either.
+Luma Flow extends the platform at the repository root. The upstream local workflow edition remains in `local/`. Read the applicable `AGENTS.md` before changing either.
 
 For platform changes, preserve upstream engine, repository and handler boundaries. Keep identity, provider and deployment adaptations explicit. Add a regression test for a behavioral fix and document schema or runner-protocol compatibility changes.
 
@@ -18,7 +18,7 @@ Community contributions do not require private source manifests or hash updates.
 
 Run the [public browser acceptance suite](e2e/public/README.md) for authentication, preferences or execution changes. Paid model and external knowledge tests require explicit operator configuration; state passed, failed, skipped and not-run checks accurately.
 
-Platform pull requests run the `core`, `browser`, and `first-run` jobs. The stable check `platform-required` fails unless all three succeed. A repository administrator has to mark `platform-required` as a required status check in GitHub branch protection. This repository does not change that GitHub setting.
+Platform pull requests run `core`, `browser`, `first-run`, and `lumaflow`. The `platform-required` check requires all four to succeed. The `lumaflow` job checks both business templates, frontend integration, Webhooks, and restart recovery.
 
 For LoopForge Local, work inside `local/` and follow [local agent instructions](local/AGENTS.md). Identify whether a change affects Classic, Portable or shared behavior contracts. Keep these workflow assets independent from the platform and each other. Change Portable assets in `local/skills/`; rebuild generated Classic Cursor/Claude bundles with `python3 scripts/build-classic-hosts.py --write` from `local/`. Keep workflow templates generic; optional tools under `local/tools/` are distributed separately.
 

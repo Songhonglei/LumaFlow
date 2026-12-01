@@ -1,10 +1,11 @@
 # 参与贡献
 
-平台代码位于仓库根目录，原本地工作流版本位于 `local/`。开始修改前请阅读对应的 `AGENTS.md`。
+Luma Flow 平台代码位于仓库根目录，上游本地工作流版本位于 `local/`。开始修改前请阅读对应的 `AGENTS.md`。
 
 平台改动应保留上游 engine、repo 与 handler 的分层；身份、外部提供商和部署差异应通过明确适配实现。修复行为问题时附带回归测试，说明 schema 与 runner 协议兼容性。
 
 ```bash
+bash scripts/build-chatbot.sh
 go test -p=2 ./... -count=1 -timeout=180s
 go vet ./...
 python3 scripts/check-public.py
@@ -15,7 +16,7 @@ bash scripts/scan-secrets.sh
 
 登录、语言/主题或执行链路的改动需要跑[公共浏览器验收](e2e/public/README.md)。真实模型与外部知识库测试需显式配置；请区分通过、失败、跳过与未运行。
 
-平台的 pull request 会跑 `core`、`browser` 和 `first-run` 三个作业。稳定检查名 `platform-required` 只有三者都成功时才通过。仓库管理员需要在 GitHub 分支保护里把 `platform-required` 手动勾成必须通过的检查。这次代码改动不会修改 GitHub 上的分支保护设置。
+平台的 pull request 会跑 `core`、`browser`、`first-run` 和 `lumaflow`。四项都通过后，`platform-required` 才通过。业务作业覆盖双模板、跨前台、Webhook 和重启恢复。
 
 LoopForge Local 请在 `local/` 内修改，遵循[本地开发约定](local/AGENTS.md)。先明确改动属于 Classic、Portable 或共享行为合同；三者与平台运行资产保持清晰边界。Portable 修改 `local/skills/`；Classic 的 Cursor/Claude 包在 `local/` 内运行 `python3 scripts/build-classic-hosts.py --write` 生成。工作流模板保持通用，可选工具放在 `local/tools/`，单独分发。
 
