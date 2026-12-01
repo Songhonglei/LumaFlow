@@ -1,22 +1,33 @@
-# Luma Flow 的 Python 发布计划
+# Luma Flow Python SDK
 
-第一版计划提供 Python SDK，通过现有 `/api/work/v1` 接入自托管服务。Go 平台、工作台、Docker 沙箱和 MySQL 继续按 [自托管指南](lumaflow-self-host.md) 部署。当前可用的集成入口是 [业务 API](lumaflow-openapi.yaml) 和 [Webhook](lumaflow-webhooks.md)。
+`lumaflow-sdk` 首版为 `0.1.0a1`，导入名是 `lumaflow`。需要 Python 3.11 或更新版本，运行时仅使用 Python 标准库。先按[自托管指南](lumaflow-self-host.md)启动 Luma Flow。SDK 调用 [`/api/work/v1`](lumaflow-openapi.yaml)，使用 v0.2.0-alpha.1 的业务 API 和 Webhook。
 
-| 范围 | 首版计划 |
+## 安装与调用
+
+在仓库根目录安装 SDK。
+
+```sh
+python3 -m pip install ./sdk/python
+```
+
+在平台的「访问密钥」创建个人 Token。将服务根地址和 Token 分别通过 `LUMAFLOW_URL`、`LUMAFLOW_TOKEN` 配置。远程服务使用 HTTPS。完整示例见 [SDK README](../sdk/python/README.md)。
+
+| 方法 | 用途 |
 | --- | --- |
-| 发行包 | 暂用 `lumaflow-sdk`，导入名计划为 `lumaflow`。发布前复核名称和所有权。 |
-| 接口 | 按授权账号列出空间和工作台，发起和查询任务。支持用独立 Webhook 密钥发起指定流程。 |
-| 认证 | 客户端接收服务地址和调用凭据。个人 API Token 与 Webhook 密钥使用不同的接口与权限。 |
-| 行为 | 支持调用超时、明确的错误类型和幂等编号。重试沿用原编号，由调用方决定何时重试。 |
-| 元数据 | 独立的 `pyproject.toml`，标注 Python 版本、许可、项目主页、文档和源码链接。 |
+| `list_spaces()` | 列出 Token 持有者可访问的空间。 |
+| `list_apps(space_id)` | 查空间下的工作台。 |
+| `list_workflows(app_id)` | 查工作台的已发布流程版本。使用返回的 `id` 发起任务，按 `fields` 传入表单值。 |
+| `start_run(app_id, release_id, inputs, idempotency_key=...)` | 发起任务并拿到任务编号。 |
+| `get_run(run_id)` | 查任务状态、节点、审批记录和产物索引。 |
+| `get_evidence(run_id, artifact_id, attempt=...)` | 按产物编号和运行次数读取 JSON 结果。 |
+| `trigger_webhook(url, token, inputs, idempotency_key=...)` | 用触发器的完整地址和专用密钥发起任务，返回任务编号。 |
 
-## 发布验收
+收到任务编号即表示服务已受理。流程可能还在排队、运行或等待人工审批。Webhook 固定使用创建时选定的流程版本。发起后用拥有任务访问权限的个人 Token 查结果。 [Webhook 配置指南](lumaflow-webhooks.md)
 
-1. 在独立包目录核对 [OpenAPI 契约](lumaflow-openapi.yaml)，测试认证失败、输入错误、重复发起和权限范围。
-2. 构建 wheel 和 sdist，检查许可、包内容和项目链接。在干净虚拟环境安装两个产物各自验证。
-3. 用 TestPyPI 做试装，再通过 GitHub Actions 的 PyPI Trusted Publishing 发布。用真实的合成流程检查 Python 调用和任务读回。
-4. 发布成功后，在 README 和主页补充实际安装命令和已发布版本。
+同一事件的重试沿用相同的输入和提交编号。编号用 1–100 个可打印 ASCII 字符，去掉首尾空格。输入变更后复用编号会返回 409。SDK 由调用方决定何时重试，默认网络超时为 30 秒。遇到 `TransportError` 时服务端可能已受理，因此仍应保留原编号。可用 `APIError.status_code` 判断服务端拒绝原因。响应结构异常会抛出 `ProtocolError`。
 
-截至 2026 年 12 月 1 日，PyPI 公开索引未检索到 `lumaflow-sdk`。项目当前处于 SDK 规划阶段。仓库中的 [`local/pyproject.toml`](../local/pyproject.toml) 属于上游 LoopForge Local 的 `devflow-workflow`，另有独立发行和用途。
+## 发布
 
-[PyPA 打包指南](https://packaging.python.org/en/latest/tutorials/packaging-projects/) · [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
+确认公共索引的项目名及版本状态。在 TestPyPI 和 PyPI 各自的账户中，将项目 `lumaflow-sdk` 的 GitHub Trusted Publisher 指向 `Songhonglei/LumaFlow` 和 `lumaflow-python.yml`，环境分别填写 `testpypi` 和 `pypi`。两处索引分别配置。 [PyPI 首次发布配置](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+
+在 GitHub Actions 的 **Luma Flow Python SDK** 手动运行 `main` 上的工作流。先使用默认选项发到 TestPyPI 并验证安装，再选择 `publish_to_pypi` 发布。正式发布使用工作流内构建和验证的同一份产物。发布成功后再对外提供 PyPI 安装命令。 [发布工作流](../.github/workflows/lumaflow-python.yml)
