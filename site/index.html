@@ -31,63 +31,79 @@
         <a class="action" href="#start">快速开始</a>
       </section>
 
-      <section class="wrap showcase" id="screens" aria-labelledby="screens-title" aria-roledescription="轮播">
+      <section class="wrap showcase" id="screens" aria-label="界面演示" aria-roledescription="轮播">
         <div class="preview">
           <div class="preview-head">
-            <h2 id="screens-title">供应商材料审核</h2>
+            <h2 id="screens-title" aria-live="off">任务复核</h2>
             <div class="preview-controls" hidden>
-              <button class="rotation" type="button" data-rotate>暂停轮播</button>
-              <button class="slide-arrow" type="button" data-step="-1" aria-label="上一张"><span aria-hidden="true">‹</span></button>
-              <button class="slide-arrow" type="button" data-step="1" aria-label="下一张"><span aria-hidden="true">›</span></button>
-            </div>
-            <div class="tab-list preview-tabs" role="tablist" aria-label="界面演示" hidden>
-              <button type="button" role="tab" id="tab-review" data-panel="panel-review" aria-selected="true">任务复核</button>
-              <button type="button" role="tab" id="tab-designer" data-panel="panel-designer" aria-selected="false" tabindex="-1">流程画布</button>
-              <button type="button" role="tab" id="tab-workbench" data-panel="panel-workbench" aria-selected="false" tabindex="-1">业务工作台</button>
+              <button type="button" data-rotate aria-label="暂停轮播" title="暂停轮播">
+                <svg data-pause viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
+                <svg data-play viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 5l11 7-11 7z"/></svg>
+              </button>
+              <button type="button" data-step="-1" aria-label="上一张" title="上一张">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>
+              </button>
+              <button type="button" data-step="1" aria-label="下一张" title="下一张">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>
+              </button>
             </div>
           </div>
-          <div class="preview-track" aria-live="off">
-            <figure role="tabpanel" id="panel-review" aria-labelledby="tab-review">
+          <div class="preview-track">
+            <figure role="group" id="panel-review" aria-roledescription="幻灯片" aria-label="任务复核">
               <div class="preview-media">
                 <img src="assets/approval-detail.webp" alt="七节点供应商材料审核任务，显示并行、条件分支、跳过的节点和待审批状态" width="1600" height="1000" fetchpriority="high">
               </div>
               <figcaption><span>复核人查看各节点结果，再批准或退回。示例使用合成数据。</span><a href="assets/approval-detail.webp">查看原图</a></figcaption>
             </figure>
-            <figure role="tabpanel" id="panel-designer" aria-labelledby="tab-designer" hidden>
+            <figure role="group" id="panel-designer" aria-roledescription="幻灯片" aria-label="流程画布" hidden>
               <div class="preview-media">
                 <img src="assets/workflow-designer.webp" alt="七节点供应商材料审核流程，先并行汇总，再按条件分支，最后汇合到人工复核" width="1600" height="930" loading="lazy">
               </div>
               <figcaption><span>并行汇总供应商信息和材料状态，判断是否补件，再交给人工复核。</span><a href="assets/workflow-designer.webp">查看原图</a></figcaption>
             </figure>
-            <figure role="tabpanel" id="panel-workbench" aria-labelledby="tab-workbench" hidden>
+            <figure role="group" id="panel-workbench" aria-roledescription="幻灯片" aria-label="业务工作台" hidden>
               <div class="preview-media">
                 <img src="assets/workbench.webp" alt="供应商审核工作台，展示业务入口和已完成的审核任务" width="1600" height="650" loading="lazy">
               </div>
               <figcaption><span>经办人从业务入口发起任务，回到工作台查进度和结果。</span><a href="assets/workbench.webp">查看原图</a></figcaption>
             </figure>
+            <figure role="group" id="panel-resources" aria-roledescription="幻灯片" aria-label="流程资源配置" hidden>
+              <div class="preview-media">
+                <img src="assets/workflow-resources.webp" alt="流程资源配置页，显示 Agent 角色、外部 Agent、MCP 工具、业务 API 和模型 API 的有效数量" width="1600" height="900" loading="lazy">
+              </div>
+              <figcaption><span>在空间内注册专用资源，也能启用共享资源并配置参数。</span><a href="assets/workflow-resources.webp">查看原图</a></figcaption>
+            </figure>
           </div>
         </div>
-        <noscript><p class="other-screens"><a href="assets/workflow-designer.webp">查看流程画布</a> · <a href="assets/workbench.webp">查看业务工作台</a></p></noscript>
+        <noscript><p class="other-screens"><a href="assets/workflow-designer.webp">查看流程画布</a> · <a href="assets/workbench.webp">查看业务工作台</a> · <a href="assets/workflow-resources.webp">查看流程资源配置</a></p></noscript>
       </section>
 
       <section class="wrap highlights" aria-labelledby="highlights-title">
         <h2 id="highlights-title">项目亮点</h2>
         <div class="highlight-grid">
           <article>
-            <h3>流程按版本运行</h3>
-            <p>画布支持并行、条件分支和人工审批。发布新版本后，已有运行仍按原版本继续。</p>
+            <h3>复杂流程，一张图编排</h3>
+            <p>并行、分支、人工审批按业务规则组合，月结和合同审核都能落到流程里。</p>
           </article>
           <article>
-            <h3>复核有据可查</h3>
-            <p>任务详情把流程图、节点结果、申请资料和审批记录放在一起，补交前后的结果都能查。</p>
+            <h3>Agent 先查，人来拍板</h3>
+            <p>用 LoopForge 的执行器、Skill 和 MCP 核材料、提要点，把关键判断留给复核人。</p>
           </article>
           <article>
-            <h3>保留自己的前台</h3>
-            <p>直接用默认工作台，也能用业务 API 对接已有系统。Webhook 重复投递同一批次只生成一笔任务。</p>
+            <h3>每步结果都有据可查</h3>
+            <p>申请详情、节点结果和审批记录放在一起，追查差异时少翻几套系统。</p>
           </article>
           <article>
-            <h3>资源可以跨空间复用</h3>
-            <p>统一配置 Agent、MCP 和模型 API，按空间开放。各空间可以覆盖默认参数。</p>
+            <h3>发新版，旧任务照常跑</h3>
+            <p>新版本上线后，进行中的任务继续按发起时的规则执行。</p>
+          </article>
+          <article>
+            <h3>一个底座，接入自己的前台</h3>
+            <p>开箱即用业务工作台，也能用 API 或 Webhook 把流程接进已有系统。</p>
+          </article>
+          <article>
+            <h3>资源一次配置，多空间复用</h3>
+            <p>Agent、MCP 和模型按需共享，各空间可以覆盖默认参数或添加专用资源。</p>
           </article>
         </div>
       </section>
