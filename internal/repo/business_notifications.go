@@ -1,0 +1,75 @@
+package repo
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"agentflow/internal/domain"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// A per-space row serializes notification inserts to keep forward cursors
+// ordered by commit even when workers finish tasks concurrently.
+type businessNotificationHead struct {
+	ProjectID string `gorm:"size:64;primaryKey"`
+}
+
+func enqueueBusinessNotification(tx *gorm.DB, notice domain.BusinessNotification) error {
+	head := businessNotificationHead{ProjectID: notice.ProjectID}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&head).Error; err != nil {
+		return err
+	}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&head, "project_id = ?", notice.ProjectID).Error; err != nil {
+		return err
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&notice).Error
+}
+
+func enqueueBusinessRunOutcome(tx *gorm.DB, run domain.Run, event domain.RunEvent, seq int64) error {
+	if !run.WorkflowSnapshot.Business || run.WorkflowSnapshot.Version < 1 || run.ExecutionContext.ResponsibleUserID <= 0 ||
+		(event.Type != "run.succeeded" && event.Type != "run.failed") {
+		return nil
+	}
+	suffix, found := strings.CutPrefix(run.ID, "luma-")
+	if !found {
+		return nil
+	}
+	last := strings.LastIndexByte(suffix, '-')
+	if last < 1 {
+		return nil
+	}
+	attempt, err := strconv.Atoi(suffix[last+1:])
+	if err != nil || attempt < 1 {
+		return nil
+	}
+	return enqueueBusinessNotification(tx, domain.BusinessNotification{
+		ProjectID: run.WorkflowSnapshot.ProjectID, OwnerID: run.ExecutionContext.ResponsibleUserID, RunID: suffix[:last],
+		Name: run.WorkflowSnapshot.Name, Attempt: attempt, Status: strings.TrimPrefix(event.Type, "run."),
+		EventKey: fmt.Sprintf("%s:%d", run.ID, seq), CreatedAt: event.Timestamp,
+	})
+}
+
+func (r *BusinessWorkflowRepo) BusinessNotifications(projectID string, ownerID int64, after uint64, replay bool) ([]domain.BusinessNotification, error) {
+	items := []domain.BusinessNotification{}
+	q := r.db.Where("project_id = ? AND owner_id = ?", projectID, ownerID).Limit(50)
+	if replay {
+		q = q.Where("id > ?", after).Order("id ASC")
+	} else {
+		q = q.Order("id DESC")
+	}
+	err := q.Find(&items).Error
+	return items, err
+}
+
+func (r *BusinessWorkflowRepo) ReadBusinessNotification(projectID string, ownerID int64, id uint64) error {
+	q := r.db.Model(&domain.BusinessNotification{}).Where("project_id = ? AND owner_id = ? AND id = ?", projectID, ownerID, id)
+	result := q.Where("read_at IS NULL").Update("read_at", time.Now().UTC())
+	if result.Error != nil || result.RowsAffected != 0 {
+		return result.Error
+	}
+	var item domain.BusinessNotification
+	return r.db.Select("id").Where("project_id = ? AND owner_id = ? AND id = ?", projectID, ownerID, id).Take(&item).Error
+}

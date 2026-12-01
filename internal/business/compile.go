@@ -58,6 +58,7 @@ func LoadConnections(path string, allowHTTP bool) ([]Connection, error) {
 func ValidateConnection(conn Connection, allowHTTP bool) (Connection, error) {
 	conn.Name, conn.Endpoint = strings.TrimSpace(conn.Name), strings.TrimSpace(conn.Endpoint)
 	conn.Operation, conn.Model = strings.TrimSpace(conn.Operation), strings.TrimSpace(conn.Model)
+	conn.StatusEndpoint = strings.TrimSpace(conn.StatusEndpoint)
 	conn.Secret = SecretReference(strings.TrimSpace(conn.Secret))
 	conn.Method = strings.ToUpper(strings.TrimSpace(conn.Method))
 	endpoint, err := url.Parse(conn.Endpoint)
@@ -90,6 +91,14 @@ func ValidateConnection(conn Connection, allowHTTP bool) (Connection, error) {
 		conn.Method, conn.Operation = "", ""
 	default:
 		return conn, fmt.Errorf("请选择连接类型")
+	}
+	if conn.StatusEndpoint != "" {
+		status, err := url.Parse(conn.StatusEndpoint)
+		if conn.Kind != "external_agent" || conn.Method != "POST" || len(conn.StatusEndpoint) > 2000 ||
+			err != nil || status.User != nil || status.Fragment != "" || status.RawQuery != "" ||
+			status.Scheme != endpoint.Scheme || !strings.EqualFold(status.Host, endpoint.Host) {
+			return conn, fmt.Errorf("状态查询地址须与外部 Agent 的 POST 地址同源，且不带查询参数")
+		}
 	}
 	return conn, nil
 }
@@ -124,7 +133,7 @@ func ValidateDraft(flow domain.BusinessFlow) error {
 			return fmt.Errorf("表单字段 %q 的名称或标识无效", field.Label)
 		}
 		switch field.Type {
-		case "text", "number", "date", "boolean", "attachment":
+		case "text", "number", "date", "boolean", "attachment", "document":
 		case "enum":
 			seen := map[string]bool{}
 			if len(field.Options) == 0 || len(field.Options) > 30 {
@@ -320,6 +329,7 @@ func validRef(ref string, fields, sources map[string]bool) bool {
 
 func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]any, error) {
 	accepted := make(map[string]any, len(flow.Fields))
+	documentBytes := 0
 	for _, field := range flow.Fields {
 		value, exists := input[field.Key]
 		if !exists || value == nil || value == "" {
@@ -346,6 +356,18 @@ func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]a
 		case bool:
 			valid = field.Type == "boolean"
 		case map[string]any:
+			if field.Type == "document" {
+				doc, err := validateDocument(field, v)
+				if err != nil {
+					return nil, err
+				}
+				documentBytes += doc.Size
+				if documentBytes > MaxDocumentBytes {
+					return nil, fmt.Errorf("合同原件合计不能超过 5 MiB")
+				}
+				accepted[field.Key] = doc
+				continue
+			}
 			if field.Type != "attachment" {
 				break
 			}
@@ -378,7 +400,8 @@ func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]a
 	var encoded bytes.Buffer
 	encoder := json.NewEncoder(&encoded)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(accepted); err != nil {
+	values, _ := SeparateDocuments(accepted)
+	if err := encoder.Encode(values); err != nil {
 		return nil, fmt.Errorf("请检查表单内容")
 	}
 	if encoded.Len()-1 > RequestLimit {

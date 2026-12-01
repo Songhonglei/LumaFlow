@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -126,11 +127,12 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID strin
 		webhookID, webhookKeyRevision = webhook.ID, webhook.KeyRevision
 		keyScope = "webhook/" + webhookID + "/"
 	}
+	values, documents := business.SeparateDocuments(values)
 	data, _ := json.Marshal(values)
 	run, err := h.repo.ReserveBusinessRun(domain.BusinessRun{
 		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, WebhookID: webhookID, ReleaseID: release.ID, OwnerID: ownerID,
 		RequestKey:  workHash(keyScope + requestKey),
-		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values,
+		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values, Documents: documents,
 	}, release.Definition, webhookKeyRevision)
 	if err != nil {
 		if webhookID != "" && errors.Is(err, repo.ErrBusinessRevision) {
@@ -222,7 +224,26 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 		return
 	}
 	actor := workActor(c).ID
-	runs, err := h.repo.BusinessRuns(p.ID)
+	var runs []domain.BusinessRun
+	var err error
+	if appID := c.Query("appId"); appID != "" {
+		var flows []string
+		if c.Query("includeTriggered") == "true" {
+			app, appErr := h.repo.BusinessApp(appID)
+			if errors.Is(appErr, gorm.ErrRecordNotFound) || (appErr == nil && app.ProjectID != p.ID) {
+				c.JSON(200, []gin.H{})
+				return
+			}
+			if appErr != nil {
+				workError(c, appErr)
+				return
+			}
+			flows = app.Flows
+		}
+		runs, err = h.repo.BusinessAppRuns(p.ID, appID, flows)
+	} else {
+		runs, err = h.repo.BusinessRuns(p.ID)
+	}
 	if err != nil {
 		workError(c, err)
 		return
@@ -230,9 +251,6 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 	releases := map[string]domain.BusinessRelease{}
 	out := []gin.H{}
 	for _, run := range runs {
-		if appID := c.Query("appId"); appID != "" && run.AppID != appID {
-			continue
-		}
 		release, exists := releases[run.ReleaseID]
 		if !exists {
 			release, err = h.repo.BusinessRelease(run.ReleaseID)
@@ -270,15 +288,17 @@ func businessConnectionRequiresReconciliation(kind string) bool {
 }
 
 type workNodeView struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Type      string   `json:"type"`
-	Status    string   `json:"status"`
-	Attempt   int      `json:"attempt"`
-	CanDecide bool     `json:"canDecide"`
-	Note      string   `json:"note,omitempty"`
-	After     []string `json:"after,omitempty"`
-	Route     string   `json:"route,omitempty"`
+	ID              string                       `json:"id"`
+	Name            string                       `json:"name"`
+	Type            string                       `json:"type"`
+	Status          string                       `json:"status"`
+	Attempt         int                          `json:"attempt"`
+	CanDecide       bool                         `json:"canDecide"`
+	Note            string                       `json:"note,omitempty"`
+	Receipt         string                       `json:"receipt,omitempty"`
+	ExternalReceipt *domain.BusinessAgentReceipt `json:"externalReceipt,omitempty"`
+	After           []string                     `json:"after,omitempty"`
+	Route           string                       `json:"route,omitempty"`
 }
 
 func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool) gin.H {
@@ -310,13 +330,20 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		view := workNodeView{ID: node.ID, Name: node.Name, Type: node.Type, Status: "pending", After: node.After, Route: node.Route}
 		if current := execution.Nodes[node.ID]; current != nil {
 			view.Status, view.Attempt = current.Status, current.Attempt
+			view.ExternalReceipt = current.BusinessReceipt
+			if current.BusinessReceipt != nil {
+				view.Receipt = current.BusinessReceipt.RequestID
+			}
 			if !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && node.Assignee == actor && (run.OwnerID != actor || release.Number == 0) && !reserved[node.ID] {
 				view.CanDecide, canReview = true, true
 			}
 			if current.Status == "failed" {
 				view.Note = "这一步执行失败，请检查输入或联系流程负责人"
-				if current.Error == business.ConnectionAcceptedNote {
-					view.Note = business.ConnectionAcceptedNote
+				if note, marker, _ := strings.Cut(current.Error, "\n"); note == business.ConnectionAcceptedNote || note == business.ConnectionFailureNote || note == business.ConnectionUncertainNote {
+					view.Note = note
+					if view.Receipt == "" && node.Type == "external_agent" && (marker == business.ConnectionReceiptPrefix || note == business.ConnectionFailureNote) {
+						view.Receipt = workHash(run.EngineID() + "/" + node.ID)
+					}
 				} else if businessConnectionRequiresReconciliation(node.Type) {
 					view.Note = "调用未完成，请先到业务系统核对处理结果"
 				} else if node.Type == "approval" {
@@ -332,12 +359,15 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		"createdAt": run.CreatedAt, "updatedAt": execution.UpdatedAt, "isOwner": actor == run.OwnerID,
 		"canReview": canReview, "launchError": run.LaunchError,
 	}
+	if run.ScheduleID != "" {
+		out["scheduleId"] = run.ScheduleID
+	}
 	if run.WebhookID != "" {
 		out["webhookId"] = run.WebhookID
 	}
 	summary, summaryLabels := map[string]any{}, map[string]string{}
 	for _, field := range release.Definition.Fields {
-		if field.Type == "attachment" {
+		if field.Type == "attachment" || field.Type == "document" {
 			continue
 		}
 		summary[field.Key] = run.Input[field.Key]
@@ -354,7 +384,7 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 	input := map[string]any{}
 	for _, field := range release.Definition.Fields {
 		value, ok := run.Input[field.Key]
-		if file, ok := value.(map[string]any); ok && field.Type == "attachment" {
+		if file, ok := value.(map[string]any); ok && (field.Type == "attachment" || field.Type == "document") {
 			value = file["name"]
 		}
 		if ok {
@@ -362,6 +392,9 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		}
 	}
 	out["input"] = input
+	if documents, err := h.repo.BusinessDocuments(run.ID); err == nil && len(documents) != 0 {
+		out["documents"] = documents
+	}
 	evidence := []gin.H{}
 	allowed := map[string]bool{}
 	for _, node := range release.Workflow.Nodes {
@@ -505,10 +538,20 @@ func (h *businessWorkflowHandlers) resubmit(c *gin.Context) {
 		req.Input = make(map[string]any)
 	}
 	for _, field := range release.Definition.Fields {
-		if field.Type != "attachment" || !slices.Contains(req.KeepAttachments, field.Key) {
+		if (field.Type != "attachment" && field.Type != "document") || !slices.Contains(req.KeepAttachments, field.Key) {
 			continue
 		}
-		if _, replaced := req.Input[field.Key]; !replaced {
+		if _, replaced := req.Input[field.Key]; replaced || run.Input[field.Key] == nil {
+			continue
+		}
+		if field.Type == "document" {
+			doc, err := h.repo.BusinessDocument(run.ID, run.Attempt, field.Key)
+			if err != nil {
+				workError(c, err)
+				return
+			}
+			req.Input[field.Key] = map[string]any{"name": doc.Name, "base64": base64.StdEncoding.EncodeToString(doc.Data)}
+		} else {
 			req.Input[field.Key] = run.Input[field.Key]
 		}
 	}
@@ -523,7 +566,8 @@ func (h *businessWorkflowHandlers) resubmit(c *gin.Context) {
 		}
 		saved.PriorRuns = append(saved.PriorRuns, saved.EngineID())
 		saved.Attempt++
-		saved.Input, saved.LaunchError = input, ""
+		saved.Input, saved.Documents = business.SeparateDocuments(input)
+		saved.LaunchError = ""
 		return nil
 	})
 	if err != nil {
@@ -649,6 +693,7 @@ func (h *businessWorkflowHandlers) recoverBusinessWork(ctx context.Context, gate
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
+		h.dispatchBusinessSchedules(time.Now().UTC())
 		decisions, _ := h.repo.PendingBusinessDecisions()
 		for _, decision := range decisions {
 			h.applyBusinessDecision(decision)

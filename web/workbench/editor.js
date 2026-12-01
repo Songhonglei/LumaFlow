@@ -5,7 +5,7 @@ const nodeTypes = {
   agent:["Agent 角色", "agent"], external_agent:["外部 Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
 };
 export const types = nodeTypes;
-const fieldTypes = { text:"文本", number:"数字", date:"日期", boolean:"是／否", enum:"下拉选项", attachment:"附件" };
+const fieldTypes = { text:"文本", number:"数字", date:"日期", boolean:"是／否", enum:"下拉选项", attachment:"文本附件", document:"合同原件" };
 export const blankFlow = projectId => ({ projectId, id:"", name:"", revision:0, version:0, fields:[], nodes:[] });
 
 export function addNode(draft, type) {

@@ -1,6 +1,7 @@
 import { e, icon, opt } from "./components.js";
 
 const fileLimit = 64 * 1024;
+const documentLimit = 5 * 1024 * 1024;
 const encoder = new TextEncoder();
 const fileText = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 
@@ -23,7 +24,7 @@ export function submissionForm(view) {
   </form>`;
 }
 
-function formField(field, value) {
+export function formField(field, value) {
   const id = "f-" + field.key;
   const name = e(id);
   const error = `<p class="submission-field-error" id="${name}-error" hidden></p>`;
@@ -42,15 +43,16 @@ function formField(field, value) {
       </label>`).join("")}</div>${error}</fieldset>`;
   }
 
-  if (field.type === "attachment") {
+  if (field.type === "attachment" || field.type === "document") {
+    const original = field.type === "document";
     const prior = typeof value === "string" ? value : "";
     return `<div class="field attachment-field" data-field="${name}" data-label="${e(field.label)}">
       <div class="submission-label"><span id="${name}-label">${label}</span>${mark}</div>
-      <span id="${name}-help" class="field-help">支持 UTF-8 文本或 CSV，单文件不超过 64 KiB。</span>
+      <span id="${name}-help" class="field-help">${original ? "支持 PDF 或 DOCX。合同原件合计不超过 5 MiB。" : "支持 UTF-8 文本或 CSV，单文件不超过 64 KiB。"}</span>
       <div class="attachment-area">
         <input type="file" class="sr-only" id="${name}" name="${name}" aria-invalid="false" aria-labelledby="${name}-label"
-          aria-describedby="${name}-help" accept=".csv,.txt,.md,.json,text/plain,text/csv"
-          data-existing="${e(prior)}" data-required="${Boolean(field.required)}" ${prior ? "" : required}>
+          aria-describedby="${name}-help" accept="${original ? ".pdf,.docx" : ".csv,.txt,.md,.json,text/plain,text/csv"}"
+          data-original="${original}" data-existing="${e(prior)}" data-required="${Boolean(field.required)}" ${prior ? "" : required}>
         <label class="button secondary pick-file" for="${name}">${icon("files")}<span>${prior ? "更换文件" : "选择文件"}</span></label>
         <span class="file-status muted" aria-live="polite">${prior ? `沿用 ${e(prior)}` : "也可以拖到这里"}</span>
         <button class="button text remove-file" type="button" aria-label="移除${e(field.label)}" ${prior ? "" : "hidden"}>移除</button>
@@ -65,22 +67,27 @@ function formField(field, value) {
     <div class="submission-label"><label for="${name}">${label}</label>${mark}</div>${control}${error}</div>`;
 }
 
-function fieldProblem(field) {
+export function fieldProblem(field) {
   const input = field.querySelector("input,select");
   const label = field.dataset.label;
   if (input.validity.badInput) return input.type === "number" ? "请输入有效的数字。" : "请选择有效的日期。";
   if (input.validity.valueMissing) return `${input.type === "file" ? "请添加" : input.type === "radio" || input.type === "date" || input.tagName === "SELECT" ? "请选择" : "请填写"}${label}。`;
   if (input.type === "file" && input.files.length) {
     const file = input.files[0];
-    if (file.size > fileLimit) return "文件超过 64 KiB，请选用较小的文件。";
-    if (/\.(pdf|docx?)$/i.test(file.name.trim())) return "仅支持 UTF-8 文本或 CSV。";
+    if (input.dataset.original === "true") {
+      if (file.size > documentLimit) return "文件超过 5 MiB，请选用较小的文件。";
+      if (!/\.(pdf|docx)$/i.test(file.name.trim())) return "请选择 PDF 或 DOCX 原件。";
+    } else {
+      if (file.size > fileLimit) return "文件超过 64 KiB，请选用较小的文件。";
+      if (/\.(pdf|docx?)$/i.test(file.name.trim())) return "仅支持 UTF-8 文本或 CSV。";
+    }
     if (encoder.encode(file.name).length > 160) return "文件名太长，请缩短文件名后重新选择。";
   }
   if (input.type === "text" && encoder.encode(input.value).length > 12000) return "内容过长，请精简后提交。";
   return "";
 }
 
-function setFieldProblem(field, problem, announce = false) {
+export function setFieldProblem(field, problem, announce = false) {
   const error = field.querySelector(".submission-field-error");
   if (announce && problem && error.textContent !== problem) {
     document.getElementById("announce").textContent = problem;
@@ -95,7 +102,7 @@ function setFieldProblem(field, problem, announce = false) {
   }
 }
 
-function updateAttachment(input) {
+export function updateAttachment(input) {
   const file = input.files[0];
   const prior = input.dataset.existing;
   const area = input.closest(".attachment-area");
@@ -105,19 +112,36 @@ function updateAttachment(input) {
   area.querySelector(".remove-file").hidden = !file && !prior;
 }
 
-async function readFields(panel, schema) {
+export async function readFields(panel, schema) {
   const input = {}, keepAttachments = [];
+  let documentBytes = 0;
   for (const [index,field] of schema.entries()) {
     const row = panel.children[index];
     const control = row.querySelector("input,select");
-    if (field.type === "attachment") {
+    if (field.type === "attachment" || field.type === "document") {
       const file = control.files[0];
       if (!file) {
         if (control.dataset.existing) keepAttachments.push(field.key);
         continue;
       }
       try {
-        const text = fileText.decode(await file.arrayBuffer());
+        const buffer = await file.arrayBuffer();
+        if (field.type === "document") {
+          documentBytes += buffer.byteLength;
+          if (documentBytes > documentLimit) {
+            setFieldProblem(row,"合同原件合计不能超过 5 MiB。");
+            control.focus();
+            return null;
+          }
+          const bytes = new Uint8Array(buffer);
+          const fragments = [];
+          for (let offset = 0; offset < bytes.length; offset += 8192) {
+            fragments.push(String.fromCharCode(...bytes.subarray(offset,offset + 8192)));
+          }
+          input[field.key] = {name:file.name,base64:btoa(fragments.join(""))};
+          continue;
+        }
+        const text = fileText.decode(buffer);
         const pdfHeader = text.indexOf("%PDF-");
         if ((pdfHeader >= 0 && pdfHeader < 1024 && encoder.encode(text.slice(0,pdfHeader)).length < 1024) ||
             /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) {
@@ -125,7 +149,7 @@ async function readFields(panel, schema) {
         }
         input[field.key] = {name:file.name,text};
       } catch {
-        setFieldProblem(row,"无法读取文件，请重新选择 UTF-8 文本或 CSV。");
+        setFieldProblem(row,field.type === "document" ? "无法读取文件，请重新选择 PDF 或 DOCX。" : "无法读取文件，请重新选择 UTF-8 文本或 CSV。");
         control.focus();
         return null;
       }
@@ -256,7 +280,8 @@ export function bindSubmission(form, view, submitRun) {
     try {
       const values = view.accepted ? {input:{}} : await readFields(fields(),active.fields || []);
       if (!values) return;
-      if (encoder.encode(JSON.stringify(values.input)).length > 180 * 1024) {
+      const ordinary = Object.fromEntries(Object.entries(values.input).filter(([,value]) => !value?.base64));
+      if (encoder.encode(JSON.stringify(ordinary)).length > 180 * 1024) {
         throw new Error("表单超过 180 KiB，请缩小附件后重试。");
       }
       await submitRun(active,values);

@@ -21,15 +21,15 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
 
 ## 快速开始
 
-在 Linux 上准备 Docker Engine、Docker Compose v2 和 Python 3，下载[预发行安装包](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2)。
+在 Linux 上准备 Docker Engine、Docker Compose v2 和 Python 3，下载[预发行安装包](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3)。
 
 ```bash
-release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.2
-curl -fLO "$release/lumaflow-v0.2.0-alpha.2.tar.gz"
+release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3
+curl -fLO "$release/lumaflow-v0.2.0-alpha.3.tar.gz"
 curl -fLO "$release/SHA256SUMS"
 sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.2.tar.gz
-cd lumaflow-v0.2.0-alpha.2
+tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
+cd lumaflow-v0.2.0-alpha.3
 bash scripts/lumaflow.sh install
 ```
 
@@ -53,6 +53,6 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | [依赖说明](docs/lumaflow-dependencies.md) | 必需组件、可选集成、内嵌代码和许可 |
 | [路线图](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | 当前进度和 Python 接入指南 |
 
-[v0.2.0-alpha.2](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2) 是面向可信团队的自托管预发行版。[部署边界](docs/lumaflow-self-host.md#部署边界)
+[v0.2.0-alpha.3](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) 是面向可信团队的自托管预发行版。[部署边界](docs/lumaflow-self-host.md#部署边界)
 
 执行底座来自 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/tree/v0.4.3)。[MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [CI](https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml)

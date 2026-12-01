@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Luma Flow Business Workflow API
-  version: '0.2.0-alpha.1'
+  version: '0.2.0'
   description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin.
 servers:
   - url: /api/work/v1
@@ -9,6 +9,94 @@ security:
   - browserSession: []
   - personalToken: []
 paths:
+  /spaces/{spaceId}/schedules:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listSchedules
+      responses:
+        '200':
+          description: Schedule configuration and most recent dispatch
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Schedule'}}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createSchedule
+      description: Requires workspace design access and writable membership. The release and inputs remain fixed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, releaseId, cron, timeZone]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+                releaseId: {type: string}
+                cron: {type: string, example: '30 9 * * 1'}
+                timeZone: {type: string, example: Asia/Shanghai}
+                input: {$ref: '#/components/schemas/Input'}
+      responses:
+        '201':
+          description: Schedule created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Schedule'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/schedules/{scheduleId}/disable:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - {name: scheduleId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: disableSchedule
+      responses:
+        '204':
+          description: Schedule disabled. Accepted runs continue.
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/schedules/{scheduleId}/enable:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - {name: scheduleId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: enableSchedule
+      responses:
+        '204':
+          description: Schedule resumed, starting at the next future occurrence.
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/notifications:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listNotifications
+      description: Terminal outcomes for the caller's tasks. Save the last id per workspace and user to replay after interruptions.
+      parameters:
+        - name: after
+          in: query
+          schema: {type: integer, minimum: 0}
+          description: With a cursor, returns up to 50 newer records in ascending order. Without one, returns the newest 50 first.
+      responses:
+        '200':
+          description: Completion and failure notifications
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/notifications/{noticeId}/read:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - {name: noticeId, in: path, required: true, schema: {type: integer, minimum: 1}}
+    post:
+      operationId: readNotification
+      responses:
+        '204':
+          description: Marked as read
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/webhooks:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -120,6 +208,7 @@ paths:
       security:
         - webhookToken: []
       parameters:
+        - $ref: '#/components/parameters/documentRequest'
         - name: Idempotency-Key
           in: header
           required: true
@@ -212,6 +301,10 @@ paths:
         - name: appId
           in: query
           schema: {type: string}
+        - name: includeTriggered
+          in: query
+          schema: {type: boolean, default: false}
+          description: With appId, also lists visible Webhook and scheduled runs for the app's workflows, including older published versions. Their source and empty appId are preserved.
       responses:
         '200':
           description: Visible runs, newest first
@@ -223,6 +316,7 @@ paths:
     post:
       operationId: startRun
       parameters:
+        - $ref: '#/components/parameters/documentRequest'
         - name: Idempotency-Key
           in: header
           required: true
@@ -281,6 +375,8 @@ paths:
       - $ref: '#/components/parameters/run'
     post:
       operationId: resubmit
+      parameters:
+        - $ref: '#/components/parameters/documentRequest'
       description: 将 keepAttachments 中的附件字段从本次退回的表单带入。input 中显式提交的新附件优先。
       requestBody:
         required: true
@@ -333,8 +429,28 @@ paths:
             application/json:
               schema: {type: object}
         '404': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/documents/{fieldKey}:
+    parameters:
+      - $ref: '#/components/parameters/run'
+      - {name: fieldKey, in: path, required: true, schema: {type: string}}
+      - {name: attempt, in: query, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      operationId: downloadOriginalDocument
+      responses:
+        '200':
+          description: Original bytes for an authorized task participant
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
 components:
   parameters:
+    documentRequest:
+      name: X-LumaFlow-Documents
+      in: header
+      schema: {type: string, const: '1'}
+      description: Use on requests containing original document bytes to raise the wire limit to 8 MiB.
     spacePath:
       name: spaceId
       in: path
@@ -417,18 +533,55 @@ components:
         keyHint: {type: string, description: Masked prefix and suffix for a key issued with display metadata}
         keyRevision: {type: integer, minimum: 0}
         createdAt: {type: string, format: date-time}
+    Schedule:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        projectId: {type: string}
+        releaseId: {type: string}
+        flowName: {type: string}
+        version: {type: integer}
+        ownerId: {type: integer}
+        name: {type: string}
+        cron: {type: string}
+        timeZone: {type: string}
+        nextAt: {type: string, format: date-time}
+        lastAt: {type: string, format: date-time}
+        lastRunId: {type: string}
+        lastError: {type: string}
+        disabled: {type: boolean}
+        createdAt: {type: string, format: date-time}
+    Notification:
+      type: object
+      properties:
+        id: {type: integer}
+        runId: {type: string, format: uuid}
+        name: {type: string}
+        status: {type: string, enum: [succeeded, failed]}
+        attempt: {type: integer}
+        createdAt: {type: string, format: date-time}
+        readAt: {type: string, format: date-time}
+    Document:
+      type: object
+      properties:
+        fieldKey: {type: string}
+        name: {type: string}
+        attempt: {type: integer}
+        size: {type: integer}
+        sha256: {type: string}
+        mediaType: {type: string}
     Field:
       type: object
       required: [key, label, type, required]
       properties:
         key: {type: string}
         label: {type: string}
-        type: {type: string, enum: [text, number, date, boolean, enum, attachment]}
+        type: {type: string, enum: [text, number, date, boolean, enum, attachment, document]}
         required: {type: boolean}
         options: {type: array, items: {type: string}}
     Input:
       type: object
-      description: Keys come from the published workflow form. Attachments are objects with name and text fields. Use UTF-8 text or CSV, up to 64 KiB per file. The request body limit is 180 KiB.
+      description: Keys come from the published workflow form. Attachments are objects with name and text fields. Use UTF-8 text or CSV, up to 64 KiB per file. Use a name and base64 object for PDF or DOCX originals, up to 5 MiB of decoded originals combined. The normal request limit is 180 KiB. Set X-LumaFlow-Documents to 1 for document requests.
       additionalProperties:
         type: [string, number, boolean, object, 'null']
     Run:
@@ -438,6 +591,7 @@ components:
         id: {type: string, format: uuid}
         appId: {type: string}
         webhookId: {type: string, format: uuid}
+        scheduleId: {type: string, format: uuid}
         releaseId: {type: string}
         version: {type: integer}
         name: {type: string}
@@ -447,6 +601,18 @@ components:
         isOwner: {type: boolean}
         canReview: {type: boolean}
         canRetry: {type: boolean, description: Whether the requester can retry this run from its detail view.}
-        nodes: {type: array, items: {type: object}}
+        nodes:
+          type: array
+          items:
+            type: object
+            properties:
+              receipt: {type: string, description: Stable idempotency key sent to the external Agent.}
+              externalReceipt:
+                type: object
+                properties:
+                  requestId: {type: string}
+                  jobId: {type: string, description: External task ID when the service supplied one.}
+                  connection: {type: string}
         decisions: {type: array, items: {type: object}}
         evidence: {type: array, items: {type: object}}
+        documents: {type: array, items: {$ref: '#/components/schemas/Document'}}

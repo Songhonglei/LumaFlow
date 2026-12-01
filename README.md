@@ -21,15 +21,15 @@ Screenshots follow a seven-node supplier document review in the Chinese workbenc
 
 ## Quick start
 
-On Linux with Docker Engine, Docker Compose v2, and Python 3, download the [prerelease bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2).
+On Linux with Docker Engine, Docker Compose v2, and Python 3, download the [prerelease bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3).
 
 ```bash
-release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.2
-curl -fLO "$release/lumaflow-v0.2.0-alpha.2.tar.gz"
+release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3
+curl -fLO "$release/lumaflow-v0.2.0-alpha.3.tar.gz"
 curl -fLO "$release/SHA256SUMS"
 sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.2.tar.gz
-cd lumaflow-v0.2.0-alpha.2
+tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
+cd lumaflow-v0.2.0-alpha.3
 bash scripts/lumaflow.sh install
 ```
 
@@ -53,6 +53,6 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | [Dependencies](docs/lumaflow-dependencies.md) | Required services, optional integrations, vendored code, and licenses |
 | [Roadmap](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | Roadmap and the Python integration guide |
 
-[v0.2.0-alpha.2](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2) is a self-hosted prerelease for trusted environments. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
+[v0.2.0-alpha.3](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) is a self-hosted prerelease for trusted environments. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
 
 Luma Flow is based on the [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/tree/v0.4.3) execution platform. [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributing](CONTRIBUTING.md) · [CI](https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml)

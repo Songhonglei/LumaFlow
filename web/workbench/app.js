@@ -3,7 +3,7 @@ import { blankFlow, addNode, editorBody, connectCanvas, types } from "./editor.j
 import { flowTemplates } from "./flow-templates.js";
 import { currentRunNode, runGraph } from "./run-graph.js";
 import { businessResults, resultBody } from "./run-results.js";
-import { bindSubmission, submissionForm } from "./submission.js";
+import { bindSubmission, submissionForm, formField, readFields, fieldProblem, setFieldProblem, updateAttachment } from "./submission.js";
 import { bindOverrides, bindPlatformResourceForm, overrideFields, parameterFields, readOverrides, readPlatformParameters, scopeFields } from "./resource-forms.js";
 import { agentFields, connectionFields, resourceKinds, resourcePanels, selectResourceTab, showConnectionFields } from "./resources.js";
 import { createToast } from "./toast.js";
@@ -16,7 +16,7 @@ const spaceKey = "lumaflow.space";
 const oldSpaceKey = "luma-space";
 const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
-const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[], webhooks:[],
+const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[], webhooks:[], schedules:[], triggerTab:"webhook", notifications:[],
   catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","任务","files"]];
 const platformNav = [["platform-resources","共享资源","link"]];
@@ -83,6 +83,8 @@ function topbar() {
       <div class="space-control"><label for="space" class="sr-only">工作空间</label>
         <select id="space" title="${e(state.space?.name || "工作空间")}">${opt("", "选择空间", state.space?.id)}${state.spaces.map(item => opt(item.id,item.name,state.space?.id)).join("")}<option value="new">新建工作空间</option></select>
       </div>
+      ${state.space ? `<button type="button" class="button theme-button notification-button" data-action="navigate" data-id="notifications" aria-label="通知">
+        ${icon("bell")}<span aria-hidden="true" class="notification-dot" ${state.notifications.some(item => !item.readAt) ? "" : "hidden"}></span></button>` : ""}
       ${themeButton()}
       ${supportsPopover
         ? `<button type="button" class="button account-trigger" popovertarget="account-panel" aria-label="账户">${avatar}</button>${account}`
@@ -177,6 +179,7 @@ function render() {
     loadVisibleResults();
     return;
   }
+  if (state.view === "notifications") return layout(notificationsPage());
   if (state.view === "flows" && canDesign()) return layout(flowsPage());
   if (state.view === "webhooks" && canDesign()) return layout(webhooksPage());
   if (state.view === "apps" && canDesign()) return layout(appsPage());
@@ -266,15 +269,151 @@ function flowsPage() {
     `<section class="panel">${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有流程")}</section>`;
 }
 
+const schedulesPath = projectID => "/spaces/" + path(projectID) + "/schedules";
+const notificationsPath = projectID => "/spaces/" + path(projectID) + "/notifications";
+
+function notificationsPage() {
+  const rows = state.notifications.map(item => `<li class="notification-row">
+    <div><strong>${e(item.name)}</strong><span class="muted">第 ${e(item.attempt)} 次运行 · ${e(time(item.createdAt))}</span></div>
+    <div class="row">${status(item.status)}${item.readAt ? "" : '<span class="unread-label">未读</span>'}
+    ${button("查看任务","read-notification",{id:item.id,kind:"text"})}</div>
+  </li>`).join("");
+  return heading("通知") + `<section class="panel">${rows ? `<ul class="notification-list">${rows}</ul>` : empty("暂无运行通知")}</section>`;
+}
+
+function scheduleTime(value, timeZone) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("zh-CN",{timeZone,dateStyle:"short",timeStyle:"short"}).format(new Date(value));
+}
+
+function schedulePanel() {
+  const rows = state.schedules.map(schedule => `<tr>
+    <th scope="row">${e(schedule.name)}</th><td>${e(schedule.flowName)} · v${e(schedule.version)}</td>
+    <td>${schedule.disabled ? "—" : e(scheduleTime(schedule.nextAt,schedule.timeZone))}
+      <div class="muted">${e(schedule.timeZone)}</div></td>
+    <td>${schedule.lastError ? `<span class="muted">${e(schedule.lastError)}</span>` :
+       schedule.lastAt ? e(scheduleTime(schedule.lastAt,schedule.timeZone)) : "—"}</td>
+    <td><span class="status" data-status="${schedule.disabled ? "disabled" : "succeeded"}">${schedule.disabled ? "已停用" : "已启用"}</span></td>
+    <td>${schedule.lastRunId && schedule.ownerId === state.user.id ? button("查看任务","view-run",{id:schedule.lastRunId,kind:"text"}) : ""}
+      ${button(schedule.disabled ? "启用" : "停用","schedule-status",{id:schedule.id,kind:"text"})}</td>
+  </tr>`).join("");
+  return `<section class="panel member-list" role="region" aria-label="定时触发列表" tabindex="0">${rows ?
+    `<table class="webhook-table"><thead><tr><th scope="col">名称</th><th scope="col">流程版本</th><th scope="col">下次执行</th>
+    <th scope="col">上次执行</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table>` :
+    empty("还没有定时触发")}</section>`;
+}
+
+function triggerTabs() {
+  return `<div class="workbench-tabs" role="group" aria-label="触发方式">
+    ${["webhook","schedule"].map(id => button(id === "webhook" ? "Webhook" : "定时触发","trigger-tab",{
+      id,kind:"text",extra:`aria-pressed="${state.triggerTab === id}"`,
+    })).join("")}</div>`;
+}
+
+function newSchedule() {
+  const projectID = state.space.id;
+  const releases = new Map(state.flows.filter(flow => flow.version > 0).map(flow => [flow.id + "-v" + flow.version,flow]));
+  const options = opt("","请选择","") + [...releases].map(([id,flow]) => opt(id,flow.name + " · v" + flow.version)).join("");
+  let fields = [];
+  const item = dialog("新建定时触发",field("schedule-name","名称",{required:true,extra:'maxlength="100" autofocus'})
+    + field("schedule-flow","流程版本",{options,required:true})
+    + `<div class="schedule-form-grid">${field("schedule-repeat","频率",{options:opt("day","每天","day") + opt("week","每周") + opt("month","每月") + opt("custom","自定义")})}
+      <div data-schedule-time>${field("schedule-time","执行时间",{type:"time",value:"09:00",required:true})}</div></div>
+    <div data-schedule-week hidden>${field("schedule-week","星期",{options:[1,2,3,4,5,6,0].map((day,index) => opt(day,`星期${"一二三四五六日"[index]}`,"1")).join("")})}</div>
+    <div data-schedule-month hidden>${field("schedule-month","每月第几天",{type:"number",value:"1",extra:'min="1" max="31" step="1"'})}</div>
+    <div data-schedule-custom hidden>${field("schedule-cron","Cron 表达式",{extra:'maxlength="100"',help:"分 时 日 月 周，例如 30 9 * * 1 表示每周一 09:30。"})}</div>`
+    + field("schedule-zone","时区",{value:"Asia/Shanghai",required:true,extra:'maxlength="100"'})
+    + '<div data-schedule-input></div>',
+  "创建",async form => {
+    const data = new FormData(form);
+    const releaseId = data.get("schedule-flow");
+    const repeat = data.get("schedule-repeat");
+    let cron = data.get("schedule-cron");
+    if (repeat !== "custom") {
+      const [hour,minute] = data.get("schedule-time").split(":").map(Number);
+      cron = `${minute} ${hour} ${repeat === "month" ? data.get("schedule-month") : "*"} * ${repeat === "week" ? data.get("schedule-week") : "*"}`;
+    }
+    if (releases.get(releaseId)?.fields?.some(field => field.type === "document" && field.required)) {
+      throw new Error("此流程须上传合同原件，请使用工作台或 Webhook 发起。");
+    }
+    const panel = form.querySelector("[data-schedule-input]");
+    for (const row of panel.children) {
+      const problem = fieldProblem(row);
+      setFieldProblem(row,problem);
+      if (problem) { row.querySelector("input,select").focus(); return false; }
+    }
+    const values = await readFields(panel,fields);
+    if (!values) return false;
+    const saved = await request(schedulesPath(projectID),"POST",{
+      releaseId, cron, name:data.get("schedule-name"), timeZone:data.get("schedule-zone"), input:values.input,
+    });
+    if (state.space?.id === projectID && state.view === "webhooks") {
+      state.schedules = [saved,...state.schedules];
+      render();
+      setNotice("定时触发已创建");
+    }
+  },{blockDismissWhileSubmitting:true});
+  const form = item.querySelector("form");
+  const update = () => {
+    const repeat = form.elements["schedule-repeat"].value;
+    for (const [part,visible] of Object.entries({time:repeat !== "custom",week:repeat === "week",month:repeat === "month",custom:repeat === "custom"})) {
+      const container = form.querySelector(`[data-schedule-${part}]`);
+      container.hidden = !visible;
+      const control = container.querySelector("input,select");
+      control.disabled = !visible;
+      control.required = visible;
+    }
+  };
+  update();
+  form.addEventListener("change",event => {
+    if (event.target.name === "schedule-repeat") update();
+    if (event.target.name === "schedule-flow") {
+      fields = (releases.get(event.target.value)?.fields || []).filter(field => field.type !== "document");
+      form.querySelector("[data-schedule-input]").innerHTML = fields.map(field => formField(field)).join("");
+    }
+    if (event.target.type === "file") updateAttachment(event.target);
+  });
+  form.querySelector("[data-schedule-input]").addEventListener("click",event => {
+    const button = event.target.closest(".remove-file");
+    if (!button) return;
+    const input = button.closest(".attachment-area").querySelector("input");
+    input.value = "";
+    updateAttachment(input);
+    input.focus();
+  });
+}
+
+async function changeScheduleStatus(id) {
+  const schedule = state.schedules.find(item => item.id === id);
+  const update = async () => {
+    const base = schedulesPath(schedule.projectId);
+    await request(base + "/" + path(id) + (schedule.disabled ? "/enable" : "/disable"),"POST",{});
+    const schedules = await request(base);
+    if (state.space?.id === schedule.projectId && state.view === "webhooks") {
+      state.schedules = schedules;
+      render();
+      setNotice(schedule.disabled ? "定时触发已启用" : "定时触发已停用");
+    }
+  };
+  if (schedule.disabled) return update();
+  dialog("停用定时触发",`<p>「${e(schedule.name)}」将停止发起新任务。已发起的任务继续运行。</p>`,"停用",update,
+    {blockDismissWhileSubmitting:true});
+}
+
 const webhooksPath = projectID => "/spaces/" + path(projectID) + "/webhooks";
 const webhookCopy = (id,label) => `<button type="button" class="button text" data-copy="${id}">${label}</button>`;
 const webhookKeyHint = hint => e(hint.replace("…","…".repeat(4)));
 const webhookReadonly = 'readonly autocomplete="off" spellcheck="false"';
-const webhookFieldTypes = {text:"文本",number:"数字",date:"日期",boolean:"是／否",enum:"选项",attachment:"文本附件"};
-const webhookExamples = {text:"示例",number:0,date:"2026-01-31",boolean:false,attachment:{name:"sample.txt",text:"示例内容"}};
+const webhookFieldTypes = {text:"文本",number:"数字",date:"日期",boolean:"是／否",enum:"选项",attachment:"文本附件",document:"合同原件"};
+const webhookExamples = {text:"示例",number:0,date:"2026-01-31",boolean:false,attachment:{name:"sample.txt",text:"示例内容"},document:{name:"合同.pdf",base64:"<原件 Base64>"}};
 
 function webhooksPage() {
   const published = state.flows.some(flow => flow.version > 0);
+  const scheduled = state.triggerTab === "schedule";
+  const top = heading("触发器","",button(scheduled ? "新建定时触发" : "新建 Webhook",scheduled ? "new-schedule" : "new-webhook",{
+    kind:"primary",glyph:"plus",extra:published ? "" : "disabled",
+  })) + triggerTabs();
+  if (scheduled) return top + schedulePanel();
   const rows = state.webhooks.map(hook => `<tr>
     <th scope="row">${e(hook.name)}</th><td>${e(hook.flowName)} · v${e(hook.version)}</td>
     <td>${hook.keyHint ? `<code>${webhookKeyHint(hook.keyHint)}</code>` : (hook.hasKey ? "旧密钥" : "已作废")}</td>
@@ -283,7 +422,7 @@ function webhooksPage() {
       ${hook.disabled ? "" : button(hook.hasKey ? "作废密钥" : "生成密钥",hook.hasKey ? "revoke-webhook-key" : "issue-webhook-key",{id:hook.id,kind:"text"})
         + button("停用","disable-webhook",{id:hook.id,kind:"text"})}</div></td>
   </tr>`).join("");
-  return heading("触发器","",button("新建 Webhook","new-webhook",{kind:"primary",glyph:"plus",extra:published ? "" : "disabled"}))
+  return top
     + `<section class="panel member-list" role="region" aria-label="Webhook 列表" tabindex="0">
     ${rows ? `<table class="webhook-table"><thead><tr><th scope="col">名称</th><th scope="col">流程版本</th><th scope="col">密钥</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
     <tbody>${rows}</tbody></table>` : empty("还没有 Webhook", published ? "" : "发布流程后即可新建 Webhook。")}</section>`;
@@ -515,7 +654,12 @@ function selectDetailTab(selected) {
 
 function detailPage() {
   const run = state.run;
-  const info = (run.fields || []).map(f => `<dt>${e(f.label)}</dt><dd>${e(run.input?.[f.key] ?? "—")}</dd>`).join("");
+  const info = (run.fields || []).map(f => {
+    const docs = (run.documents || []).filter(doc => doc.fieldKey === f.key);
+    const links = docs.map(doc => `<li><a class="document-link" download href="/api/work/v1/runs/${path(run.id)}/documents/${path(doc.fieldKey)}?attempt=${doc.attempt}">${e(doc.name)}</a>
+      <span class="muted"> · ${Math.max(1,Math.ceil(doc.size / 1024))} KB${doc.attempt === run.attempt ? "" : ` · 第 ${doc.attempt} 次提交`}</span></li>`).join("");
+    return `<dt>${e(f.label)}</dt><dd>${links ? `<ul class="document-list">${links}</ul>` : e(run.input?.[f.key] ?? "—")}</dd>`;
+  }).join("");
   const nodes = run.nodes || [];
   const selected = currentRunNode(nodes,state.runNode);
   const decisions = (run.decisions || []).map(item => `<li><div><strong>${item.action === "approve" ? "批准" : "退回"} · 第 ${e(item.attempt)} 次</strong>
@@ -524,7 +668,7 @@ function detailPage() {
     run.status === "failed" && run.canRetry ? button("重试","retry",{kind:"primary"}) :
     ["running","waiting","queued"].includes(run.status) ? button("取消任务","cancel",{kind:"secondary"}) : "") : "";
   const bench = state.apps.find(item => item.id === run.appId)?.name;
-  const caption = run.version ? [bench || (run.webhookId ? "Webhook 发起" : ""),`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
+  const caption = run.version ? [bench || (run.webhookId ? "Webhook 发起" : run.scheduleId ? "定时发起" : ""),`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
   return heading(run.name, caption,`<div class="row">${status(run.status)}${actions}${button("返回","back-run")}</div>`)
     + (run.launchError ? `<p class="notice error">${e(run.launchError)}</p>` : "") +
     `<section class="panel run-flow">${panelHead("流程进度")}${runGraph(nodes,selected)}</section>
@@ -605,6 +749,9 @@ async function loadSpace(id) {
   state.space = state.spaces.find(space => space.id === id) || state.spaces[0] || null;
   state.appId = "";
   state.webhooks = [];
+  state.schedules = [];
+  state.notifications = [];
+  state.triggerTab = "webhook";
   state.resourceKind = "";
   state.resources = null;
   state.draft = null;
@@ -619,14 +766,16 @@ async function loadSpace(id) {
   localStorage.setItem(spaceKey,state.space.id);
   localStorage.removeItem(oldSpaceKey);
   const q = spaceParams();
-  const [apps, runs, flows, catalog] = await Promise.all([
+  const [apps, runs, flows, catalog, notifications] = await Promise.all([
     request("/apps" + q), request("/runs" + q), canDesign() ? request("/flows" + q) : [],
     canDesign() ? request("/spaces/" + path(state.space.id) + "/catalog") : {members:[],agents:[],connections:[]},
+    request(notificationsPath(state.space.id)),
   ]);
   state.apps = apps ?? [];
   state.runs = runs ?? [];
   state.flows = flows ?? [];
   state.catalog = catalog;
+  state.notifications = notifications;
 }
 
 async function login() {
@@ -689,7 +838,7 @@ async function saveDraft() {
 function appDialog(existing = {}) {
   const choices = {...columnNames};
   for (const flow of state.flows.filter(item => item.version)) {
-    for (const field of flow.fields || []) if (field.type !== "attachment") choices["field:" + field.key] = field.label;
+    for (const field of flow.fields || []) if (field.type !== "attachment" && field.type !== "document") choices["field:" + field.key] = field.label;
   }
   dialog(existing.id ? "编辑工作台" : "新建工作台",
     field("app-name","工作台名称",{value:existing.name,required:true}) +
@@ -780,7 +929,7 @@ function platformResourceDialog(kind, existing = {}) {
         defaults:readPlatformParameters(form),
       };
       if (agent) next.agent = Object.fromEntries(["executorId","model","prompt"].map(key => [key,formData.get(key)]));
-      else next.connection = Object.fromEntries(["endpoint","method","operation","model","secretEnv"]
+      else next.connection = Object.fromEntries(["endpoint","method","operation","model","secretEnv","statusEndpoint"]
         .filter(key => formData.has(key)).map(key => [key,formData.get(key)]));
       await request("/platform/resources","POST",next);
       state.platformResources = await request("/platform/resources");
@@ -936,9 +1085,16 @@ const actions = {
     if (id === "webhooks") {
       const projectID = state.space.id;
       const target = state.view;
-      const hooks = await request(webhooksPath(projectID));
+      const [hooks,schedules] = await Promise.all([request(webhooksPath(projectID)),request(schedulesPath(projectID))]);
       if (state.space?.id !== projectID || state.view !== target) return;
       state.webhooks = hooks;
+      state.schedules = schedules;
+    }
+    if (id === "notifications" && state.space) {
+      const projectID = state.space.id;
+      const list = await request(notificationsPath(projectID));
+      if (state.space?.id !== projectID) return;
+      state.notifications = list;
     }
     if (["home","inbox","runs"].includes(id) && state.space) state.runs = await request("/runs" + spaceParams());
     frame(id);
@@ -982,7 +1138,7 @@ const actions = {
   },
   "back-run": () => {
     if (state.runBack === "editor" && state.draft) return frame("editor");
-    return actions.navigate(["home","runs","inbox"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
+    return actions.navigate(["home","runs","inbox","notifications","webhooks"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
   },
   "new-space": () => dialog("新建工作空间",field("new-space-name","空间名称",{required:true}),"创建",async form => {
     const space = await request("/spaces","POST",{name:new FormData(form).get("new-space-name")});
@@ -999,6 +1155,22 @@ const actions = {
     }),
   "new-flow": () => openFlowEditor(blankFlow(state.space.id)),
   "template-flow": chooseFlowTemplate,
+  "trigger-tab": id => {
+    state.triggerTab = id;
+    render();
+    app.querySelector(`[data-action="trigger-tab"][data-id="${id}"]`)?.focus({preventScroll:true});
+  },
+  "new-schedule": newSchedule,
+  "schedule-status": changeScheduleStatus,
+  "read-notification": async id => {
+    const projectID = state.space.id;
+    const notice = state.notifications.find(item => String(item.id) === id);
+    if (!notice) return;
+    if (!notice.readAt) await request(notificationsPath(projectID) + "/" + path(id) + "/read","POST",{});
+    if (state.space?.id !== projectID) return;
+    notice.readAt ||= new Date().toISOString();
+    await showRun(notice.runId,"notifications");
+  },
   "new-webhook": newWebhook,
   "disable-webhook": disableWebhook,
   "webhook-address": openWebhookDetails,
@@ -1220,6 +1392,13 @@ setInterval(async () => {
           }
         }
       }
+    } else if (view === "webhooks" && state.triggerTab === "schedule" && !document.activeElement?.closest('[aria-label="定时触发列表"]')) {
+      const schedules = await request(schedulesPath(spaceID));
+      if (state.view === view && state.space?.id === spaceID && state.triggerTab === "schedule" &&
+          !document.querySelector("dialog[open]") && JSON.stringify(schedules) !== JSON.stringify(state.schedules)) {
+        state.schedules = schedules;
+        render();
+      }
     } else if (["home","inbox","runs"].includes(view)) {
       const runs = await request("/runs" + spaceParams());
       if (state.view === view && state.space?.id === spaceID && !openAccount() && JSON.stringify(runs) !== JSON.stringify(state.runs)) {
@@ -1232,6 +1411,23 @@ setInterval(async () => {
     if (error.status === 401) await login().catch(() => {});
   }
 },2200);
+
+
+let refreshNotices = false;
+setInterval(async () => {
+  if (!state.user || !state.space || document.hidden || refreshNotices) return;
+  const projectID = state.space.id;
+  refreshNotices = true;
+  try {
+    const items = await request(notificationsPath(projectID));
+    if (state.space?.id !== projectID || JSON.stringify(items) === JSON.stringify(state.notifications)) return;
+    state.notifications = items;
+    const dot = document.querySelector(".notification-dot");
+    if (dot) dot.hidden = !items.some(item => !item.readAt);
+    if (state.view === "notifications" && !document.activeElement?.closest(".notification-list")) render();
+  } catch { /* The next refresh or opening Notifications will retry. */ }
+  finally { refreshNotices = false; }
+},10000);
 
 login().catch(error => {
   app.innerHTML = `<main id="content" class="initial"><h1>暂时无法打开工作台</h1><p class="notice error" role="alert">${e(error.message)}</p><a href="/work/">刷新</a></main>`;

@@ -4,12 +4,12 @@
 
 ## 快速开始
 
-准备 Linux、运行中的 Docker Engine、Docker Compose v2 和 Python 3。从[发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2)下载 `lumaflow-v0.2.0-alpha.2.tar.gz` 和 `SHA256SUMS`。 [完整依赖](lumaflow-dependencies.md)
+准备 Linux、运行中的 Docker Engine、Docker Compose v2 和 Python 3。从[发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3)下载 `lumaflow-v0.2.0-alpha.3.tar.gz` 和 `SHA256SUMS`。 [完整依赖](lumaflow-dependencies.md)
 
 ```sh
 sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.2.tar.gz
-cd lumaflow-v0.2.0-alpha.2
+tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
+cd lumaflow-v0.2.0-alpha.3
 bash scripts/lumaflow.sh install
 ```
 
@@ -32,6 +32,19 @@ bash scripts/lumaflow.sh stop
 
 从源码升级时运行 `bash scripts/lumaflow.sh up`。镜像使用临时源码目录构建，原 `LOOPFORGE_DATA_DIR` 和数据卷沿用已有配置。构建使用 Git 跟踪文件的当前内容，本地新增源码先执行 `git add`。
 
+## 镜像拉取失败时
+
+安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。从 `v0.2.0-alpha.3` 起可用 `--offline`。旧版备用命令见恢复章节。
+
+```sh
+platform_image="$(cat .lumaflow-image)"
+docker pull "$platform_image"
+docker pull mysql:8.4
+bash scripts/lumaflow.sh install --offline
+```
+
+如果目标机走代理，请为 **Docker 守护进程**配置代理并重新执行两条 `docker pull`。如果使用已有的镜像仓库，先确认平台镜像的索引摘要与 `.lumaflow-image` 一致。将仓库和同一摘要以 `LUMAFLOW_IMAGE=仓库/镜像@sha256:…` 导出后再拉取。MySQL 可用 `LUMAFLOW_MYSQL_IMAGE` 指向同版 MySQL 8.4 的镜像引用，数据库和迁移服务会共用它。目标机必须能按安装时所用的完整名称或摘要在本地找到两份镜像。然后运行 `install --offline`，复用本地镜像并继续初始化。故障发生在拉取阶段时，可保留生成的 `.env`，镜像准备好后在原目录重试。
+
 ## 部署边界
 
 默认绑定本机。将工作台用于可信团队试用，公开入口使用 HTTPS，并配置访问控制。首次创建管理员和复核账号后，在 `.env` 设置 `AGENTFLOW_ALLOW_SIGNUP=false`，再运行 `bash scripts/lumaflow.sh reload` 应用配置。业务工作台按空间和角色限制访问，底座 Studio、Runner、Docker socket 另有管理权限。运行环境需要信任部署者和执行机。
@@ -48,26 +61,29 @@ bash scripts/lumaflow.sh stop platform
 bash scripts/lumaflow.sh exec -T mysql sh -c '
   MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump --single-transaction --quick \
     --no-tablespaces --set-gtid-purged=OFF --hex-blob -u loopforge loopforge
-' > lumaflow-backup.sql
+' < /dev/null > lumaflow-backup.sql
 ```
 
 先在独立环境恢复并演练。在 Compose 环境准备空 MySQL 卷和目标数据库，按备份时的绝对路径还原 `LOOPFORGE_DATA_DIR`，并恢复平台数据卷和部署配置，再导入数据库备份并启动平台。已有待办依赖原工作区路径。同机演练时先停止原实例，避免两个实例同时访问同一工作区。
 
 ```sh
-bash scripts/lumaflow.sh up -d --wait mysql
+bash scripts/lumaflow.sh up -d --no-build --wait mysql
 bash scripts/lumaflow.sh exec -T mysql sh -c '
   MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u loopforge loopforge
 ' < lumaflow-backup.sql
-bash scripts/lumaflow.sh up
 ```
+
+导入后，安装包目录运行 `bash scripts/lumaflow.sh install`。已预载镜像时，新安装包支持 `bash scripts/lumaflow.sh install --offline`。源码目录运行 `bash scripts/lumaflow.sh up`。只用已缓存的 MySQL 镜像启动恢复目标时，可在上面的 MySQL 命令中加 `--pull never`。
+
+使用已发布的 `v0.2.0-alpha.2` 安装包恢复时，MySQL 命令也必须带 `--no-build`。镜像拉取受阻时，使用 sudo 运行 Docker 时，把 `.lumaflow-image` 中的完整镜像引用写入该安装目录的 `.env`，键名为 `LUMAFLOW_IMAGE`。预载镜像后可运行 `bash scripts/lumaflow.sh up -d --no-build --pull never --wait`，再运行 `bash scripts/install-schema-extensions.sh`。
 
 使用安装包升级时，校验并将新包的文件解压到原部署目录，保留原 `.env`、Compose 项目名、数据卷和绝对数据路径，然后运行 `bash scripts/lumaflow.sh install`。
 
-源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理 MySQL 时，在启动新版平台前执行 [运行输入迁移](../migrations/049_lumaflow_run_input_mediumtext.sql)，并参照 [Webhook 迁移说明](lumaflow-webhooks.md)。标准 Compose 在平台启动前执行运行输入迁移。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
+源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理 MySQL 时，在启动新版平台前执行 [运行输入迁移](../migrations/049_lumaflow_run_input_mediumtext.sql)，并参照 [Webhook 迁移说明](lumaflow-webhooks.md)。标准 Compose 在平台启动前执行运行输入迁移。含定时触发、通知和原件功能的部署会同时执行 [业务数据表迁移](../migrations/050_lumaflow_business_work.sql)。原件随 MySQL 一起备份。经反向代理接入原件提交时，请允许 8 MiB 的业务请求体。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
 
 ## English quick start
 
-Install Docker Engine, Docker Compose v2, and Python 3 on Linux. Download the [release bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2), verify its checksum, and run `bash scripts/lumaflow.sh install` from the extracted directory. [Dependencies](lumaflow-dependencies.md)
+Install Docker Engine, Docker Compose v2, and Python 3 on Linux. Download the [release bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3), verify its checksum, and run `bash scripts/lumaflow.sh install` from the extracted directory. [Dependencies](lumaflow-dependencies.md)
 
 1. Open [the workbench](http://127.0.0.1:8090/work/) and create the administrator account on a fresh database. Create a second account for review in a separate browser session.
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.

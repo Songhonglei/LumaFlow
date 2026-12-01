@@ -1,6 +1,10 @@
 package business
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"agentflow/internal/domain"
@@ -13,6 +17,12 @@ type scriptConfiguration struct {
 }
 
 const ConnectionAcceptedMarker = "luma-connection-accepted"
+const ConnectionFailureMarker = "luma-connection-failed"
+const ConnectionUncertainMarker = "luma-connection-uncertain"
+const ConnectionJobPrefix = "luma-connection-job:"
+const ConnectionReceiptPrefix = "luma-connection-receipt:"
+const ConnectionFailureNote = "外部 Agent 已报告处理失败"
+const ConnectionUncertainNote = "连接结果待核对，请使用外部请求编号查询业务系统"
 const ConnectionAcceptedNote = "外部服务已受理，结果待核对。请到业务系统确认处理结果"
 
 const legacyAcceptedResponse = `            if response.status == 202:
@@ -26,13 +36,57 @@ const acceptedResponse = `            if response.status == 202:
                 raise SystemExit(1)
 `
 
-// ConnectorScript applies the transport fix to previously generated scripts
-// while retaining the release's frozen configuration and credential reference.
+const configuredAcceptedResponse = `            if response.status == 202 and not asynchronous:
+                if node["type"] == "mcp" and payload.get("method") == "notifications/initialized" and "id" not in payload:
+                    return {}, response.headers, response.status
+                pending_connection()
+`
+
+// ExternalAgentScript upgrades the transport of generated external Agent nodes
+// while keeping the release's encoded connection, credentials and mappings.
+func ExternalAgentScript(script string) (string, string, bool) {
+	header, _, _ := strings.Cut(script, "\n")
+	value, ok := strings.CutPrefix(header, "config_b64 = ")
+	if !ok {
+		return script, "", false
+	}
+	encoded, err := strconv.Unquote(value)
+	if err != nil {
+		return script, "", false
+	}
+	body, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return script, "", false
+	}
+	var cfg scriptConfiguration
+	if json.Unmarshal(body, &cfg) != nil || cfg.Node.Type != "external_agent" {
+		return script, "", false
+	}
+	return header + "\n" + nodeScript, cfg.Connection.Name, true
+}
+
+// ConnectorScript retains the legacy 202 fix for non-Agent connectors.
 func ConnectorScript(script string) string {
 	if !strings.HasPrefix(script, "config_b64 = \"") {
 		return script
 	}
 	return strings.Replace(script, legacyAcceptedResponse, acceptedResponse, 1)
+}
+
+var requestIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var externalJobPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+
+// ReadExternalAgentReceipt accepts only the small protocol emitted by the
+// generated script. Endpoint URLs and raw response bodies are never stored.
+func ReadExternalAgentReceipt(line string) (requestID, jobID string) {
+	line = strings.TrimSpace(line)
+	if value, ok := strings.CutPrefix(line, ConnectionReceiptPrefix); ok && requestIDPattern.MatchString(value) {
+		return value, ""
+	}
+	if value, ok := strings.CutPrefix(line, ConnectionJobPrefix); ok && externalJobPattern.MatchString(value) {
+		return "", value
+	}
+	return "", ""
 }
 
 // The script is generated from validated definitions. User inputs and
@@ -41,10 +95,13 @@ const nodeScript = `
 import base64
 import csv
 from decimal import Decimal
+import hashlib
 import io
 import json
 import os
+import re
 import sys
+import time
 from pathlib import Path
 import urllib.error
 import urllib.parse
@@ -87,8 +144,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, new_url):
         return None
 
-def exchange(payload, method="POST", extra=None):
-    endpoint = connection["endpoint"]
+def exchange(payload, method="POST", extra=None, endpoint=None, asynchronous=False):
+    endpoint = endpoint or connection["endpoint"]
     if method == "GET" and payload:
         endpoint += ("&" if "?" in endpoint else "?") + urllib.parse.urlencode(payload, doseq=True)
     headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", **(extra or {})}
@@ -100,7 +157,7 @@ def exchange(payload, method="POST", extra=None):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         with opener.open(req, timeout=20) as response:
-` + acceptedResponse + `            if response.headers.get_content_type() == "text/event-stream":
+` + configuredAcceptedResponse + `            if response.headers.get_content_type() == "text/event-stream":
                 size = 0
                 for line in response:
                     size += len(line)
@@ -109,22 +166,98 @@ def exchange(payload, method="POST", extra=None):
                     if line.startswith(b"data:"):
                         item = json.loads(line[5:])
                         if item.get("id") == payload.get("id") and ("result" in item or "error" in item):
-                            return item, response.headers
+                            return item, response.headers, response.status
                 raise ValueError("连接未返回匹配的事件")
             raw = response.read(262145)
             if len(raw) > 262144:
                 raise ValueError("连接响应超出大小限制")
-            return (json.loads(raw) if raw else {}), response.headers
+            return (json.loads(raw) if raw else {}), response.headers, response.status
     except urllib.error.HTTPError as err:
         raise ValueError("连接返回 HTTP " + str(err.code)) from None
     except (urllib.error.URLError, TimeoutError):
         raise ValueError("无法连接，请检查连接或稍后重试") from None
 
+def pending_connection():
+    print("` + ConnectionAcceptedMarker + `", flush=True)
+    raise SystemExit(1)
+
+def uncertain_connection():
+    print("` + ConnectionUncertainMarker + `", flush=True)
+    raise SystemExit(1)
+
+def save_receipt(path, state):
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as receipt:
+        json.dump(state, receipt, ensure_ascii=False)
+        receipt.flush()
+        os.fsync(receipt.fileno())
+    temporary.replace(path)
+    descriptor = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+def external_agent(fields):
+    # Persist submission intent before POST. After an uncertain response only
+    # a saved receipt can be queried. No restart automatically repeats a POST.
+    receipts = Path(".luma-connection-receipts")
+    receipts.mkdir(mode=0o700, exist_ok=True)
+    path = receipts / (node["id"] + ".receipt")
+    request_id = hashlib.sha256((business_run_id + "/" + node["id"]).encode()).hexdigest()
+    print("` + ConnectionReceiptPrefix + `" + request_id, flush=True)
+    if path.is_file():
+        state = json.loads(path.read_text(encoding="utf-8"))
+    elif "recorded_external_job" in globals():
+        # The platform persisted intent while the script was running. Even if
+        # the execution directory is lost, a stored receipt is lookup-only.
+        state = {"deadline": external_request_started + 900, "jobId": recorded_external_job}
+    else:
+        state = {"deadline": time.time() + 900}
+        save_receipt(path, state)
+        try:
+            response, _, http_status = exchange(fields, connection.get("method", "POST"), extra={"Idempotency-Key": request_id}, asynchronous=True)
+        except (OSError, ValueError):
+            uncertain_connection()
+        if http_status != 202:
+            state["result"] = response
+            save_receipt(path, state)
+            return response
+        job = response.get("jobId") if isinstance(response, dict) else None
+        if not isinstance(job, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", job):
+            pending_connection()
+        state["jobId"] = job
+        save_receipt(path, state)
+    if "result" in state:
+        return state["result"]
+    if not state.get("jobId"):
+        uncertain_connection()
+    print("` + ConnectionJobPrefix + `" + state["jobId"], flush=True)
+    if not connection.get("statusEndpoint"):
+        pending_connection()
+    while time.time() < state["deadline"]:
+        try:
+            data, _, http_status = exchange({"jobId": state["jobId"]}, "GET", endpoint=connection["statusEndpoint"], asynchronous=True)
+        except (OSError, ValueError):
+            time.sleep(5)
+            continue
+        status = data.get("status") if isinstance(data, dict) else None
+        if http_status != 202:
+            if status == "succeeded" and "result" in data:
+                state["result"] = data["result"]
+                save_receipt(path, state)
+                return state["result"]
+            if status == "failed":
+                print("` + ConnectionFailureMarker + `", flush=True)
+                raise SystemExit(1)
+        time.sleep(5)
+    pending_connection()
+
 def tool_call(fields):
     protocol = "2025-03-26"
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": protocol, "capabilities": {}, "clientInfo": {"name": "Luma Flow", "version": "0.1"}}}
-    response, headers = exchange(init)
+    response, headers, _ = exchange(init)
     result = response.get("result") or {}
     if not result:
         raise ValueError("MCP 初始化失败")
@@ -133,7 +266,7 @@ def tool_call(fields):
     if session:
         metadata["Mcp-Session-Id"] = session
     exchange({"jsonrpc": "2.0", "method": "notifications/initialized"}, extra=metadata)
-    response, _ = exchange({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+    response, _, _ = exchange({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                             "params": {"name": connection["operation"], "arguments": fields}}, extra=metadata)
     result = response.get("result")
     if not isinstance(result, dict) or result.get("isError"):
@@ -159,15 +292,17 @@ elif kind == "llm":
     options = {key: fields.pop(key) for key in ("temperature", "top_p", "max_tokens") if key in config.get("defaults", {})}
     messages = [{"role": "system", "content": node.get("prompt") or "仅根据输入数据给出简洁的审核说明。"},
                 {"role": "user", "content": json.dumps(fields, ensure_ascii=False)}]
-    result, _ = exchange({"model": connection["model"], "messages": messages, "stream": False, **options})
+    result, _, _ = exchange({"model": connection["model"], "messages": messages, "stream": False, **options})
     try:
         output = {"text": result["choices"][0]["message"]["content"]}
         if not isinstance(output["text"], str):
             raise TypeError()
     except (IndexError, KeyError, TypeError):
         raise ValueError("模型响应缺少文本内容") from None
+elif kind == "external_agent":
+    output = external_agent(fields)
 else:
-    output, _ = exchange(fields, connection.get("method", "POST"))
+    output, _, _ = exchange(fields, connection.get("method", "POST"))
 
 if not isinstance(output, dict):
     output = {"value": output}

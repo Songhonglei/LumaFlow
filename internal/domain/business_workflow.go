@@ -62,20 +62,22 @@ type BusinessApp struct {
 }
 
 type BusinessRun struct {
-	ID          string         `json:"id" gorm:"size:64;primaryKey"`
-	ProjectID   string         `json:"projectId" gorm:"size:64;index;not null"`
-	AppID       string         `json:"appId" gorm:"size:64;index;not null"`
-	WebhookID   string         `json:"webhookId,omitempty" gorm:"size:64"`
-	ReleaseID   string         `json:"releaseId" gorm:"size:80;not null"`
-	OwnerID     int64          `json:"ownerId" gorm:"index;not null"`
-	RequestKey  string         `json:"-" gorm:"size:64;uniqueIndex;not null"`
-	RequestHash string         `json:"-" gorm:"size:64;not null"`
-	Attempt     int            `json:"attempt"`
-	Input       map[string]any `json:"input" gorm:"serializer:json;type:mediumtext"`
-	PriorRuns   []string       `json:"priorRuns" gorm:"serializer:json;type:mediumtext"`
-	LaunchError string         `json:"launchError,omitempty" gorm:"type:text"`
-	CreatedAt   time.Time      `json:"createdAt"`
-	UpdatedAt   time.Time      `json:"updatedAt"`
+	ID          string             `json:"id" gorm:"size:64;primaryKey"`
+	ProjectID   string             `json:"projectId" gorm:"size:64;index;not null"`
+	AppID       string             `json:"appId" gorm:"size:64;index;not null"`
+	ScheduleID  string             `json:"scheduleId,omitempty" gorm:"size:64"`
+	WebhookID   string             `json:"webhookId,omitempty" gorm:"size:64"`
+	ReleaseID   string             `json:"releaseId" gorm:"size:80;not null"`
+	OwnerID     int64              `json:"ownerId" gorm:"index;not null"`
+	RequestKey  string             `json:"-" gorm:"size:64;uniqueIndex;not null"`
+	RequestHash string             `json:"-" gorm:"size:64;not null"`
+	Attempt     int                `json:"attempt"`
+	Input       map[string]any     `json:"input" gorm:"serializer:json;type:mediumtext"`
+	Documents   []BusinessDocument `json:"-" gorm:"-"`
+	PriorRuns   []string           `json:"priorRuns" gorm:"serializer:json;type:mediumtext"`
+	LaunchError string             `json:"launchError,omitempty" gorm:"type:text"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	UpdatedAt   time.Time          `json:"updatedAt"`
 }
 
 // BusinessWebhook starts one published workflow version on behalf of its creator.
@@ -117,16 +119,17 @@ type BusinessDecision struct {
 // BusinessConnection defines one operation used by a workflow node. Secret
 // names reference deployment configuration; credential values are never stored.
 type BusinessConnection struct {
-	ID        string   `json:"id" gorm:"size:64;primaryKey"`
-	ProjectID string   `json:"-" gorm:"size:64;index;not null"`
-	Name      string   `json:"name" gorm:"size:160;not null"`
-	Kind      string   `json:"kind" gorm:"size:32;not null"`
-	Endpoint  string   `json:"endpoint" gorm:"type:text;not null"`
-	Method    string   `json:"method,omitempty" gorm:"size:8"`
-	Secret    string   `json:"secretEnv,omitempty" gorm:"size:100"`
-	Operation string   `json:"operation,omitempty" gorm:"size:160"`
-	Model     string   `json:"model,omitempty" gorm:"size:160"`
-	Projects  []string `json:"projects,omitempty" gorm:"-"`
+	ID             string   `json:"id" gorm:"size:64;primaryKey"`
+	ProjectID      string   `json:"-" gorm:"size:64;index;not null"`
+	Name           string   `json:"name" gorm:"size:160;not null"`
+	Kind           string   `json:"kind" gorm:"size:32;not null"`
+	Endpoint       string   `json:"endpoint" gorm:"type:text;not null"`
+	StatusEndpoint string   `json:"statusEndpoint,omitempty" gorm:"type:text"`
+	Method         string   `json:"method,omitempty" gorm:"size:8"`
+	Secret         string   `json:"secretEnv,omitempty" gorm:"size:100"`
+	Operation      string   `json:"operation,omitempty" gorm:"size:160"`
+	Model          string   `json:"model,omitempty" gorm:"size:160"`
+	Projects       []string `json:"projects,omitempty" gorm:"-"`
 }
 
 // BusinessResourceState records a workspace's lifecycle decision without modifying shared assets.

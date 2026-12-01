@@ -1,13 +1,23 @@
 # Source-built business workbench. Use with compose.yaml via scripts/lumaflow.sh.
 services:
+  mysql:
+    image: ${LUMAFLOW_MYSQL_IMAGE:-mysql:8.4}
   artifact-migration:
+    image: ${LUMAFLOW_MYSQL_IMAGE:-mysql:8.4}
     command:
       - mysql -h mysql -u loopforge loopforge < /migrations/042_run_artifacts_content_mediumtext.sql
-        && exec mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql
+        && mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql
+        && exec mysql -h mysql -u loopforge loopforge < /migrations/050_lumaflow_business_work.sql
     volumes:
       - type: bind
         source: ./migrations/049_lumaflow_run_input_mediumtext.sql
         target: /migrations/049_lumaflow_run_input_mediumtext.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/050_lumaflow_business_work.sql
+        target: /migrations/050_lumaflow_business_work.sql
         read_only: true
         bind:
           create_host_path: false
@@ -18,7 +28,7 @@ services:
       args:
         LOOPFORGE_COMMIT: ${LOOPFORGE_COMMIT:-}
         LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}
-        LOOPFORGE_RELEASE_VERSION: v0.2.0-alpha.2
+        LOOPFORGE_RELEASE_VERSION: v0.2.0-alpha.3
         CODEBUDDY_PACKAGE: ${CODEBUDDY_PACKAGE-}
     environment:
       AGENTFLOW_ISOLATED_IMAGE: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}

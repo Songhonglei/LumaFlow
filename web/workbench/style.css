@@ -469,3 +469,15 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
   .nav button[aria-current=page] { border-inline-start: 2px solid Highlight; }
   .canvas-links { stroke: LinkText; }
 }
+
+.notification-button { position:relative; flex:none; }
+.notification-dot { position:absolute; inset-block-start:4px; inset-inline-end:4px; width:7px; height:7px; border-radius:50%; background:var(--primary); }
+.notification-list,.document-list { list-style:none; padding:0; margin:0; }
+.notification-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 20px; }
+.notification-row + .notification-row { border-top:1px solid var(--line); }
+.notification-row > div:first-child { display:grid; gap:4px; }
+.unread-label,.document-link { color:var(--accent); }
+.document-list li + li { margin-block-start:5px; }
+[data-action="trigger-tab"][aria-pressed="true"] { background:var(--tint); color:var(--accent); }
+.schedule-form-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.document-receipt code { overflow-wrap:anywhere; }
