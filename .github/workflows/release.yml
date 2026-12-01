@@ -1,4 +1,4 @@
-name: release
+name: Luma Flow release
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: "Existing platform release tag to publish (for example v0.3.0)"
+        description: "Existing Luma Flow release tag"
         required: true
         type: string
 
@@ -37,67 +37,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.source_ref || github.ref_name }}
         run: |
-          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Release tag ${TAG} is not vMAJOR.MINOR.PATCH[-PRERELEASE]" >&2
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Expected a Luma Flow release tag"
             exit 1
           fi
-          tag_commit="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
-          if [[ "$(git rev-parse HEAD)" != "${tag_commit}" ]]; then
-            echo "Checkout does not match the release tag commit" >&2
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "${tag_commit}" origin/main; then
-            echo "Release tag ${TAG} is not on main" >&2
-            exit 1
-          fi
-          ci="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow platform.yml --commit "${tag_commit}" \
+          commit="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          test "$(git rev-parse HEAD)" = "$commit"
+          git merge-base --is-ancestor "$commit" origin/main
+          grep -Fxq "        LOOPFORGE_RELEASE_VERSION: $TAG" compose.lumaflow.yaml
+          ci="$(gh run list --workflow platform.yml --commit "$commit" \
             --json event,conclusion --jq '[.[] | select(.event == "push")][0].conclusion // ""')"
-          if [[ "${ci}" != "success" ]]; then
-            echo "The platform workflow has not succeeded on ${tag_commit} (status: ${ci:-not run})" >&2
+          if [[ "$ci" != success ]]; then
+            echo "Platform CI for $commit has not passed on main (status: $ci)"
             exit 1
           fi
-          version="${TAG#v}"
-          if [[ "$(grep -cF "/loopforge:${version}}" compose.yaml)" != 2 ]]; then
-            echo "compose.yaml must pin loopforge:${version} (platform image and AGENTFLOW_ISOLATED_IMAGE) before tagging ${TAG}" >&2
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release already exists for $TAG"
             exit 1
           fi
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          prerelease=false
-          [[ "${version}" == *-* ]] && prerelease=true
           {
-            echo "tag=${TAG}"
-            echo "version=${version}"
-            echo "sha=$(git rev-parse HEAD)"
-            echo "image=${image}"
-            echo "prerelease=${prerelease}"
-            echo "commit=${tag_commit}"
+            echo "tag=$TAG"
+            echo "sha=$commit"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "bundle=lumaflow-$TAG"
           } >> "$GITHUB_OUTPUT"
 
-      # arm64 lets Apple silicon and arm servers pull the image; only the final
-      # stage runs under emulation, the Go and chatbot builds cross-compile.
       - uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
-
       - uses: docker/setup-buildx-action@v4
-
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/metadata-action@v5
-        id: metadata
-        with:
-          images: ${{ steps.release.outputs.image }}
-          flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}},value=${{ steps.release.outputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ steps.release.outputs.tag }}
-            type=raw,value=sha-${{ steps.release.outputs.sha }}
-            type=raw,value=latest,enable=${{ steps.release.outputs.prerelease == 'false' }}
-
       - uses: docker/build-push-action@v7
         id: push
         with:
@@ -105,57 +78,100 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            LOOPFORGE_COMMIT=${{ steps.release.outputs.commit }}
+            LOOPFORGE_COMMIT=${{ steps.release.outputs.sha }}
             LOOPFORGE_RELEASE_VERSION=${{ steps.release.outputs.tag }}
-          tags: ${{ steps.metadata.outputs.tags }}
-          labels: ${{ steps.metadata.outputs.labels }}
+            CODEBUDDY_PACKAGE=
+          tags: |
+            ${{ steps.release.outputs.image }}:${{ steps.release.outputs.tag }}
+            ${{ steps.release.outputs.image }}:sha-${{ steps.release.outputs.sha }}
+          labels: |
+            org.opencontainers.image.title=Luma Flow
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.release.outputs.sha }}
+            org.opencontainers.image.version=${{ steps.release.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke-test the published image by digest
+      - name: Package the installer and pin the published image
+        shell: bash
         env:
-          LOOPFORGE_IMAGE: ${{ steps.release.outputs.image }}@${{ steps.push.outputs.digest }}
+          BUNDLE: ${{ steps.release.outputs.bundle }}
+          IMAGE_PIN: ${{ steps.release.outputs.image }}@${{ steps.push.outputs.digest }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
-          ./start.sh -d
+          output="$RUNNER_TEMP/release"
+          mkdir -p "$output"
+          git archive --format=tar --prefix="$BUNDLE/" HEAD \
+            compose.yaml compose.lumaflow.yaml LICENSE THIRD_PARTY_NOTICES.md \
+            migrations scripts/lumaflow.sh scripts/configure.sh scripts/docker-access.sh \
+            scripts/install-schema-extensions.sh scripts/install-observability-schema.sh \
+            e2e/lumaflow/sample-balances.csv | tar -xf - -C "$output"
+          printf '%s\n' "$IMAGE_PIN" > "$output/$BUNDLE/.lumaflow-image"
+          cat > "$output/$BUNDLE/README.md" <<DOC
+          # Luma Flow $TAG
+
+          On Linux with Docker Engine, Docker Compose v2, and Python 3, run
+          \`bash scripts/lumaflow.sh install\` in this directory. Open
+          [the workbench](http://127.0.0.1:8090/work/) after startup.
+
+          [Self-hosting, backup and upgrade](https://github.com/${GITHUB_REPOSITORY}/blob/$TAG/docs/lumaflow-self-host.md)
+          DOC
+          cd "$output"
+          tar --sort=name --mtime="@$(git -C "$GITHUB_WORKSPACE" show -s --format=%ct HEAD)" \
+            --owner=0 --group=0 --numeric-owner -cf - "$BUNDLE" | gzip -n > "$BUNDLE.tar.gz"
+          sha256sum "$BUNDLE.tar.gz" > SHA256SUMS
+
+      - name: Smoke-test the extracted installer
+        shell: bash
+        env:
+          BUNDLE: ${{ steps.release.outputs.bundle }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/install-test"
+          tar -xf "$BUNDLE.tar.gz" -C "$RUNNER_TEMP/install-test"
+          cd "$RUNNER_TEMP/install-test/$BUNDLE"
+          bash scripts/lumaflow.sh install
           curl -fsS http://127.0.0.1:8090/api/health
+          python3 "$GITHUB_WORKSPACE/e2e/lumaflow/runtime.py" prepare \
+            --platform http://127.0.0.1:8090 --checkpoint "$RUNNER_TEMP/release-checkpoint.json"
+          bash scripts/lumaflow.sh reload
+          python3 "$GITHUB_WORKSPACE/e2e/lumaflow/runtime.py" resume \
+            --platform http://127.0.0.1:8090 --checkpoint "$RUNNER_TEMP/release-checkpoint.json"
 
-      - if: failure()
-        run: docker compose logs platform | tail -200
-
-      - name: Create or update GitHub Release
+      - name: Prepare GitHub Release for public verification
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.release.outputs.bundle }}
           TAG: ${{ steps.release.outputs.tag }}
-          VERSION: ${{ steps.release.outputs.version }}
-          IMAGE: ${{ steps.release.outputs.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          IMAGE_PIN: ${{ steps.release.outputs.image }}@${{ steps.push.outputs.digest }}
         run: |
-          notes="$(cat <<EOF
-          ## Install
+          output="$RUNNER_TEMP/release"
+          {
+            if [[ -f "docs/releases/$TAG.md" ]]; then
+              cat "docs/releases/$TAG.md"
+              printf '\n'
+            fi
+            cat <<DOC
+          ## 安装
+
+          下载 \`$BUNDLE.tar.gz\` 和 \`SHA256SUMS\`。在 Linux 上执行校验及安装。
 
           \`\`\`bash
-          git clone --branch ${TAG} https://github.com/${GITHUB_REPOSITORY}.git
-          cd ${GITHUB_REPOSITORY#*/}
-          ./start.sh
+          sha256sum -c SHA256SUMS
+          tar -xzf $BUNDLE.tar.gz
+          cd $BUNDLE
+          bash scripts/lumaflow.sh install
           \`\`\`
 
-          Platform image: \`${IMAGE}:${VERSION}\` (pinned in \`compose.yaml\`).
+          平台镜像包含 Linux amd64 和 arm64，安装包固定到 \`$IMAGE_PIN\`。
 
-          Digest: \`${IMAGE}@${DIGEST}\`.
-
-          Where \`ghcr.io\` is slow, set \`MIRROR\` to a registry host that replaces it (for example \`MIRROR=ghcr.nju.edu.cn ./start.sh\`). This trusts that host: the download is tagged as the pinned name. Check it with \`docker image inspect --format '{{index .RepoDigests 0}}' ${IMAGE}:${VERSION}\` and compare the digest after \`@\`. For an existing installation, read the [upgrade instructions in CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md) before starting \`${TAG}\`.
-          EOF
-          )"
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "Release ${TAG} already exists; image republished"
-            exit 0
+          [部署与升级说明](https://github.com/${GITHUB_REPOSITORY}/blob/$TAG/docs/lumaflow-self-host.md)
+          DOC
+          } > "$output/release-notes.md"
+          args=(--draft --verify-tag --title "Luma Flow $TAG" --notes-file "$output/release-notes.md")
+          if [[ "$TAG" == *-* ]]; then
+            args+=(--prerelease)
           fi
-          release_args=(--title "LoopForge v${VERSION}" --notes "${notes}" --generate-notes --verify-tag)
-          if [[ "${PRERELEASE}" == "true" ]]; then
-            release_args+=(--prerelease)
-          else
-            release_args+=(--latest)
-          fi
-          gh release create "${TAG}" "${release_args[@]}"
+          gh release create "$TAG" "$output/$BUNDLE.tar.gz" "$output/SHA256SUMS" "${args[@]}"

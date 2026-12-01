@@ -1,6 +1,7 @@
 package business
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,12 +12,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"agentflow/internal/domain"
 )
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 var envName = regexp.MustCompile(`^LUMAFLOW_SECRET_[A-Z0-9_]+$`)
+
+const (
+	RequestLimit    = 180 * 1024
+	attachmentLimit = 64 * 1024
+)
 
 type Connection = domain.BusinessConnection
 
@@ -339,18 +346,43 @@ func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]a
 		case bool:
 			valid = field.Type == "boolean"
 		case map[string]any:
-			content, _ := v["text"].(string)
-			name, _ := v["name"].(string)
-			valid = field.Type == "attachment" && name != "" && len(name) <= 160 && len(content) <= 64*1024 && len(v) == 2
+			if field.Type != "attachment" {
+				break
+			}
+			name, hasName := v["name"].(string)
+			content, hasText := v["text"].(string)
+			if !hasName || !hasText || len(v) != 2 || strings.TrimSpace(name) == "" || len(name) > 160 {
+				return nil, fmt.Errorf("请检查「%s」的文件名和附件格式", field.Label)
+			}
+			if len(content) > attachmentLimit {
+				return nil, fmt.Errorf("「%s」的文件超过 64 KiB，请选用较小的文件", field.Label)
+			}
+			lowerName := strings.ToLower(strings.TrimSpace(name))
+			pdfHeader := strings.Index(content, "%PDF-")
+			if strings.HasSuffix(lowerName, ".pdf") || strings.HasSuffix(lowerName, ".doc") || strings.HasSuffix(lowerName, ".docx") ||
+				(pdfHeader >= 0 && pdfHeader < 1024) || !utf8.ValidString(content) ||
+				strings.ContainsFunc(content, func(r rune) bool {
+					return r < ' ' && r != '\t' && r != '\n' && r != '\r'
+				}) {
+				return nil, fmt.Errorf("「%s」仅支持 UTF-8 文本或 CSV", field.Label)
+			}
+			valid = true
 		}
 		if !valid {
 			return nil, fmt.Errorf("「%s」的内容格式不正确", field.Label)
 		}
 		accepted[field.Key] = value
 	}
-	encoded, _ := json.Marshal(accepted)
-	if len(encoded) > 75*1024 {
-		return nil, fmt.Errorf("表单内容过大，请缩小附件")
+	// Match the JSON request limit without counting Go's optional HTML escaping.
+	// This also checks the combined form when resubmission retains old files.
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(accepted); err != nil {
+		return nil, fmt.Errorf("请检查表单内容")
+	}
+	if encoded.Len()-1 > RequestLimit {
+		return nil, fmt.Errorf("表单超过 180 KiB，请缩小附件")
 	}
 	return accepted, nil
 }

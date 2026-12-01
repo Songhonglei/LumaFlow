@@ -21,12 +21,16 @@ Screenshots follow a seven-node supplier document review in the Chinese workbenc
 
 ## Quick start
 
-On Linux, install Git, Docker Engine, Docker Compose v2, and Python 3. From a fresh checkout, build and start the service.
+On Linux with Docker Engine, Docker Compose v2, and Python 3, download the [prerelease bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2).
 
 ```bash
-git clone https://github.com/Songhonglei/LumaFlow.git
-cd LumaFlow
-bash scripts/lumaflow.sh up
+release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.2
+curl -fLO "$release/lumaflow-v0.2.0-alpha.2.tar.gz"
+curl -fLO "$release/SHA256SUMS"
+sha256sum -c SHA256SUMS
+tar -xzf lumaflow-v0.2.0-alpha.2.tar.gz
+cd lumaflow-v0.2.0-alpha.2
+bash scripts/lumaflow.sh install
 ```
 
 Open [the workbench](http://127.0.0.1:8090/work/). Create the first administrator and a separate reviewer account. Follow the [month-end walkthrough](docs/lumaflow-self-host.md#english-quick-start) to publish a template, submit the sample CSV, and approve its results. The two built-in templates run without model credentials.
@@ -49,6 +53,6 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | [Dependencies](docs/lumaflow-dependencies.md) | Required services, optional integrations, vendored code, and licenses |
 | [Roadmap](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | Roadmap and the Python integration guide |
 
-`main` contains the v0.2.0-alpha.1 source. The [V0.1 snapshot](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1) is the first published source milestone. Deploy in a trusted environment while the project is in alpha. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
+[v0.2.0-alpha.2](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2) is a self-hosted prerelease for trusted environments. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
 
 Luma Flow is based on the [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/tree/v0.4.3) execution platform. [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributing](CONTRIBUTING.md) · [CI](https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml)

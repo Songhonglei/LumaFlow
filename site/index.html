@@ -130,8 +130,9 @@
         <div class="wrap start">
           <div>
             <h2 id="start-title">在本机跑一遍</h2>
-            <p>准备 Linux、Git、Docker Engine、Docker Compose v2 和 Python 3。用内置的月结或材料审核模板走一遍提交和审批，无需模型密钥。</p>
+            <p>准备 Linux、Docker Engine、Docker Compose v2 和 Python 3。用内置的月结或材料审核模板走一遍提交和审批，无需模型密钥。</p>
             <ul class="guide-links">
+              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2">下载安装包</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-self-host.md">自托管指南</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-webhooks.md">Webhook 接入</a></li>
               <li><a href="https://pypi.org/project/lumaflow-sdk/0.1.0a1/">Python SDK</a></li>
@@ -147,17 +148,22 @@
                 <button type="button" class="copy-button" command="--copy" commandfor="cli-code">复制命令</button>
               </div>
               <div role="tabpanel" id="install-cli" aria-labelledby="tab-cli">
-                <pre tabindex="0" role="region" aria-label="安装命令"><code id="cli-code">git clone https://github.com/Songhonglei/LumaFlow.git
-cd LumaFlow
-bash scripts/lumaflow.sh up</code></pre>
+                <pre tabindex="0" role="region" aria-label="安装命令"><code id="cli-code">release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.2
+curl -fLO "$release/lumaflow-v0.2.0-alpha.2.tar.gz"
+curl -fLO "$release/SHA256SUMS"
+sha256sum -c SHA256SUMS
+tar -xzf lumaflow-v0.2.0-alpha.2.tar.gz
+cd lumaflow-v0.2.0-alpha.2
+bash scripts/lumaflow.sh install</code></pre>
               </div>
               <div role="tabpanel" id="install-agent" aria-labelledby="tab-agent" hidden>
                 <p class="install-help">复制指令后，粘贴给有终端权限的 Agent。</p>
-                <pre tabindex="0" role="region" aria-label="Agent 安装指令"><code id="agent-code">请在当前 Linux 环境为我安装 Luma Flow。
-1. 检查 Git、Docker Engine、Docker Compose v2 和 Python 3。
-2. 从 https://github.com/Songhonglei/LumaFlow.git 克隆源码。若当前目录已有该项目，请复用并保留配置和数据。
-3. 进入仓库目录，运行 bash scripts/lumaflow.sh up。
-4. 验证 /api/health，告诉我工作台地址。若安装失败，请指出失败步骤。</code></pre>
+                <pre tabindex="0" role="region" aria-label="Agent 安装指令"><code id="agent-code">请在当前 Linux 环境为我安装 Luma Flow v0.2.0-alpha.2。
+1. 检查 Docker Engine、Docker Compose v2 和 Python 3。
+2. 从 https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2 下载 lumaflow-v0.2.0-alpha.2.tar.gz 和 SHA256SUMS。
+3. 用 sha256sum -c SHA256SUMS 校验。新安装解压到独立目录。升级时按自托管指南保留部署配置、数据路径和卷。
+4. 进入部署目录，运行 bash scripts/lumaflow.sh install。
+5. 验证 /api/health，告诉我工作台地址。若安装失败，请指出失败步骤。</code></pre>
               </div>
               <p class="copy-status" role="status"></p>
             </div>
@@ -170,7 +176,7 @@ bash scripts/lumaflow.sh up</code></pre>
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div><a class="brand" href="./">Luma Flow</a><span class="version">v0.2.0-alpha.1</span></div>
+      <div><a class="brand" href="./">Luma Flow</a><span class="version">v0.2.0-alpha.2</span></div>
       <p>基于 <a href="https://github.com/Tencent/LoopForge/tree/v0.4.3">Tencent LoopForge</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
     </div>
   </footer>

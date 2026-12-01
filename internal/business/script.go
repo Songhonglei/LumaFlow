@@ -1,11 +1,38 @@
 package business
 
-import "agentflow/internal/domain"
+import (
+	"strings"
+
+	"agentflow/internal/domain"
+)
 
 type scriptConfiguration struct {
 	Node       domain.BusinessNode `json:"node"`
 	Connection Connection          `json:"connection"`
 	Defaults   map[string]any      `json:"defaults,omitempty"`
+}
+
+const ConnectionAcceptedMarker = "luma-connection-accepted"
+const ConnectionAcceptedNote = "外部服务已受理，结果待核对。请到业务系统确认处理结果"
+
+const legacyAcceptedResponse = `            if response.status == 202:
+                return {}, response.headers
+`
+
+const acceptedResponse = `            if response.status == 202:
+                if node["type"] == "mcp" and payload.get("method") == "notifications/initialized" and "id" not in payload:
+                    return {}, response.headers
+                print("` + ConnectionAcceptedMarker + `", flush=True)
+                raise SystemExit(1)
+`
+
+// ConnectorScript applies the transport fix to previously generated scripts
+// while retaining the release's frozen configuration and credential reference.
+func ConnectorScript(script string) string {
+	if !strings.HasPrefix(script, "config_b64 = \"") {
+		return script
+	}
+	return strings.Replace(script, legacyAcceptedResponse, acceptedResponse, 1)
 }
 
 // The script is generated from validated definitions. User inputs and
@@ -73,9 +100,7 @@ def exchange(payload, method="POST", extra=None):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         with opener.open(req, timeout=20) as response:
-            if response.status == 202:
-                return {}, response.headers
-            if response.headers.get_content_type() == "text/event-stream":
+` + acceptedResponse + `            if response.headers.get_content_type() == "text/event-stream":
                 size = 0
                 for line in response:
                     size += len(line)

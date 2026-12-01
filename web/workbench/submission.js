@@ -2,7 +2,7 @@ import { e, icon, opt } from "./components.js";
 
 const fileLimit = 64 * 1024;
 const encoder = new TextEncoder();
-const fileText = new TextDecoder("utf-8",{fatal:true});
+const fileText = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 
 export function submissionForm(view) {
   const release = view.releases[0];
@@ -46,7 +46,7 @@ function formField(field, value) {
     const prior = typeof value === "string" ? value : "";
     return `<div class="field attachment-field" data-field="${name}" data-label="${e(field.label)}">
       <div class="submission-label"><span id="${name}-label">${label}</span>${mark}</div>
-      <span id="${name}-help" class="field-help">支持 UTF-8 文本或 CSV，单文件不超过 64 KB。</span>
+      <span id="${name}-help" class="field-help">支持 UTF-8 文本或 CSV，单文件不超过 64 KiB。</span>
       <div class="attachment-area">
         <input type="file" class="sr-only" id="${name}" name="${name}" aria-invalid="false" aria-labelledby="${name}-label"
           aria-describedby="${name}-help" accept=".csv,.txt,.md,.json,text/plain,text/csv"
@@ -72,7 +72,8 @@ function fieldProblem(field) {
   if (input.validity.valueMissing) return `${input.type === "file" ? "请添加" : input.type === "radio" || input.type === "date" || input.tagName === "SELECT" ? "请选择" : "请填写"}${label}。`;
   if (input.type === "file" && input.files.length) {
     const file = input.files[0];
-    if (file.size > fileLimit) return "文件超过 64 KB，请选用较小的文件。";
+    if (file.size > fileLimit) return "文件超过 64 KiB，请选用较小的文件。";
+    if (/\.(pdf|docx?)$/i.test(file.name.trim())) return "仅支持 UTF-8 文本或 CSV。";
     if (encoder.encode(file.name).length > 160) return "文件名太长，请缩短文件名后重新选择。";
   }
   if (input.type === "text" && encoder.encode(input.value).length > 12000) return "内容过长，请精简后提交。";
@@ -117,6 +118,11 @@ async function readFields(panel, schema) {
       }
       try {
         const text = fileText.decode(await file.arrayBuffer());
+        const pdfHeader = text.indexOf("%PDF-");
+        if ((pdfHeader >= 0 && pdfHeader < 1024 && encoder.encode(text.slice(0,pdfHeader)).length < 1024) ||
+            /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) {
+          throw new Error("仅支持 UTF-8 文本或 CSV。");
+        }
         input[field.key] = {name:file.name,text};
       } catch {
         setFieldProblem(row,"无法读取文件，请重新选择 UTF-8 文本或 CSV。");
@@ -250,8 +256,8 @@ export function bindSubmission(form, view, submitRun) {
     try {
       const values = view.accepted ? {input:{}} : await readFields(fields(),active.fields || []);
       if (!values) return;
-      if (encoder.encode(JSON.stringify(values.input)).length > 75 * 1024) {
-        throw new Error("表单内容过大，请缩小附件后重试。");
+      if (encoder.encode(JSON.stringify(values.input)).length > 180 * 1024) {
+        throw new Error("表单超过 180 KiB，请缩小附件后重试。");
       }
       await submitRun(active,values);
     } catch (error) {

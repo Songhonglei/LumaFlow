@@ -274,12 +274,15 @@ jobs:
           trap 'kill "$example_pid" 2>/dev/null || true' EXIT
           curl --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18944/ > /dev/null
           python3 e2e/lumaflow/templates.py --platform http://127.0.0.1:8090 --output "$RUNNER_TEMP/lumaflow-evidence"
-      - name: Verify concurrent launch and approval across a service restart
+      - name: Verify concurrent launch and approval across a restart and source rebuild
         run: |
           checkpoint="$RUNNER_TEMP/lumaflow-checkpoint.json"
           python3 e2e/lumaflow/runtime.py prepare --platform http://127.0.0.1:8090 --checkpoint "$checkpoint"
           bash scripts/lumaflow.sh restart platform
           curl --retry 10 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8090/api/health > /dev/null
+          sudo install -d -m 700 .data/rebuild-check
+          test ! -r .data/rebuild-check
+          bash scripts/lumaflow.sh up
           python3 e2e/lumaflow/runtime.py resume --platform http://127.0.0.1:8090 --checkpoint "$checkpoint"
       - name: Collect platform logs on failure
         if: failure()

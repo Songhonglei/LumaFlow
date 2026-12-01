@@ -64,8 +64,13 @@ def prepare(base, checkpoint):
     ]})[1]
     published = owner.call(WORK + "/flows/" + flow["id"] + "/publish",{"revision":flow["revision"]})[1]
     app_id = owner.call(WORK + "/apps",{"projectId":project,"name":"恢复验证入口","flows":[flow["id"]]})[1]["id"]
-    input_data = {"file":{"name":"rows.csv","text":"entity,account,balance\nA,1001,-4\nA,1002,3\n"}}
+    csv = "entity,account,balance\nA,1001,-4\nA"
+    csv += " " * (64 * 1024 - len(csv.encode()) - len(",1002,3\n")) + ",1002,3\n"
+    input_data = {"file":{"name":"rows.csv","text":csv}}
     payload = {"appId":app_id,"releaseId":published["id"],"input":input_data}
+    oversized = {"file":{"name":"rows.csv","text":csv + " "}}
+    _, rejected = owner.call(WORK + "/runs",{**payload,"input":oversized},key=str(uuid.uuid4()),expected=(400,))
+    assert "64 KiB" in rejected["error"], rejected
     submit_key = str(uuid.uuid4())
     def submit_again(_):
         return owner.call(WORK + "/runs",payload,key=submit_key)[1]["id"]

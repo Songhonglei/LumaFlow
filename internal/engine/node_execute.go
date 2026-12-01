@@ -750,6 +750,8 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if node.Type == "command" {
 				script = node.Command
 				language = "shell"
+			} else if wf.Business {
+				script = business.ConnectorScript(script)
 			}
 			started := time.Now()
 			command := script
@@ -785,6 +787,10 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				}
 				return sb.Exec(execCtx, scriptSpec, targetSink)
 			})
+			if wf.Business && runErr != nil &&
+				strings.Contains("\n"+rawOutput+"\n", "\n"+business.ConnectionAcceptedMarker+"\n") {
+				runErr = errors.New(business.ConnectionAcceptedNote)
+			}
 			if execMachine := e.defaultExecutionRunner(current); execMachine != "" {
 				workspace := runnerWorkspaceRel(current, node.ID)
 				gateExec = func(command string, target executionTarget, gateSink runtime.EventSink) (string, error) {
