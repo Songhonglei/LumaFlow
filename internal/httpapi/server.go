@@ -959,9 +959,9 @@ func logging() gin.HandlerFunc {
 // basicAuth 挂 runner 外网访问的 Basic 鉴权。
 func basicAuth(user, pass string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// The runner machine plane has its own bind/session authentication and
-		// must remain usable behind a gateway login or preview Basic Auth.
-		if c.Request.URL.Path == insightIngestPath || strings.HasPrefix(c.Request.URL.Path, "/runners/") || strings.HasPrefix(c.Request.URL.Path, "/internal/agent-tools/") {
+		// These machine endpoints check their own scoped credentials.
+		if c.FullPath() == workWebhookRoute || c.Request.URL.Path == insightIngestPath ||
+			strings.HasPrefix(c.Request.URL.Path, "/runners/") || strings.HasPrefix(c.Request.URL.Path, "/internal/agent-tools/") {
 			c.Next()
 			return
 		}

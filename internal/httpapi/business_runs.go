@@ -102,33 +102,50 @@ func (h *businessWorkflowHandlers) testFlow(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) createRun(c *gin.Context, appID string, release domain.BusinessRelease, input map[string]any) {
+	actor := workActor(c)
+	if run, ok := h.acceptBusinessRun(c, appID, release, actor.ID, input, nil); ok {
+		c.JSON(202, h.runDetail(run, release, actor.ID, false))
+	}
+}
+
+func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID string, release domain.BusinessRelease, ownerID int64, input map[string]any, webhook *domain.BusinessWebhook) (domain.BusinessRun, bool) {
 	values, err := business.ValidateInput(release.Definition, input)
 	if err != nil {
 		workAbort(c, 400, err.Error())
-		return
+		return domain.BusinessRun{}, false
 	}
 	requestKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
 	if requestKey == "" || len(requestKey) > 100 {
 		workAbort(c, 400, "请提供提交编号")
-		return
+		return domain.BusinessRun{}, false
 	}
-	actor := workActor(c)
+	keyScope := fmt.Sprintf("%s/%s/%d/", release.ProjectID, appID, ownerID)
+	var webhookID string
+	var webhookKeyRevision int
+	if webhook != nil {
+		webhookID, webhookKeyRevision = webhook.ID, webhook.KeyRevision
+		keyScope = "webhook/" + webhookID + "/"
+	}
 	data, _ := json.Marshal(values)
 	run, err := h.repo.ReserveBusinessRun(domain.BusinessRun{
-		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, ReleaseID: release.ID, OwnerID: actor.ID,
-		RequestKey:  workHash(fmt.Sprintf("%s/%s/%d/%s", release.ProjectID, appID, actor.ID, requestKey)),
+		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, WebhookID: webhookID, ReleaseID: release.ID, OwnerID: ownerID,
+		RequestKey:  workHash(keyScope + requestKey),
 		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values,
-	}, release.Definition)
+	}, release.Definition, webhookKeyRevision)
 	if err != nil {
+		if webhookID != "" && errors.Is(err, repo.ErrBusinessRevision) {
+			workAbort(c, 409, "此提交编号已用于不同的流程输入")
+			return domain.BusinessRun{}, false
+		}
 		workError(c, err)
-		return
+		return domain.BusinessRun{}, false
 	}
 	run, err = h.launchBusinessRun(run.ID, false)
 	if err != nil {
 		workError(c, err)
-		return
+		return domain.BusinessRun{}, false
 	}
-	c.JSON(202, h.runDetail(run, release, actor.ID, false))
+	return run, true
 }
 
 func (h *businessWorkflowHandlers) launchBusinessRun(id string, allowRetry bool) (domain.BusinessRun, error) {
@@ -297,6 +314,9 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		"version": release.Number, "ownerId": run.OwnerID, "status": status, "attempt": run.Attempt,
 		"createdAt": run.CreatedAt, "updatedAt": execution.UpdatedAt, "isOwner": actor == run.OwnerID,
 		"canReview": canReview, "launchError": run.LaunchError,
+	}
+	if run.WebhookID != "" {
+		out["webhookId"] = run.WebhookID
 	}
 	summary, summaryLabels := map[string]any{}, map[string]string{}
 	for _, field := range release.Definition.Fields {

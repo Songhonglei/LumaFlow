@@ -48,6 +48,12 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces", h.newSpace)
 	group.GET("/spaces/:id/catalog", h.catalog)
 	group.GET("/spaces/:id/resources", h.resources)
+	group.GET("/spaces/:id/webhooks", h.listWebhooks)
+	group.POST("/spaces/:id/webhooks", h.createWebhook)
+	group.GET("/spaces/:id/webhooks/:hookId", h.webhookDetails)
+	group.POST("/spaces/:id/webhooks/:hookId/key", h.changeWebhookKey)
+	group.POST("/spaces/:id/webhooks/:hookId/disable", h.disableWebhook)
+	g.POST(workWebhookRoute, h.deliverWebhook)
 	group.POST("/spaces/:id/resources/agents", h.saveResourceAgent)
 	group.POST("/spaces/:id/resources/connections", h.saveResourceConnection)
 	group.POST("/spaces/:id/resources/lifecycle", h.changeResourceState)
@@ -118,6 +124,10 @@ func workError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		workAbort(c, 404, "未找到记录")
+	case errors.Is(err, repo.ErrBusinessWebhookDisabled):
+		workAbort(c, 410, err.Error())
+	case errors.Is(err, repo.ErrBusinessWebhookKey):
+		workAbort(c, 401, err.Error())
 	case errors.Is(err, repo.ErrBusinessRevision), errors.Is(err, repo.ErrBusinessResource):
 		workAbort(c, 409, err.Error())
 	default:
@@ -223,8 +233,15 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	users, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}
+	users, workspaceMembers, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}, []gin.H{}
 	for _, u := range h.repo.Users() {
+		role := domain.ProjectMemberRole(p, u.ID)
+		if u.ID == p.OwnerID {
+			role = "owner"
+		}
+		if role != "" {
+			workspaceMembers = append(workspaceMembers, gin.H{"id": u.ID, "name": u.LoginName, "role": role})
+		}
 		if p.HasWritableMember(u.ID) {
 			users = append(users, gin.H{"id": u.ID, "name": u.LoginName})
 		}
@@ -259,7 +276,7 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
 		}
 	}
-	c.JSON(200, gin.H{"members": users, "agents": agents, "connections": connections, "canManageMembers": p.OwnerID == workActor(c).ID || h.isPlatformAdmin(c.Request)})
+	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": p.OwnerID == workActor(c).ID || h.isPlatformAdmin(c.Request)})
 }
 
 func (h *businessWorkflowHandlers) flows(c *gin.Context) {

@@ -2,12 +2,15 @@
   color-scheme: light;
   --ink: #132746;
   --paper: #fff;
-  --page: #f2f6fd;
-  --line: #dce5f2;
-  --field-line: #7d91ae;
-  --accent: #1554ce;
-  --hover: #1044ae;
-  --ring: #2563eb;
+  --page: #f4f9fd;
+  --line: #d7e8f5;
+  --field-line: #7795b3;
+  --accent: #086bd0;
+  --button-fill: #0873e8;
+  --button-hover: #0869d6;
+  --button-ink: #fff;
+  --button-size: 34px;
+  --ring: #1376d8;
   font:16px/1.6 system-ui,sans-serif;
   color:var(--ink);
   background:var(--page);
@@ -19,10 +22,10 @@ main { max-width:930px; padding:26px 18px; margin:auto; }
 form, section { background:var(--paper); border:1px solid var(--line); border-radius:9px; padding:18px; margin:12px 0; }
 h1,h2 { margin:0 0 12px; }
 label { display:grid; gap:4px; margin-bottom:12px; }
-input,select,button { font:inherit; min-height:42px; border:1px solid var(--field-line); border-radius:6px; padding:6px 10px; }
-input,select { width:100%; color:inherit; background:var(--paper); }
-button { color:var(--paper); background:var(--accent); border-color:var(--accent); cursor:pointer; }
-button:hover { background:var(--hover); border-color:var(--hover); }
+input,select,button { font:inherit; }
+input,select { width:100%; min-height:42px; padding:6px 10px; border:1px solid var(--field-line); border-radius:6px; color:inherit; background:var(--paper); }
+button { min-block-size:var(--button-size); min-inline-size:var(--button-size); border:0; border-radius:6px; padding:4px 10px; font-size:.875rem; font-weight:600; color:var(--button-ink); background:var(--button-fill); cursor:pointer; }
+button:hover { background:var(--button-hover); }
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 ul { padding-left:20px; }
 li { margin-bottom:7px; }
@@ -35,3 +38,7 @@ a { color:var(--accent); }
 #app-tabs button[aria-selected="true"]::after { content:""; position:absolute; inset:auto 0 0; border-bottom:3px solid currentColor; }
 #app-tabs button:focus-visible { outline-offset:-2px; }
 #no-app { margin:0; }
+
+@media (pointer:coarse) {
+  :root { --button-size:44px; }
+}

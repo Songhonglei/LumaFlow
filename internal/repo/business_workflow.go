@@ -134,9 +134,26 @@ func (r *BusinessWorkflowRepo) BusinessRun(id string) (domain.BusinessRun, error
 	return run, err
 }
 
-func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun, definition domain.BusinessFlow) (domain.BusinessRun, error) {
+func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun, definition domain.BusinessFlow, webhookKeyRevision int) (domain.BusinessRun, error) {
 	var saved domain.BusinessRun
 	err := r.WithBusinessResources(run.ProjectID, func(resources *BusinessWorkflowRepo) error {
+		// Revocation and delivery share the workspace lock. A delivery already
+		// accepted has its own run and can continue after revocation.
+		if run.WebhookID != "" {
+			hook, err := resources.BusinessWebhook(run.WebhookID)
+			if err != nil {
+				return err
+			}
+			if hook.ProjectID != run.ProjectID || hook.ReleaseID != run.ReleaseID || hook.OwnerID != run.OwnerID {
+				return gorm.ErrRecordNotFound
+			}
+			if hook.Disabled {
+				return ErrBusinessWebhookDisabled
+			}
+			if hook.SecretHash == "" || hook.KeyRevision != webhookKeyRevision {
+				return ErrBusinessWebhookKey
+			}
+		}
 		err := resources.db.First(&saved, "request_key = ?", run.RequestKey).Error
 		if err == nil {
 			if saved.RequestHash != run.RequestHash {

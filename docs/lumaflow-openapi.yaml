@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Luma Flow Business Workflow API
-  version: 'V0.1'
+  version: '0.2.0-alpha.1'
   description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin.
 servers:
   - url: /api/work/v1
@@ -9,6 +9,147 @@ security:
   - browserSession: []
   - personalToken: []
 paths:
+  /spaces/{spaceId}/webhooks:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listWebhooks
+      responses:
+        '200':
+          description: Webhooks in this workspace, without their credentials
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Webhook'}}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createWebhook
+      description: Requires workspace design access and writable membership. The creator owns tasks started by the webhook.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, releaseId]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+                releaseId: {type: string, description: Published version in this workspace}
+      responses:
+        '201':
+          description: Webhook created. Save the token from this response.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/webhooks/{webhookId}:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/webhookPath'
+    get:
+      operationId: getWebhook
+      responses:
+        '200':
+          description: Masked key metadata and input fields from this webhook's pinned release.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    required: [fields]
+                    properties:
+                      fields: {type: array, items: {$ref: '#/components/schemas/Field'}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/webhooks/{webhookId}/key:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/webhookPath'
+    post:
+      operationId: changeWebhookKey
+      description: Revoke the current key immediately or issue a new key after revocation. Neither action changes the endpoint nor the pinned release.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, revision]
+              properties:
+                action: {type: string, enum: [revoke, issue]}
+                revision: {type: integer, minimum: 0, description: Latest keyRevision from the Webhook}
+      responses:
+        '200':
+          description: Updated metadata. Only issuance returns a new token.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    properties:
+                      token: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '410': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/webhooks/{webhookId}/disable:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/webhookPath'
+    post:
+      operationId: disableWebhook
+      responses:
+        '204':
+          description: Webhook disabled. Previously accepted runs remain accessible through the usual permissions.
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /webhooks/{webhookId}:
+    parameters:
+      - $ref: '#/components/parameters/webhookPath'
+    post:
+      operationId: deliverWebhook
+      security:
+        - webhookToken: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable upstream event or batch identifier within this webhook, at most 100 bytes.
+          schema: {type: string, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [input]
+              properties:
+                input: {$ref: '#/components/schemas/Input'}
+      responses:
+        '202':
+          description: Run accepted. Duplicate deliveries with the same validated input return the same id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '410': {$ref: '#/components/responses/Problem'}
+        '413': {$ref: '#/components/responses/Problem'}
   /spaces:
     get:
       operationId: listSpaces
@@ -181,6 +322,16 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
 components:
   parameters:
+    spacePath:
+      name: spaceId
+      in: path
+      required: true
+      schema: {type: string}
+    webhookPath:
+      name: webhookId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     project:
       name: projectId
       in: query
@@ -199,6 +350,10 @@ components:
     personalToken:
       type: http
       scheme: bearer
+    webhookToken:
+      type: http
+      scheme: bearer
+      description: Scoped Webhook credential, returned once on creation
   responses:
     Run:
       description: Business run visible to the caller
@@ -215,6 +370,22 @@ components:
             properties:
               error: {type: string}
   schemas:
+    Webhook:
+      type: object
+      required: [id, projectId, name, releaseId, flowName, version, ownerId, disabled, createdAt, hasKey, keyRevision]
+      properties:
+        id: {type: string, format: uuid}
+        projectId: {type: string}
+        name: {type: string}
+        releaseId: {type: string}
+        flowName: {type: string}
+        version: {type: integer, minimum: 1}
+        ownerId: {type: integer}
+        disabled: {type: boolean}
+        hasKey: {type: boolean}
+        keyHint: {type: string, description: Masked prefix and suffix for a key issued with display metadata}
+        keyRevision: {type: integer, minimum: 0}
+        createdAt: {type: string, format: date-time}
     Field:
       type: object
       required: [key, label, type, required]
@@ -235,6 +406,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         appId: {type: string}
+        webhookId: {type: string, format: uuid}
         releaseId: {type: string}
         version: {type: integer}
         name: {type: string}
