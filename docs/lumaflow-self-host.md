@@ -1,4 +1,4 @@
-# Luma Flow v0.1.5 自托管
+# Luma Flow 自托管
 
 [English quick start](#english-quick-start)
 

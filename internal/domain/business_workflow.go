@@ -65,6 +65,7 @@ type BusinessRun struct {
 	ID          string         `json:"id" gorm:"size:64;primaryKey"`
 	ProjectID   string         `json:"projectId" gorm:"size:64;index;not null"`
 	AppID       string         `json:"appId" gorm:"size:64;index;not null"`
+	WebhookID   string         `json:"webhookId,omitempty" gorm:"size:64"`
 	ReleaseID   string         `json:"releaseId" gorm:"size:80;not null"`
 	OwnerID     int64          `json:"ownerId" gorm:"index;not null"`
 	RequestKey  string         `json:"-" gorm:"size:64;uniqueIndex;not null"`
@@ -75,6 +76,20 @@ type BusinessRun struct {
 	LaunchError string         `json:"launchError,omitempty" gorm:"type:text"`
 	CreatedAt   time.Time      `json:"createdAt"`
 	UpdatedAt   time.Time      `json:"updatedAt"`
+}
+
+// BusinessWebhook starts one published workflow version on behalf of its creator.
+type BusinessWebhook struct {
+	ID         string    `json:"id" gorm:"size:64;primaryKey"`
+	ProjectID  string    `json:"projectId" gorm:"size:64;index;not null"`
+	Name       string    `json:"name" gorm:"size:160;not null"`
+	ReleaseID  string    `json:"releaseId" gorm:"size:80;not null"`
+	FlowName   string    `json:"flowName" gorm:"size:160;not null"`
+	Version    int       `json:"version"`
+	OwnerID    int64     `json:"ownerId" gorm:"not null"`
+	SecretHash string    `json:"-" gorm:"size:64;not null"`
+	Disabled   bool      `json:"disabled"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 func (r BusinessRun) EngineID() string {

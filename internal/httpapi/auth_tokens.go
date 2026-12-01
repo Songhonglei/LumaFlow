@@ -39,7 +39,7 @@ type tokenHandlers struct {
 // sign-in flow. Token-management handlers always enforce interactive login.
 func (h *tokenHandlers) userAccessAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request.Method == http.MethodOptions {
+		if c.Request.Method == http.MethodOptions || c.FullPath() == workWebhookRoute {
 			c.Next()
 			return
 		}

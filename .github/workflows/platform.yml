@@ -266,7 +266,7 @@ jobs:
         run: |
           python3 -m pip install playwright==1.56.0
           bash scripts/install-playwright-deps.sh python3 -m playwright
-      - name: Verify templates and both workbenches
+      - name: Verify templates, both workbenches and webhook delivery
         run: |
           go build -o "$RUNNER_TEMP/lumaflow-example" ./cmd/lumaflow-example
           "$RUNNER_TEMP/lumaflow-example" -platform http://127.0.0.1:8090 -addr 127.0.0.1:18944 > "$RUNNER_TEMP/lumaflow-example.log" 2>&1 &

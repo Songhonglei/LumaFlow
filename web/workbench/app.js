@@ -14,11 +14,11 @@ const spaceKey = "lumaflow.space";
 const oldSpaceKey = "luma-space";
 const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
-const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[],
+const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[], webhooks:[],
   catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", message:"", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","我的任务","files"]];
 const platformNav = [["platform-resources","共享资源","link"]];
-const settingsNav = [["flows","流程","flow"],["apps","工作台","apps"],["resources","流程资源","link"],["members","成员","users"]];
+const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台","apps"],["resources","流程资源","link"],["members","成员","users"]];
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
 const memberRoleNames = { owner:"空间负责人", maintainer:"流程负责人", member:"成员", viewer:"仅查看" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
@@ -173,6 +173,7 @@ function render() {
     return;
   }
   if (state.view === "flows" && canDesign()) return layout(flowsPage());
+  if (state.view === "webhooks" && canDesign()) return layout(webhooksPage());
   if (state.view === "apps" && canDesign()) return layout(appsPage());
   if (state.view === "members" && canDesign()) return layout(membersPage());
   if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
@@ -258,6 +259,79 @@ function flowsPage() {
     ${button("编辑","edit-flow",{id:flow.id,kind:"text",glyph:"right"})}</li>`).join("");
   return heading("流程", "", `<div class="row">${button("从模板创建","template-flow")}${button("新建","new-flow",{kind:"primary",glyph:"plus"})}</div>`) +
     `<section class="panel">${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有流程")}</section>`;
+}
+
+const webhooksPath = projectID => "/spaces/" + path(projectID) + "/webhooks";
+
+function webhooksPage() {
+  const published = state.flows.some(flow => flow.version > 0);
+  const rows = state.webhooks.map(hook => `<tr>
+    <th scope="row">${e(hook.name)}</th><td>${e(hook.flowName)} · v${e(hook.version)}</td>
+    <td><span class="status" data-status="${hook.disabled ? "disabled" : "succeeded"}">${hook.disabled ? "已停用" : "已启用"}</span></td>
+    <td>${hook.disabled ? "—" : `<div class="row">${button("接入地址","webhook-address",{id:hook.id,kind:"text"})}
+      ${button("停用","disable-webhook",{id:hook.id,kind:"text"})}</div>`}</td>
+  </tr>`).join("");
+  return heading("触发器","",button("新建 Webhook","new-webhook",{kind:"primary",glyph:"plus",extra:published ? "" : "disabled"}))
+    + `<section class="panel member-list" role="region" aria-label="Webhook 列表" tabindex="0">
+    ${rows ? `<table class="webhook-table"><thead><tr><th scope="col">名称</th><th scope="col">流程版本</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+    <tbody>${rows}</tbody></table>` : empty("还没有 Webhook", published ? "" : "发布流程后即可新建 Webhook。")}</section>`;
+}
+
+function webhookDetails(id, token = "") {
+  const endpoint = new URL("/api/work/v1/webhooks/" + path(id),location.origin).href;
+  const readonly = 'readonly autocomplete="off" spellcheck="false"';
+  const copy = (id, label) => `<button type="button" class="button text" data-copy="${id}">${label}</button>`;
+  return field("webhook-address","接入地址",{value:endpoint,extra:readonly}) + copy("webhook-address","复制地址")
+    + (token ? field("webhook-secret","密钥",{value:token,extra:readonly,help:"密钥只显示一次，请保存到发送方的凭据配置中。"})
+      + copy("webhook-secret","复制密钥") : "") + '<p role="status" class="muted webhook-copy-status"></p>';
+}
+
+function bindWebhookDetails(item) {
+  item.querySelectorAll("[data-copy]").forEach(button => button.addEventListener("click",async () => {
+    const input = item.querySelector("#" + button.dataset.copy);
+    const message = item.querySelector(".webhook-copy-status");
+    try { await navigator.clipboard.writeText(input.value); message.textContent = "已复制"; }
+    catch { input.select(); message.textContent = "已选中，请手动复制"; }
+  }));
+  item.querySelector("#webhook-address").focus();
+}
+
+function newWebhook() {
+  const projectID = state.space.id;
+  const options = opt("","请选择","") + state.flows.filter(flow => flow.version > 0)
+    .map(flow => opt(flow.id + "-v" + flow.version,flow.name + " · v" + flow.version)).join("");
+  dialog("新建 Webhook",field("webhook-name","名称",{required:true,extra:'maxlength="100" autofocus'})
+    + field("webhook-flow","流程版本",{options,required:true,help:"发布新版本后，此 Webhook 仍使用所选版本。"}),
+  "创建",async (form,item) => {
+    const data = new FormData(form);
+    const {token,...hook} = await request(webhooksPath(projectID),"POST",{
+      name:data.get("webhook-name"),releaseId:data.get("webhook-flow"),
+    });
+    if (state.view === "webhooks" && state.space?.id === projectID) {
+      state.webhooks = [hook,...state.webhooks];
+      render();
+      item.addEventListener("close",() => {
+        app.querySelector('[data-action="new-webhook"]')?.focus();
+      },{once:true});
+    }
+    item.querySelector("#dialog-title").textContent = "Webhook 已创建";
+    form.innerHTML = webhookDetails(hook.id,token) + '<div class="row end"><button class="button primary" type="button" data-done>完成</button></div>';
+    form.querySelector("[data-done]").addEventListener("click",() => item.close());
+    bindWebhookDetails(item);
+    return false;
+  },{blockDismissWhileSubmitting:true});
+}
+
+function disableWebhook(id) {
+  const hook = state.webhooks.find(item => item.id === id);
+  dialog("停用 Webhook",`<p>「${e(hook.name)}」的密钥将失效。已发起的任务会继续运行。</p>`,"停用",async () => {
+    await request(webhooksPath(hook.projectId) + "/" + path(id) + "/disable","POST",{});
+    if (state.view === "webhooks" && state.space?.id === hook.projectId) {
+      hook.disabled = true;
+      render();
+      setNotice("Webhook 已停用");
+    }
+  });
 }
 
 function editorPage() {
@@ -353,7 +427,7 @@ function detailPage() {
     run.status === "failed" ? button("重试","retry",{kind:"primary"}) :
     ["running","waiting","queued"].includes(run.status) ? button("取消任务","cancel",{kind:"secondary"}) : "") : "";
   const bench = state.apps.find(item => item.id === run.appId)?.name;
-  const caption = run.version ? [bench,`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
+  const caption = run.version ? [bench || (run.webhookId ? "Webhook 发起" : ""),`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
   return heading(run.name, caption,`<div class="row">${status(run.status)}${actions}${button("返回","back-run")}</div>`)
     + (run.launchError ? `<p class="notice error">${e(run.launchError)}</p>` : "") +
     `<section class="panel run-flow">${panelHead("流程进度")}${runGraph(nodes,selected)}</section>
@@ -390,7 +464,7 @@ app.addEventListener("toggle",event => {
   if (details.open) loadVisibleResults();
 },true);
 
-function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false} = {}) {
+function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blockDismissWhileSubmitting = false} = {}) {
   const previous = document.activeElement;
   const item = document.createElement("dialog");
   item.className = resourceForm ? "dialog resource-dialog" : "dialog";
@@ -399,7 +473,12 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false} = {
     <form method="post">${resourceForm ? '<div class="dialog-fields">' : ""}<div class="dialog-error" role="alert"></div>${markup}${resourceForm ? "</div>" : ""}<div class="row end"><button type="button" class="button secondary" data-close>取消</button><button class="button primary" type="submit">${e(submitLabel)}</button></div></form>`;
   document.body.append(item);
   const form = item.querySelector("form");
-  item.querySelectorAll('button[type="button"][aria-label="关闭"], [data-close]').forEach(button => button.addEventListener("click",() => item.close()));
+  const submit = form.querySelector('[type="submit"]');
+  const closeButtons = item.querySelectorAll('button[type="button"][aria-label="关闭"], [data-close]');
+  closeButtons.forEach(button => button.addEventListener("click",() => item.close()));
+  if (blockDismissWhileSubmitting) item.addEventListener("cancel",event => {
+    if (submit.disabled) event.preventDefault();
+  });
   item.addEventListener("close",() => {
     item.remove();
     if (previous?.isConnected) previous.focus();
@@ -407,8 +486,8 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false} = {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
+    if (blockDismissWhileSubmitting) closeButtons.forEach(button => { button.disabled = true; });
     form.querySelector(".dialog-error").textContent = "";
     try {
       if ((await onSubmit(form, item)) !== false) item.close();
@@ -416,7 +495,10 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false} = {
       const spot = form.querySelector(".dialog-error");
       spot.className = "dialog-error notice error";
       spot.textContent = error.message;
-    } finally { submit.disabled = false; }
+    } finally {
+      submit.disabled = false;
+      if (blockDismissWhileSubmitting) closeButtons.forEach(button => { button.disabled = false; });
+    }
   });
   item.showModal();
   return item;
@@ -425,6 +507,7 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false} = {
 async function loadSpace(id) {
   state.space = state.spaces.find(space => space.id === id) || state.spaces[0] || null;
   state.appId = "";
+  state.webhooks = [];
   state.resourceKind = "";
   state.resources = null;
   state.draft = null;
@@ -754,6 +837,13 @@ const actions = {
   navigate: async id => {
     if (id === "resources") return openResources();
     if (id === "platform-resources") return openPlatformResources();
+    if (id === "webhooks") {
+      const projectID = state.space.id;
+      const target = state.view;
+      const hooks = await request(webhooksPath(projectID));
+      if (state.space?.id !== projectID || state.view !== target) return;
+      state.webhooks = hooks;
+    }
     if (["home","inbox","runs"].includes(id) && state.space) state.runs = await request("/runs" + spaceParams());
     frame(id);
   },
@@ -813,6 +903,13 @@ const actions = {
     }),
   "new-flow": () => openFlowEditor(blankFlow(state.space.id)),
   "template-flow": chooseFlowTemplate,
+  "new-webhook": newWebhook,
+  "disable-webhook": disableWebhook,
+  "webhook-address": id => {
+    const item = dialog("接入地址",webhookDetails(id),"完成",() => {});
+    item.querySelector("[data-close]").remove();
+    bindWebhookDetails(item);
+  },
   "edit-flow": id => openFlowEditor(structuredClone(state.flows.find(item => item.id === id))),
   "save-flow": async () => { await saveDraft(); await refreshLists(); render(); setNotice("草稿已保存"); },
   publish: async () => {

@@ -300,6 +300,9 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .member-table { table-layout:fixed; }
 .member-table :is(th,td):last-child:not([colspan]) { inline-size:32%; }
 .member-table td { color:var(--sub); }
+.webhook-table { min-inline-size:32rem; }
+.webhook-table td:last-child { inline-size:11rem; }
+.webhook-copy-status:empty { display:none; }
 .override-row { padding:8px 0; border-top:1px solid var(--line); }
 .override-row .field { margin-block:5px; }
 .resource-name { flex:1; min-width:0; overflow-wrap:anywhere; }

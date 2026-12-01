@@ -48,6 +48,10 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces", h.newSpace)
 	group.GET("/spaces/:id/catalog", h.catalog)
 	group.GET("/spaces/:id/resources", h.resources)
+	group.GET("/spaces/:id/webhooks", h.listWebhooks)
+	group.POST("/spaces/:id/webhooks", h.createWebhook)
+	group.POST("/spaces/:id/webhooks/:hookId/disable", h.disableWebhook)
+	g.POST(workWebhookRoute, h.deliverWebhook)
 	group.POST("/spaces/:id/resources/agents", h.saveResourceAgent)
 	group.POST("/spaces/:id/resources/connections", h.saveResourceConnection)
 	group.POST("/spaces/:id/resources/lifecycle", h.changeResourceState)
@@ -118,6 +122,8 @@ func workError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		workAbort(c, 404, "未找到记录")
+	case errors.Is(err, repo.ErrBusinessWebhookDisabled):
+		workAbort(c, 410, err.Error())
 	case errors.Is(err, repo.ErrBusinessRevision), errors.Is(err, repo.ErrBusinessResource):
 		workAbort(c, 409, err.Error())
 	default:

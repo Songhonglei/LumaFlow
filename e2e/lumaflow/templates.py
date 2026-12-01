@@ -5,6 +5,7 @@ import uuid
 
 from browser import API, PASSWORD, button, create_app, decide_ui, dialog, expect, get, measure
 from browser import nav_button, open_inbox, sign_up, sync_playwright, wait_run
+from webhooks import verify_webhook
 
 
 def open_template(page, name):
@@ -174,6 +175,7 @@ def main():
         expect(owner.get_by_text(reviewer_name, exact=True)).to_be_visible()
         monthly_flow(owner, reviewer, args.platform, project, reviewer_id, args.output)
         material_flow(owner, reviewer, external, args.platform, args.example, project, maker_name, reviewer_id)
+        verify_webhook(owner, reviewer, args.platform, project, args.output)
         assert not errors, errors
         browser.close()
 

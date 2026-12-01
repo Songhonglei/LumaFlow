@@ -6,7 +6,7 @@ services:
       context: .
       args:
         LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}
-        LOOPFORGE_RELEASE_VERSION: v0.1.5
+        LOOPFORGE_RELEASE_VERSION: v0.2.0-alpha.1
         CODEBUDDY_PACKAGE: ${CODEBUDDY_PACKAGE-}
     environment:
       AGENTFLOW_ISOLATED_IMAGE: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}
