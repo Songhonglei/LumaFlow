@@ -156,6 +156,11 @@ paths:
       responses:
         '200':
           description: Workspaces accessible to the signed-in caller
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Space'}
   /apps:
     get:
       operationId: listApps
@@ -164,6 +169,11 @@ paths:
       responses:
         '200':
           description: Applications in the workspace
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/App'}
   /apps/{appId}/workflows:
     get:
       operationId: listPublishedWorkflows
@@ -181,7 +191,7 @@ paths:
                 type: object
                 required: [app, workflows]
                 properties:
-                  app: {type: object}
+                  app: {$ref: '#/components/schemas/App'}
                   workflows:
                     type: array
                     items:
@@ -216,7 +226,7 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
-          description: Scoped to the caller and application. Changing input with the same key returns 409.
+          description: Scoped to the caller and application, at most 100 bytes. Changing the version or input with the same key returns 409.
           schema: {type: string, minLength: 1, maxLength: 100}
       requestBody:
         required: true
@@ -241,6 +251,7 @@ paths:
       operationId: getRun
       responses:
         '200': {$ref: '#/components/responses/Run'}
+        '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /runs/{runId}/decision:
     parameters:
@@ -370,6 +381,24 @@ components:
             properties:
               error: {type: string}
   schemas:
+    Space:
+      type: object
+      required: [id, name, design]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        design: {type: boolean}
+    App:
+      type: object
+      required: [id, projectId, name, flows, columns, description, updatedAt]
+      properties:
+        id: {type: string}
+        projectId: {type: string}
+        name: {type: string}
+        flows: {type: [array, 'null'], items: {type: string}}
+        columns: {type: [array, 'null'], items: {type: string}}
+        description: {type: string}
+        updatedAt: {type: string, format: date-time}
     Webhook:
       type: object
       required: [id, projectId, name, releaseId, flowName, version, ownerId, disabled, createdAt, hasKey, keyRevision]

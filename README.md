@@ -39,7 +39,7 @@ Open [the workbench](http://127.0.0.1:8090/work/). Create the first administrato
 | [Integrations](docs/lumaflow-alpha.md) | Workflow resources, shared defaults, and a custom frontend |
 | [Webhook](docs/lumaflow-webhooks.md) | Version binding, input schema, key lifecycle, and delivery |
 | [Dependencies](docs/lumaflow-dependencies.md) | Required services, optional integrations, vendored code, and licenses |
-| [Roadmap](docs/lumaflow-progress.md) · [Python distribution plan](docs/lumaflow-python.md) | Current development and future Python SDK |
+| [Roadmap](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | Roadmap and the Python integration guide |
 
 `main` contains the v0.2.0-alpha.1 source. The [V0.1 snapshot](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1) is the first published source milestone. Deploy in a trusted environment while the project is in alpha. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
 

@@ -39,7 +39,7 @@ bash scripts/lumaflow.sh up
 | [资源和业务 API](docs/lumaflow-alpha.md) | 流程资源、共享默认参数、自定义前台 |
 | [Webhook](docs/lumaflow-webhooks.md) | 版本绑定、入参、密钥和幂等投递 |
 | [依赖说明](docs/lumaflow-dependencies.md) | 必需组件、可选集成、内嵌代码和许可 |
-| [路线图](docs/lumaflow-progress.md) · [Python 发布计划](docs/lumaflow-python.md) | 当前进度和后续 Python SDK |
+| [路线图](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | 当前进度和 Python 接入指南 |
 
 `main` 为 v0.2.0-alpha.1 源码。[V0.1](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1) 是首次公开源码快照。当前适合可信团队自托管试用。[部署边界](docs/lumaflow-self-host.md#部署边界)
 
