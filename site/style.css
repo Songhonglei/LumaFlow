@@ -55,13 +55,13 @@ h1 { font-size: clamp(2rem, 1.1rem + 3.25vw, 3.8rem); line-height: 1.18; font-we
 
 .showcase { scroll-margin-block-start: 1.25rem; }
 .preview { border: 1px solid var(--line); border-radius: 1.1rem; background: var(--paper); box-shadow: 0 1.3rem 3.4rem #24496b14, 0 .3rem .9rem #24496b0c; }
-.preview-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; min-block-size: 3.35rem; padding-inline: 1rem; border-block-end: 1px solid var(--line); }
-.preview-head h2 { flex: 1 1 auto; font-size: var(--body); line-height: 1.45; padding-block: .65rem; font-weight: 700; }
-.preview-controls { display: flex; align-items: center; gap: .2rem; }
+.preview-head { display: flex; align-items: center; gap: .5rem; min-block-size: 3.35rem; padding-inline: 1rem; border-block-end: 1px solid var(--line); }
+.preview-head h2 { font-size: var(--body); line-height: 1.45; padding-block: .65rem; font-weight: 700; }
+.preview-controls { display: flex; flex: none; align-items: center; gap: .125rem; margin-inline-start: auto; }
 .preview-controls button, .copy-button { border: 0; border-radius: .4rem; background: transparent; color: var(--muted); font: inherit; font-size: var(--small); font-weight: 620; cursor: pointer; }
-.rotation { min-block-size: 2.75rem; padding-inline: .5rem; white-space: nowrap; }
-.preview-controls .slide-arrow { min-inline-size: 2rem; min-block-size: 2.75rem; padding: 0 .3rem; font-size: var(--heading); line-height: 1; }
+.preview-controls button { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; padding: 0; }
 .preview-controls button:hover { background: var(--cloud); color: var(--blue); }
+.preview-controls svg { inline-size: 1.25rem; block-size: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tab-list { display: flex; gap: .25rem; max-inline-size: 100%; overflow-x: auto; }
 .tab-list button { position: relative; flex: none; min-block-size: 2.75rem; border: 0; padding: 0 .75rem; background: transparent; color: var(--muted); font: inherit; font-size: var(--small); font-weight: 620; white-space: nowrap; cursor: pointer; }
 .tab-list button:hover, .tab-list button[aria-selected="true"] { color: var(--blue); }
@@ -79,7 +79,7 @@ figcaption a { display: inline-flex; align-items: center; min-block-size: 1.75re
 
 h2 { font-size: var(--heading); line-height: 1.35; letter-spacing: -.025em; }
 .highlights { padding-block-start: clamp(3.25rem, 6vw, 5rem); }
-.highlight-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin-block-start: 1.15rem; }
+.highlight-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; margin-block-start: 1.15rem; }
 .highlight-grid article { padding: clamp(1.05rem, 2.4vw, 1.65rem); border: 1px solid var(--line); border-radius: .85rem; background: linear-gradient(135deg, #f3f8ff, var(--paper) 74%); }
 .highlight-grid h3 { color: var(--blue); font-size: var(--body); font-weight: 730; }
 .highlight-grid p { margin-block-start: .4rem; color: var(--muted); }
@@ -110,6 +110,10 @@ h2 { font-size: var(--heading); line-height: 1.35; letter-spacing: -.025em; }
 .footer-inner p, .version { color: var(--muted); font-size: var(--small); }
 .version { margin-inline-start: .7rem; }
 
+@media (max-width: 56rem) {
+  .highlight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 49rem) {
   .roles, .start { grid-template-columns: minmax(0, 1fr); }
 }
@@ -118,9 +122,7 @@ h2 { font-size: var(--heading); line-height: 1.35; letter-spacing: -.025em; }
   .wrap { inline-size: calc(100% - 2rem); }
   .nav { min-block-size: 3.65rem; gap: .55rem; }
   .brand { font-size: 1.02rem; gap: .42rem; }
-  .preview-head { gap: 0; padding-inline: .8rem; }
-  .preview-head h2 { padding-block-end: .25rem; }
-  .preview-tabs { inline-size: 100%; }
+  .preview-head { padding-inline: .8rem; }
   .tab-list button { padding-inline: .5rem; }
   .tab-list button[aria-selected="true"]::after { inset-inline: .5rem; }
   figcaption { padding-inline: .8rem; }
