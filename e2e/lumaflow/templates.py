@@ -86,7 +86,7 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
     decide_ui(reviewer, "退回", "请更新科目余额")
     wait_run(owner, base, run, {"needs_input"})
 
-    nav_button(owner, "我的任务").click()
+    nav_button(owner, "任务").click()
     owner.get_by_role("row").filter(has_text=name).get_by_role("button", name="查看").click()
     button(owner, "补充材料").click()
     supplement = owner.get_by_role("form", name="补充材料")

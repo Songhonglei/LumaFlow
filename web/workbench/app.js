@@ -18,7 +18,7 @@ const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
 const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[], webhooks:[],
   catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
-const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","我的任务","files"]];
+const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","任务","files"]];
 const platformNav = [["platform-resources","共享资源","link"]];
 const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台","apps"],["resources","流程资源","link"],["members","成员","users"]];
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
@@ -184,7 +184,7 @@ function render() {
   if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
   if (state.view === "inbox") return layout(heading("待办") +
     workbenchTabs(listPanel("待审批", filteredRuns().filter(run => run.canReview), "暂无待审批任务")));
-  if (state.view === "runs") return layout(heading("我的任务", "", startButton()) +
+  if (state.view === "runs") return layout(heading("任务", "", startButton()) +
     workbenchTabs(listPanel("任务列表", filteredRuns().filter(run => run.isOwner), "还没有发起任务", true)));
   layout(homePage());
 }
@@ -268,7 +268,7 @@ function flowsPage() {
 
 const webhooksPath = projectID => "/spaces/" + path(projectID) + "/webhooks";
 const webhookCopy = (id,label) => `<button type="button" class="button text" data-copy="${id}">${label}</button>`;
-const webhookCopyAction = (id,label) => `<div class="webhook-copy-action">${webhookCopy(id,label)}</div>`;
+const webhookKeyHint = hint => e(hint.replace("…","…".repeat(4)));
 const webhookReadonly = 'readonly autocomplete="off" spellcheck="false"';
 const webhookFieldTypes = {text:"文本",number:"数字",date:"日期",boolean:"是／否",enum:"选项",attachment:"文本附件"};
 const webhookExamples = {text:"示例",number:0,date:"2026-01-31",boolean:false,attachment:{name:"sample.txt",text:"示例内容"}};
@@ -277,7 +277,7 @@ function webhooksPage() {
   const published = state.flows.some(flow => flow.version > 0);
   const rows = state.webhooks.map(hook => `<tr>
     <th scope="row">${e(hook.name)}</th><td>${e(hook.flowName)} · v${e(hook.version)}</td>
-    <td>${hook.keyHint ? `<code>${e(hook.keyHint)}</code>` : (hook.hasKey ? "旧密钥" : "已作废")}</td>
+    <td>${hook.keyHint ? `<code>${webhookKeyHint(hook.keyHint)}</code>` : (hook.hasKey ? "旧密钥" : "已作废")}</td>
     <td><span class="status" data-status="${!hook.disabled && hook.hasKey ? "succeeded" : "disabled"}">${hook.disabled ? "已停用" : hook.hasKey ? "已启用" : "待生成密钥"}</span></td>
     <td><div class="row">${button("接入配置","webhook-address",{id:hook.id,kind:"text"})}
       ${hook.disabled ? "" : button(hook.hasKey ? "作废密钥" : "生成密钥",hook.hasKey ? "revoke-webhook-key" : "issue-webhook-key",{id:hook.id,kind:"text"})
@@ -291,7 +291,12 @@ function webhooksPage() {
 
 function webhookAddress(id) {
   const endpoint = new URL("/api/work/v1/webhooks/" + path(id),location.origin).href;
-  return field("webhook-address","接入地址",{value:endpoint,extra:webhookReadonly}) + webhookCopyAction("webhook-address","复制地址");
+  return `<div class="field"><label for="webhook-address">接入地址</label>
+    <div class="webhook-address-row">
+      <input id="webhook-address" value="${e(endpoint)}" ${webhookReadonly}>
+      ${webhookCopy("webhook-address","复制地址")}
+    </div>
+  </div>`;
 }
 
 function bindWebhookDetails(item, token) {
@@ -311,10 +316,15 @@ function bindWebhookDetails(item, token) {
 
 function showIssuedWebhookKey(form, item, hook, token, title) {
   item.querySelector("#dialog-title").textContent = title;
-  form.innerHTML = webhookAddress(hook.id) + `<p>密钥 <code>${e(hook.keyHint)}</code></p>
-    <p class="muted">完整密钥仅能在此处复制，请保存到发送方的凭据配置。</p>`
-    + webhookCopy("webhook-token","复制完整密钥")
-    + '<div class="row end"><button class="button primary" type="button" data-done>完成</button></div>';
+  form.innerHTML = webhookAddress(hook.id) + `<div class="field">
+      <span>密钥</span>
+      <div class="row webhook-key-row">
+        <code>${webhookKeyHint(hook.keyHint)}</code>
+        ${webhookCopy("webhook-token","复制完整密钥")}
+      </div>
+    </div>
+    <p class="webhook-key-note">完整密钥仅能在此处复制，请保存到发送方的凭据配置。</p>
+    <div class="row end"><button class="button primary" type="button" data-done>完成</button></div>`;
   form.querySelector("[data-done]").addEventListener("click",() => item.close());
   bindWebhookDetails(item,token);
 }
@@ -332,11 +342,22 @@ function openWebhookDetails(id) {
       <td>${field.required ? "必填" : "选填"}</td></tr>`).join("");
     const input = Object.fromEntries(fields.map(field => [field.key,field.type === "enum" ? field.options[0] : webhookExamples[field.type]]));
     body.removeAttribute("role");
-    body.innerHTML = webhookAddress(id) + `<p class="muted">用 POST 发起 ${e(details.flowName)} · v${e(details.version)}。请求头需带 Bearer 密钥和 Idempotency-Key。同一批次重试沿用原编号。</p>
+    const sample = JSON.stringify({input},null,2);
+    body.innerHTML = `<div class="webhook-guide">
+        <p>用 <code>POST</code> 发起 <strong>${e(details.flowName)} · v${e(details.version)}</strong>。</p>
+        <p>请求头带 Bearer 密钥和 <code>Idempotency-Key</code>。</p>
+        <p>同一批次重试时，沿用原编号。</p>
+      </div>
+      ${webhookAddress(id)}
       <h3>入参</h3>${rows ? `<table class="webhook-fields"><thead><tr><th scope="col">编码</th><th scope="col">字段</th>
-        <th scope="col">类型</th><th scope="col">要求</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">该流程无需填写入参。</p>'}`
-      + field("webhook-example","请求示例",{type:"textarea",value:JSON.stringify({input},null,2),extra:webhookReadonly+' rows="5"'})
-      + webhookCopyAction("webhook-example","复制请求示例");
+        <th scope="col">类型</th><th scope="col">要求</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">该流程无需填写入参。</p>'}
+      <div class="field">
+        <div class="webhook-example-head">
+          <label for="webhook-example">请求示例</label>
+          ${webhookCopy("webhook-example","复制请求示例")}
+        </div>
+        <textarea id="webhook-example" rows="5" ${webhookReadonly}>${e(sample)}</textarea>
+      </div>`;
     bindWebhookDetails(item);
   }).catch(error => {
     body.textContent = error.message;

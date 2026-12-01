@@ -47,6 +47,6 @@
 | 410 | 入口已停用。 |
 | 413 | 请求体超过 180 KiB。 |
 
-业务审批人从「待办」处理任务，创建者从「我的任务」查看状态和结果。自定义前台可用已授权的用户身份查询任务。详情带有 `webhookId`，可识别发起来源。 [业务 API](lumaflow-openapi.yaml)
+业务审批人从「待办」处理任务，创建者从「任务」查看状态和结果。自定义前台可用已授权的用户身份查询任务。详情带有 `webhookId`，可识别发起来源。 [业务 API](lumaflow-openapi.yaml)
 
 源码自托管会自动补齐表和字段。采用手工管理结构的部署，依次执行 [047 Webhook 迁移](../migrations/047_lumaflow_webhooks.sql) 和 [048 密钥迁移](../migrations/048_lumaflow_webhook_keys.sql)。

@@ -28,6 +28,8 @@ def verify_webhook(owner, reviewer, base, project, output):
     expect(dialog(owner)).to_have_accessible_name("Webhook 已创建")
     url = dialog(owner).get_by_label("接入地址").input_value()
     assert url.startswith(base + API + "/webhooks/") and token.startswith("lfwh_")
+    masked = token[:9] + "…" * 4 + token[-4:]
+    expect(dialog(owner).locator(".webhook-key-row code")).to_have_text(masked)
     assert token not in owner.content()
     owner.evaluate("""expected => {
         navigator.clipboard.writeText = async text => {
@@ -41,7 +43,7 @@ def verify_webhook(owner, reviewer, base, project, output):
     expect(trigger).to_be_focused()
     row = owner.get_by_role("row").filter(has_text="月末批次")
     expect(row).to_contain_text("已启用")
-    expect(row).to_contain_text(token[:9] + "…" + token[-4:])
+    expect(row).to_contain_text(masked)
     row.get_by_role("button", name="接入配置").click()
     expect(dialog(owner).get_by_label("接入地址")).to_have_value(url)
     sample = dialog(owner).get_by_label("请求示例").input_value()
@@ -113,9 +115,11 @@ def verify_webhook(owner, reviewer, base, project, output):
     new_token = response.value.json()["token"]
     expect(dialog(owner)).to_have_accessible_name("密钥已生成")
     expect(dialog(owner).get_by_label("接入地址")).to_have_value(url)
+    new_masked = new_token[:9] + "…" * 4 + new_token[-4:]
+    expect(dialog(owner).locator(".webhook-key-row code")).to_have_text(new_masked)
     assert new_token != token and new_token not in owner.content()
     dialog(owner).get_by_role("button", name="完成", exact=True).click()
-    expect(row).to_contain_text(new_token[:9] + "…" + new_token[-4:])
+    expect(row).to_contain_text(new_masked)
     deliver(values, code=401)
     assert deliver(values, credential=new_token)["id"] == run_id
 

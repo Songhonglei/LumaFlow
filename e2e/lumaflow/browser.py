@@ -356,7 +356,7 @@ def main():
         decide_ui(reviewer,"批准","抽查样例证据一致")
         monthly_run = wait_run(owner,base,start["id"],{"succeeded"})
         assert monthly_run["decisions"][0]["actorId"] == review_id
-        button(owner,"我的任务").click()
+        button(owner,"任务").click()
         owner.get_by_role("tab",name="月结工作台").click()
         expect(owner.get_by_role("columnheader",name="账期")).to_be_visible()
         expect(owner.get_by_role("cell",name="SYNTHETIC-A")).to_be_visible()
@@ -443,7 +443,7 @@ def main():
         reviewer.set_viewport_size({"width":1440,"height":900})
         decide_ui(reviewer,"退回","请补交证明材料")
         wait_run(owner,base,run_id,{"needs_input"})
-        nav_button(owner,"我的任务").click()
+        nav_button(owner,"任务").click()
         owner.get_by_role("row").filter(has_text="通用材料审核").get_by_role("button",name="查看").click()
         button(owner,"补充材料").click()
         supplement = owner.get_by_role("form",name="补充材料")
