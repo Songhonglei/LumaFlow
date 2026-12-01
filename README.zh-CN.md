@@ -31,6 +31,14 @@ bash scripts/lumaflow.sh up
 
 打开 [业务工作台](http://127.0.0.1:8090/work/)，创建首个管理员和一个独立的复核账号。按[月结演示步骤](docs/lumaflow-self-host.md#快速开始)发布模板、提交合成 CSV、复核异常。两套内置模板均可在没有模型凭据的情况下运行。
 
+## Python SDK
+
+在 Python 3.11 或更新版本中安装 SDK，连接已有的 Luma Flow 服务。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.1.0a1/) · [接入指南](docs/lumaflow-python.md)
+
+```bash
+python3 -m pip install lumaflow-sdk==0.1.0a1
+```
+
 ## 文档
 
 | 文档 | 内容 |
