@@ -104,13 +104,25 @@ func (h *businessWorkflowHandlers) changeScheduleStatus(c *gin.Context) {
 		return
 	}
 	enabled := c.FullPath() == workAPI+"/spaces/:id/schedules/:scheduleId/enable"
-	err := h.repo.SetBusinessScheduleEnabled(p.ID, c.Param("scheduleId"), enabled, func(saved domain.BusinessSchedule) (time.Time, error) {
-		if _, exists := h.repo.User(saved.OwnerID); !exists || !p.HasWritableMember(saved.OwnerID) {
-			return time.Time{}, repo.ErrBusinessRevision
+	id := c.Param("scheduleId")
+	var next time.Time
+	if enabled {
+		saved, err := h.repo.BusinessSchedule(p.ID, id)
+		if err != nil {
+			workError(c, err)
+			return
 		}
-		return nextBusinessSchedule(saved.Cron, saved.TimeZone, time.Now())
-	})
-	if err != nil {
+		if _, exists := h.repo.User(saved.OwnerID); !exists || !p.HasWritableMember(saved.OwnerID) {
+			workError(c, repo.ErrBusinessRevision)
+			return
+		}
+		next, err = nextBusinessSchedule(saved.Cron, saved.TimeZone, time.Now())
+		if err != nil {
+			workAbort(c, 400, err.Error())
+			return
+		}
+	}
+	if err := h.repo.SetBusinessScheduleEnabled(p.ID, id, enabled, next); err != nil {
 		workError(c, err)
 		return
 	}

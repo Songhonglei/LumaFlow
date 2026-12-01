@@ -17,10 +17,16 @@ func (r *BusinessWorkflowRepo) CreateBusinessSchedule(schedule *domain.BusinessS
 	return r.db.Create(schedule).Error
 }
 
-func (r *BusinessWorkflowRepo) SetBusinessScheduleEnabled(projectID, id string, enabled bool, next func(domain.BusinessSchedule) (time.Time, error)) error {
+func (r *BusinessWorkflowRepo) BusinessSchedule(projectID, id string) (domain.BusinessSchedule, error) {
+	var schedule domain.BusinessSchedule
+	err := r.db.Omit("input").First(&schedule, "id = ? AND project_id = ?", id, projectID).Error
+	return schedule, err
+}
+
+func (r *BusinessWorkflowRepo) SetBusinessScheduleEnabled(projectID, id string, enabled bool, next time.Time) error {
 	return r.WithBusinessResources(projectID, func(tx *BusinessWorkflowRepo) error {
-		var saved domain.BusinessSchedule
-		if err := tx.db.Omit("input").First(&saved, "id = ? AND project_id = ?", id, projectID).Error; err != nil {
+		saved, err := tx.BusinessSchedule(projectID, id)
+		if err != nil {
 			return err
 		}
 		if saved.Disabled != enabled {
@@ -28,11 +34,7 @@ func (r *BusinessWorkflowRepo) SetBusinessScheduleEnabled(projectID, id string, 
 		}
 		updates := map[string]any{"disabled": !enabled}
 		if enabled {
-			at, err := next(saved)
-			if err != nil {
-				return err
-			}
-			updates["next_at"] = at
+			updates["next_at"] = next
 		}
 		return tx.db.Model(&saved).Updates(updates).Error
 	})
