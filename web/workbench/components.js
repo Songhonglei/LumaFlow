@@ -4,6 +4,9 @@ export async function request(url, method = "GET", body, key) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (key) headers["Idempotency-Key"] = key;
+  if (body?.input && Object.values(body.input).some(value => typeof value?.base64 === "string")) {
+    headers["X-LumaFlow-Documents"] = "1";
+  }
   const response = await fetch(url.startsWith("/api/") ? url : API + url, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -21,6 +24,7 @@ export const path = encodeURIComponent;
 const paths = {
   logo:'<path d="M14 5a4 4 0 0 0-6 1L5 12a4 4 0 0 0 6 4l3-4"/><path d="M10 19a4 4 0 0 0 6-1l3-6a4 4 0 0 0-6-4l-3 4"/>',
   home:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/>',
+  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
   inbox:'<path d="M4 5h16l2 10v4H2v-4zM2 15h6l2 2h4l2-2h6"/>',
   files:'<path d="M7 4h10l3 3v13H7zM4 7v13M10 12h7m-7 4h5"/>',
   flow:'<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4H6v4m6-4h6v4"/>',

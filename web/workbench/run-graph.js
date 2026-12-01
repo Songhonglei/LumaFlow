@@ -26,6 +26,7 @@ export function runGraph(nodes, selected) {
   </div><div class="run-inspect"><div class="run-selected">
     <h3>${e(selected.name)}</h3>${status(selected.status)}
     ${selected.note ? `<p class="muted">${e(selected.note)}</p>` : ""}
+    ${selected.receipt ? `<p class="muted document-receipt">外部请求编号 <code>${e(selected.receipt)}</code></p>` : ""}
   </div>
   ${selected.canDecide ? `<div class="row">${button("批准","approve",{id:selected.id,kind:"primary",glyph:"check"})}${button("退回","return",{id:selected.id})}</div>` :
      `<span class="muted run-count">${metrics} / ${nodes.length} 个节点已完成</span>`}</div>`;

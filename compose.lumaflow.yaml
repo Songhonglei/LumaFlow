@@ -3,11 +3,18 @@ services:
   artifact-migration:
     command:
       - mysql -h mysql -u loopforge loopforge < /migrations/042_run_artifacts_content_mediumtext.sql
-        && exec mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql
+        && mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql
+        && exec mysql -h mysql -u loopforge loopforge < /migrations/050_lumaflow_business_work.sql
     volumes:
       - type: bind
         source: ./migrations/049_lumaflow_run_input_mediumtext.sql
         target: /migrations/049_lumaflow_run_input_mediumtext.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/050_lumaflow_business_work.sql
+        target: /migrations/050_lumaflow_business_work.sql
         read_only: true
         bind:
           create_host_path: false

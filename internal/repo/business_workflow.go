@@ -154,23 +154,33 @@ func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun, defini
 				return ErrBusinessWebhookKey
 			}
 		}
-		err := resources.db.First(&saved, "request_key = ?", run.RequestKey).Error
-		if err == nil {
-			if saved.RequestHash != run.RequestHash {
-				return ErrBusinessRevision
-			}
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		if err := resources.CheckBusinessResources(definition, false); err != nil {
-			return err
-		}
-		saved = run
-		return resources.db.Create(&saved).Error
+		var err error
+		saved, err = resources.reserveBusinessRun(run, definition)
+		return err
 	})
 	return saved, err
+}
+
+// reserveBusinessRun is called inside the workspace transaction.
+func (r *BusinessWorkflowRepo) reserveBusinessRun(run domain.BusinessRun, definition domain.BusinessFlow) (domain.BusinessRun, error) {
+	var saved domain.BusinessRun
+	err := r.db.First(&saved, "request_key = ?", run.RequestKey).Error
+	if err == nil {
+		if saved.RequestHash != run.RequestHash {
+			return saved, ErrBusinessRevision
+		}
+		return saved, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return saved, err
+	}
+	if err := r.CheckBusinessResources(definition, false); err != nil {
+		return saved, err
+	}
+	if err := r.db.Create(&run).Error; err != nil {
+		return run, err
+	}
+	return run, saveBusinessDocuments(r.db, run)
 }
 
 func (r *BusinessWorkflowRepo) WithBusinessRun(id string, work func(*domain.BusinessRun) error) (domain.BusinessRun, error) {
@@ -179,7 +189,26 @@ func (r *BusinessWorkflowRepo) WithBusinessRun(id string, work func(*domain.Busi
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&run, "id = ?", id).Error; err != nil {
 			return err
 		}
+		previous := run.LaunchError
 		if err := work(&run); err != nil {
+			return err
+		}
+		if previous == "" && run.LaunchError != "" {
+			var release domain.BusinessRelease
+			if err := tx.Select("number", "definition").Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
+				return err
+			}
+			if release.Number > 0 {
+				if err := enqueueBusinessNotification(tx, domain.BusinessNotification{
+					ProjectID: run.ProjectID, OwnerID: run.OwnerID, RunID: run.ID,
+					Name: release.Definition.Name, Attempt: run.Attempt, Status: "failed",
+					EventKey: run.EngineID() + ":launch",
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		if err := saveBusinessDocuments(tx, run); err != nil {
 			return err
 		}
 		return tx.Save(&run).Error
@@ -252,7 +281,7 @@ func (r *BusinessWorkflowRepo) SaveBusinessConnection(connection domain.Business
 	}
 	result := r.db.Model(&domain.BusinessConnection{}).
 		Where("id = ? AND project_id = ?", connection.ID, connection.ProjectID).
-		Select("name", "kind", "endpoint", "method", "secret", "operation", "model").
+		Select("name", "kind", "endpoint", "status_endpoint", "method", "secret", "operation", "model").
 		Updates(connection)
 	if result.Error != nil {
 		return result.Error

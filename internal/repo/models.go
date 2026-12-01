@@ -800,7 +800,7 @@ func allModels() []any {
 	return []any{domain.BotUserBinding{}, domain.BotBindingChallenge{}, domain.BotConnection{}, domain.BotConversation{}, domain.BotInteraction{}, notificationBotRow{}, botCredentialRow{}, botNativeSessionRow{}, botPendingDraftRow{}, botChatOriginRow{}, botClarifySessionRow{}, domain.NotificationDelivery{},
 		userRow{}, localAccountRow{}, userConfigRow{}, gitSSHKeyRow{}, gitHTTPCredentialRow{}, authIntegrationRow{}, platformCodeBuddyKeyRow{}, apiTokenRow{}, genericTemplateRow{},
 		insightSourceRow{}, insightExecutionRow{},
-		domain.BusinessFlow{}, domain.BusinessRelease{}, domain.BusinessApp{}, domain.BusinessRun{}, domain.BusinessDecision{}, domain.BusinessConnection{}, domain.BusinessResourceState{}, domain.BusinessSharedResource{}, domain.BusinessWebhook{},
+		domain.BusinessFlow{}, domain.BusinessRelease{}, domain.BusinessApp{}, domain.BusinessRun{}, domain.BusinessDecision{}, domain.BusinessConnection{}, domain.BusinessResourceState{}, domain.BusinessSharedResource{}, domain.BusinessWebhook{}, domain.BusinessSchedule{}, domain.BusinessDocument{}, domain.BusinessNotification{}, businessNotificationHead{},
 		projectRow{}, projectMemberRow{}, projectJoinRequestRow{}, projectCredentialRow{}, repositoryRow{}, businessDomainRow{}, businessDomainAssignmentRow{},
 		agentRow{}, ruleRow{}, skillRow{}, skillFileRow{}, mcpServerRow{}, mcpFileRow{}, executorRow{},
 		sandboxRow{},

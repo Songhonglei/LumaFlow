@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -752,6 +753,9 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				language = "shell"
 			} else if wf.Business {
 				script = business.ConnectorScript(script)
+				if strings.HasPrefix(script, "config_b64 = ") {
+					script = "business_run_id = " + strconv.Quote(runID) + "\n" + script
+				}
 			}
 			started := time.Now()
 			command := script
@@ -787,9 +791,19 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				}
 				return sb.Exec(execCtx, scriptSpec, targetSink)
 			})
-			if wf.Business && runErr != nil &&
-				strings.Contains("\n"+rawOutput+"\n", "\n"+business.ConnectionAcceptedMarker+"\n") {
-				runErr = errors.New(business.ConnectionAcceptedNote)
+			if wf.Business && runErr != nil {
+				lines := "\n" + strings.TrimSpace(rawOutput) + "\n"
+				for _, line := range strings.Split(rawOutput, "\n") {
+					switch strings.TrimSpace(line) {
+					case business.ConnectionAcceptedMarker:
+						runErr = errors.New(business.ConnectionAcceptedNote)
+						if strings.Contains(lines, "\n"+business.ConnectionReceiptPrefix) {
+							runErr = errors.New(business.ConnectionAcceptedNote + "\n" + business.ConnectionReceiptPrefix)
+						}
+					case business.ConnectionFailureMarker:
+						runErr = errors.New(business.ConnectionFailureNote)
+					}
+				}
 			}
 			if execMachine := e.defaultExecutionRunner(current); execMachine != "" {
 				workspace := runnerWorkspaceRel(current, node.ID)
@@ -1167,7 +1181,12 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	}
 	e.attachLoopRetro(runID, node.ID, retroWorkspace, lastIteration, err, failedAction)
 	if err != nil {
-		e.freezeAvailableArtifacts(runID, effectiveNode, sb.Workspace(), reported, output)
+		// A connector's response is a deliverable only after it confirms success.
+		// Best-effort recovery can mistake an internal receipt or stale output
+		// for a result when the external outcome is failed or still unknown.
+		if !wf.Business || (!strings.HasPrefix(err.Error(), business.ConnectionAcceptedNote) && err.Error() != business.ConnectionFailureNote) {
+			e.freezeAvailableArtifacts(runID, effectiveNode, sb.Workspace(), reported, output)
+		}
 		if ctx.Err() != nil || runtime.IsSandboxInterrupt(err) {
 			if ctx.Err() == nil {
 				e.requeueInterruptedNode(runID, node.ID, executionAttempt, executionGeneration)

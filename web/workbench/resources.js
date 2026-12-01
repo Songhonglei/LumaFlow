@@ -87,15 +87,19 @@ export function connectionFields(connection) {
     `<input type="hidden" name="kind" value="${e(kind)}">` +
     field("endpoint","服务地址",{value:connection.endpoint,type:"url",required:true,extra:'maxlength="2000"'}) +
     `<div data-connection-field="method">${field("method","请求方法",{options:opt("POST","POST",connection.method) + opt("GET","GET",connection.method)})}</div>
+    <div data-connection-field="status">${field("statusEndpoint","状态查询地址",{value:connection.statusEndpoint,type:"url",
+      extra:'maxlength="2000"',help:"启用异步 Agent 时填写与服务地址同源的 GET 地址。同步调用留空。"})}</div>
     <div data-connection-field="operation">${field("operation","MCP 工具名",{value:connection.operation,required:true,extra:'maxlength="160"'})}</div>
     <div data-connection-field="model">${field("model","模型标识",{value:connection.model,required:true,extra:'maxlength="160"'})}</div>` +
     field("secretEnv","凭证环境变量",{value:connection.secretEnv,help:"例如 LUMAFLOW_SECRET_MCP_TOKEN。无需鉴权时留空。",extra:'pattern="LUMAFLOW_SECRET_[A-Z0-9_]+" maxlength="100"'});
 }
 
 export function showConnectionFields(form) {
-  const visible = ({mcp:"operation",llm:"model"})[form.elements.kind.value] || "method";
+  const kind = form.elements.kind.value;
+  const visible = ({mcp:"operation",llm:"model"})[kind] || "method";
   for (const container of form.querySelectorAll("[data-connection-field]")) {
-    container.hidden = container.dataset.connectionField !== visible;
+    const setting = container.dataset.connectionField;
+    container.hidden = setting !== visible && !(setting === "status" && kind === "external_agent");
     container.querySelector("input,select").disabled = container.hidden;
   }
 }

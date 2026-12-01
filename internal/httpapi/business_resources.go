@@ -88,6 +88,7 @@ func (h *businessWorkflowHandlers) resources(c *gin.Context) {
 		view["id"], view["name"], view["kind"], view["preset"] = conn.ID, conn.Name, conn.Kind, preset
 		if owned && state == "" {
 			view["endpoint"], view["secretEnv"] = conn.Endpoint, conn.Secret
+			view["statusEndpoint"] = conn.StatusEndpoint
 			view["method"], view["operation"], view["model"] = conn.Method, conn.Operation, conn.Model
 		}
 		connections = append(connections, view)

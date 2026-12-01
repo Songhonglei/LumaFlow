@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,7 +56,7 @@ func TestBusinessConnectorAcceptedResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	legacyScript := strings.Replace(nodeScript, acceptedResponse, legacyAcceptedResponse, 1)
+	legacyScript := strings.Replace(nodeScript, configuredAcceptedResponse, legacyAcceptedResponse, 1)
 	for _, tc := range []struct {
 		name   string
 		kind   string
@@ -95,5 +96,82 @@ func TestBusinessConnectorAcceptedResponse(t *testing.T) {
 				t.Fatalf("unexpected completed output=%q, err=%v, artifact=%q, read error=%v", out, err, artifact, readErr)
 			}
 		})
+	}
+}
+
+func TestBusinessConnectorResumesReceiptWithoutRepeatingPost(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is required to run the generated business script")
+	}
+	var posts atomic.Int32
+	var ready atomic.Bool
+	polled := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodPost:
+			if len(r.Header.Get("Idempotency-Key")) != 64 {
+				t.Error("missing stable external submission key")
+			}
+			posts.Add(1)
+			w.WriteHeader(202)
+			w.Write([]byte(`{"jobId":"fixture"}`))
+		case http.MethodGet:
+			if r.URL.Query().Get("jobId") != "fixture" {
+				t.Error("status request lost the receipt")
+			}
+			if ready.Load() {
+				w.Write([]byte(`{"status":"succeeded","result":{"checked":true}}`))
+				return
+			}
+			w.Write([]byte(`{"status":"running"}`))
+			select {
+			case polled <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	defer server.Close()
+	params, err := json.Marshal(scriptConfiguration{
+		Node:       domain.BusinessNode{ID: "review", Type: "external_agent"},
+		Connection: Connection{Kind: "external_agent", Endpoint: server.URL + "/start", Method: "POST", StatusEndpoint: server.URL + "/status"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "business_run_id = \"luma-fixture-1\"\nconfig_b64 = " + strconv.Quote(base64.StdEncoding.EncodeToString(params)) + "\n" + nodeScript
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	workspace := t.TempDir()
+	command := func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, python, "-c", script)
+		cmd.Dir, cmd.Stdin = workspace, strings.NewReader("{}")
+		return cmd
+	}
+	first := command()
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-polled:
+	case <-ctx.Done():
+		_ = first.Wait()
+		t.Fatal("did not query the pending receipt")
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "luma", "review.json")); !os.IsNotExist(err) {
+		t.Fatal("published an artifact before the external result", err)
+	}
+	if err := first.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Wait()
+	ready.Store(true)
+	if output, err := command().CombinedOutput(); err != nil {
+		t.Fatalf("resume: %v: %s", err, output)
+	}
+	result, err := os.ReadFile(filepath.Join(workspace, "luma", "review.json"))
+	if err != nil || !bytes.Contains(result, []byte(`"checked": true`)) || posts.Load() != 1 {
+		t.Fatalf("resume output %s, error %v, POST calls %d", result, err, posts.Load())
 	}
 }

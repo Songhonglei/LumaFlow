@@ -1218,6 +1218,9 @@ func (r *RunsRepo) persistRun(tx *gorm.DB, run domain.Run, current runRow) error
 	if int64(len(run.Events)) > cur.events {
 		for i := cur.events; i < int64(len(run.Events)); i++ {
 			ev := run.Events[i]
+			if err := enqueueBusinessRunOutcome(tx, run, ev, i); err != nil {
+				return err
+			}
 			if err := r.notifications.enqueueRunNotifications(tx, run, ev, i); err != nil {
 				return err
 			}

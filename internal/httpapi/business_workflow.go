@@ -48,6 +48,12 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces", h.newSpace)
 	group.GET("/spaces/:id/catalog", h.catalog)
 	group.GET("/spaces/:id/resources", h.resources)
+	group.GET("/spaces/:id/notifications", h.listRunNotifications)
+	group.POST("/spaces/:id/notifications/:noticeId/read", h.readRunNotification)
+	group.GET("/spaces/:id/schedules", h.listSchedules)
+	group.POST("/spaces/:id/schedules", h.createSchedule)
+	group.POST("/spaces/:id/schedules/:scheduleId/disable", h.changeScheduleStatus)
+	group.POST("/spaces/:id/schedules/:scheduleId/enable", h.changeScheduleStatus)
 	group.GET("/spaces/:id/webhooks", h.listWebhooks)
 	group.POST("/spaces/:id/webhooks", h.createWebhook)
 	group.GET("/spaces/:id/webhooks/:hookId", h.webhookDetails)
@@ -73,6 +79,7 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/runs/:id/retry", h.retryBusinessRun)
 	group.POST("/runs/:id/cancel", h.cancelBusinessRun)
 	group.GET("/runs/:id/evidence/:artifact", h.evidence)
+	group.GET("/runs/:id/documents/:field", h.downloadBusinessDocument)
 	return h
 }
 
@@ -107,7 +114,7 @@ func (h *businessWorkflowHandlers) authenticate(c *gin.Context) {
 			workAbort(c, 403, "请从已登录的工作台提交操作")
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, business.RequestLimit)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, workRequestLimit(c))
 	}
 	c.Set("lumaActor", user)
 	c.Next()
@@ -135,11 +142,29 @@ func workError(c *gin.Context, err error) {
 	}
 }
 
+func workRequestLimit(c *gin.Context) int64 {
+	if c.GetHeader(business.DocumentRequestHeader) == "1" {
+		switch c.FullPath() {
+		case workWebhookRoute, workAPI + "/runs", workAPI + "/flows/:id/test", workAPI + "/runs/:id/resubmit":
+			return business.DocumentRequestLimit
+		}
+	}
+	return business.RequestLimit
+}
+
+func workRequestTooLarge(c *gin.Context) {
+	message := "请求不能超过 180 KiB，请缩小附件"
+	if workRequestLimit(c) == business.DocumentRequestLimit {
+		message = "请求不能超过 8 MiB，请缩小附件"
+	}
+	workAbort(c, http.StatusRequestEntityTooLarge, message)
+}
+
 func workBind(c *gin.Context, data any) bool {
 	if err := c.ShouldBindJSON(data); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			workAbort(c, http.StatusRequestEntityTooLarge, "请求不能超过 180 KiB，请缩小附件")
+			workRequestTooLarge(c)
 		} else {
 			workAbort(c, http.StatusBadRequest, "请检查提交内容和文件大小")
 		}

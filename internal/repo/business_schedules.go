@@ -1,0 +1,75 @@
+package repo
+
+import (
+	"errors"
+	"time"
+
+	"agentflow/internal/domain"
+)
+
+func (r *BusinessWorkflowRepo) BusinessSchedules(projectID string) ([]domain.BusinessSchedule, error) {
+	schedules := []domain.BusinessSchedule{}
+	err := r.db.Omit("input").Where("project_id = ?", projectID).Order("created_at DESC").Find(&schedules).Error
+	return schedules, err
+}
+
+func (r *BusinessWorkflowRepo) CreateBusinessSchedule(schedule *domain.BusinessSchedule) error {
+	return r.db.Create(schedule).Error
+}
+
+func (r *BusinessWorkflowRepo) SetBusinessScheduleEnabled(projectID, id string, enabled bool, next func(domain.BusinessSchedule) (time.Time, error)) error {
+	return r.WithBusinessResources(projectID, func(tx *BusinessWorkflowRepo) error {
+		var saved domain.BusinessSchedule
+		if err := tx.db.Omit("input").First(&saved, "id = ? AND project_id = ?", id, projectID).Error; err != nil {
+			return err
+		}
+		if saved.Disabled != enabled {
+			return nil
+		}
+		updates := map[string]any{"disabled": !enabled}
+		if enabled {
+			at, err := next(saved)
+			if err != nil {
+				return err
+			}
+			updates["next_at"] = at
+		}
+		return tx.db.Model(&saved).Updates(updates).Error
+	})
+}
+
+func (r *BusinessWorkflowRepo) DueBusinessSchedules(now time.Time) ([]domain.BusinessSchedule, error) {
+	var schedules []domain.BusinessSchedule
+	err := r.db.Where("disabled = ? AND next_at <= ?", false, now).Order("next_at ASC, id ASC").Limit(16).Find(&schedules).Error
+	return schedules, err
+}
+
+// ClaimBusinessSchedule advances the occurrence and reserves its run in one
+// transaction. A restart can dispatch the same reserved run without a new task.
+func (r *BusinessWorkflowRepo) ClaimBusinessSchedule(schedule domain.BusinessSchedule, next time.Time, run domain.BusinessRun, definition domain.BusinessFlow, blocked string) (domain.BusinessRun, error) {
+	var saved domain.BusinessRun
+	err := r.WithBusinessResources(schedule.ProjectID, func(tx *BusinessWorkflowRepo) error {
+		query := tx.db.Model(&domain.BusinessSchedule{}).Where("id = ? AND disabled = ? AND next_at = ?", schedule.ID, false, schedule.NextAt)
+		update := map[string]any{"last_at": schedule.NextAt, "next_at": next, "last_run_id": "", "last_error": blocked}
+		if next.IsZero() {
+			update["disabled"] = true
+			delete(update, "next_at")
+		}
+		claimed := query.Updates(update)
+		if claimed.Error != nil || claimed.RowsAffected == 0 || blocked != "" {
+			return claimed.Error
+		}
+		var err error
+		saved, err = tx.reserveBusinessRun(run, definition)
+		if errors.Is(err, ErrBusinessResource) {
+			return tx.db.Model(&domain.BusinessSchedule{}).Where("id = ?", schedule.ID).
+				Update("last_error", "流程资源不可用，本次未发起").Error
+		}
+		if err != nil {
+			return err
+		}
+		return tx.db.Model(&domain.BusinessSchedule{}).Where("id = ?", schedule.ID).
+			Update("last_run_id", saved.ID).Error
+	})
+	return saved, err
+}

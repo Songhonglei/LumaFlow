@@ -63,7 +63,7 @@ bash scripts/lumaflow.sh up
 
 使用安装包升级时，校验并将新包的文件解压到原部署目录，保留原 `.env`、Compose 项目名、数据卷和绝对数据路径，然后运行 `bash scripts/lumaflow.sh install`。
 
-源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理 MySQL 时，在启动新版平台前执行 [运行输入迁移](../migrations/049_lumaflow_run_input_mediumtext.sql)，并参照 [Webhook 迁移说明](lumaflow-webhooks.md)。标准 Compose 在平台启动前执行运行输入迁移。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
+源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理 MySQL 时，在启动新版平台前执行 [运行输入迁移](../migrations/049_lumaflow_run_input_mediumtext.sql)，并参照 [Webhook 迁移说明](lumaflow-webhooks.md)。标准 Compose 在平台启动前执行运行输入迁移。含定时触发、通知和原件功能的部署会同时执行 [业务数据表迁移](../migrations/050_lumaflow_business_work.sql)。原件随 MySQL 一起备份。经反向代理接入原件提交时，请允许 8 MiB 的业务请求体。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
 
 ## English quick start
 

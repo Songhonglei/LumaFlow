@@ -114,7 +114,10 @@ func parseField(raw string, min, max int) (uint64, error) {
 }
 
 func (c Schedule) Matches(t time.Time) bool {
-	t = t.In(Location)
+	return c.matches(t.In(Location))
+}
+
+func (c Schedule) matches(t time.Time) bool {
 	if c.min&(1<<uint(t.Minute())) == 0 {
 		return false
 	}
@@ -133,14 +136,19 @@ func (c Schedule) Matches(t time.Time) bool {
 }
 
 func Next(expr string, after time.Time) (time.Time, error) {
+	return NextIn(expr, after, Location)
+}
+
+// NextIn evaluates an expression in the supplied business timezone.
+func NextIn(expr string, after time.Time, location *time.Location) (time.Time, error) {
 	sched, err := Parse(expr)
 	if err != nil {
 		return time.Time{}, err
 	}
-	cursor := after.In(Location).Truncate(time.Minute).Add(time.Minute)
+	cursor := after.In(location).Truncate(time.Minute).Add(time.Minute)
 	limit := cursor.Add(366 * 24 * time.Hour)
 	for t := cursor; t.Before(limit); t = t.Add(time.Minute) {
-		if sched.Matches(t) {
+		if sched.matches(t) {
 			return t.UTC(), nil
 		}
 	}
