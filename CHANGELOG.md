@@ -1,6 +1,16 @@
 # Changelog
 
-Platform releases use `vX.Y.Z` tags and publish `ghcr.io/tencent/loopforge`. LoopForge Local packages use `local-vX.Y.Z` tags and are published by manually running the `release-local` workflow.
+## Luma Flow
+
+- **v0.2.0-alpha.1 source.** Version-bound business Webhooks, scoped keys, idempotent delivery, and a published input contract. The workbench includes an updated task menu and trigger setup. [Webhook guide](docs/lumaflow-webhooks.md)
+- **v0.1.5 candidate.** Source-built self-hosting, two built-in templates, and automation for first use and restart recovery. [Self-hosting](docs/lumaflow-self-host.md)
+- **V0.1.** First public source snapshot with versioned business flows, workbenches, task evidence, resource sharing, and the business API. [V0.1](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1)
+
+See the [roadmap](docs/lumaflow-progress.md) for release and acceptance status.
+
+## LoopForge history
+
+The entries below describe the upstream platform and LoopForge Local distributions. Luma Flow source builds use its [own Compose entry point](docs/lumaflow-self-host.md).
 
 ## 0.4.3 — LOOP orchestration, execution machines and asset evolution
 

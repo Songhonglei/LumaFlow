@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Luma Flow 是开源自托管的业务流程平台，支持可视化流程、业务工作台、人工复核、Webhook 和自定义前台。">
+  <meta name="theme-color" content="#f5f9ff">
+  <link rel="canonical" href="https://songhonglei.github.io/LumaFlow/">
+  <link rel="stylesheet" href="style.css">
+  <title>Luma Flow · 开源业务流程平台</title>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="header">
+    <nav class="wrap nav" aria-label="主导航">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Luma Flow</a>
+      <ul class="nav-links">
+        <li><a href="#screens">界面</a></li>
+        <li><a href="#start">快速开始</a></li>
+        <li><a href="https://github.com/Songhonglei/LumaFlow">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="version">开源自托管 · v0.2.0-alpha.1</p>
+          <h1 id="hero-title">把业务流程<br>跑在自己的工作台</h1>
+          <p class="lead">从流程设计到任务复核。财务、审核与运营团队可配置自己的工作台，已有业务系统也能通过 Webhook 或 API 接入同一条流程。</p>
+          <div class="actions">
+            <a class="action primary" href="#start">查看部署步骤</a>
+            <a class="action secondary" href="https://github.com/Songhonglei/LumaFlow">查看源码</a>
+          </div>
+        </div>
+        <figure class="hero-media">
+          <a href="assets/approval-detail.webp">
+            <img src="assets/approval-detail.webp" alt="供应商材料审核任务，流程图显示并行步骤、条件分支、跳过的节点和待审批状态" width="1600" height="1000" fetchpriority="high">
+          </a>
+          <figcaption>供应商材料审核 · 合成数据演示</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap capabilities" aria-label="平台能力">
+      <article>
+        <h2>配置流程</h2>
+        <p>在画布上安排表单、脚本、条件、并行与复核。发布后按版本运行。</p>
+      </article>
+      <article>
+        <h2>复核任务</h2>
+        <p>查看节点状态与结果，按需退回补交。每次申请和审批都可回查。</p>
+      </article>
+      <article>
+        <h2>接入业务系统</h2>
+        <p>用 Webhook 幂等发起任务。可通过业务 API 建自己的前台，也可把外部 Agent、MCP 和模型接到流程节点。</p>
+      </article>
+    </section>
+
+    <section class="showcase" id="screens" aria-labelledby="screens-title">
+      <div class="wrap">
+        <h2 id="screens-title">从流程设计到工作台</h2>
+        <div class="screens">
+          <figure>
+            <a href="assets/workflow-designer.webp">
+              <img src="assets/workflow-designer.webp" alt="七节点供应商材料审核流程，先并行汇总，再按条件分支，最后汇合到人工复核" width="1600" height="930" loading="lazy">
+            </a>
+            <figcaption>流程画布 · 并行、判断、分支汇合和人工复核</figcaption>
+          </figure>
+          <figure>
+            <a href="assets/workbench.webp">
+              <img src="assets/workbench.webp" alt="供应商审核工作台，包含业务入口并展示一条已完成的审核任务" width="1600" height="650" loading="lazy">
+            </a>
+            <figcaption>业务工作台 · 发起、待办和任务结果入口</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap start" id="start" aria-labelledby="start-title">
+      <div>
+        <h2 id="start-title">在自己的环境运行</h2>
+        <p>准备 Linux、Git、Docker Engine、Docker Compose v2 和 Python 3。两套内置模板使用脚本和人工审批，可直接体验。</p>
+        <p class="guide-links"><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-self-host.md">部署指南</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-webhooks.md">Webhook 接入</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-python.md">Python 发布计划</a></p>
+      </div>
+      <div class="command">
+        <pre tabindex="0" role="region" aria-label="安装命令"><code>git clone https://github.com/Songhonglei/LumaFlow.git
+cd LumaFlow
+bash scripts/lumaflow.sh up</code></pre>
+        <p>启动后，在本机打开 <code>127.0.0.1:8090/work/</code>。</p>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="./">Luma Flow</a>
+      <p>基于 <a href="https://github.com/Tencent/LoopForge/tree/v0.4.3">Tencent LoopForge</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
+    </div>
+  </footer>
+</body>
+</html>

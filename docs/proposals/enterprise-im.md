@@ -107,7 +107,6 @@ web/bot-bind.js
 migrations/
   036_enterprise_im_channels.sql
   037_bot_binding_ownership.sql
-scripts/im-sdk-probe/        SDK 固定版本探针，独立 Go 模块（阶段 A 已新增）
 docs/
   im-channels.md             配置与联调手册
   api/im.md                  IM 管理和使用接口
@@ -754,9 +753,6 @@ go test -p=2 ./... -count=1 -timeout=600s
 # 一次性本机 MySQL 测试库
 make test-mysql
 
-# SDK 探针（独立模块）
-(cd scripts/im-sdk-probe && go test -count=1 ./... && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...)
-
 # Linux CI 执行仓库提供的扫描与覆盖率流程
 bash scripts/scan-secrets.sh
 ```
@@ -822,7 +818,7 @@ AGENTFLOW_BOT_METADATA_RETENTION_DAYS=180
 
 | 条件 | 核实动作 | 对应阶段 | 状态 |
 | --- | --- | --- | --- |
-| SDK 版本和关闭/确认接口 | 用固定 tag 编译探针，核对源码和实际行为 | A | 已完成。飞书可用；钉钉连接循环不可用，改为只用部分 SDK（第 8.3 节）；复现步骤和调用栈见 `scripts/im-sdk-probe/README.md` |
+| SDK 版本和关闭/确认接口 | 用固定 tag 编译探针，核对源码和实际行为 | A | 已完成。飞书可用；钉钉连接循环不可用，改为只用部分 SDK（第 8.3 节）。独立探针保存在 [历史提交](https://github.com/Songhonglei/LumaFlow/tree/c440e3b12723357813685cfd4a6b31bbf48500a9/scripts/im-sdk-probe)。 |
 | 飞书企业信息接口 | 核对官方文档和固定版本 SDK 的模型 | A | 已完成。接口与字段已确认，所需权限在应用后台核实 |
 | 飞书企业范围与权限 | 准备一个自建应用，完成可信事件发现、管理员确认 tenant key，再做单聊收发 | E | 代码完成；最小权限清单见 `docs/im-channels.md` 4.1，真实租户待验 |
 | 钉钉企业标识和机器人字段 | 保存脱敏的原始事件，确认 CorpId、应用和发送者之间的对应关系 | F | 待准备 |

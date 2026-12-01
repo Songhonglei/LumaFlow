@@ -14,7 +14,7 @@ Reports should include the affected version, reproduction conditions, potential 
 
 ## Supported versions
 
-Only the latest stable version and the default branch are maintained. Security fixes go into subsequent patch releases.
+Luma Flow is in alpha. Security fixes target the default branch. Report the commit or version used when reporting an issue.
 
 ## Deployment responsibility
 

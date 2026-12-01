@@ -27,7 +27,8 @@ import (
 // message. Only the data types of open-dingtalk/dingtalk-stream-sdk-go
 // v0.9.1 are used (payload frames, chatbot callback model): its StreamClient
 // can crash the host process after a pong timeout, cannot be cancelled while
-// dialing and keeps reconnecting after Close (scripts/im-sdk-probe/README.md).
+// dialing and keeps reconnecting after Close. Adapter lifecycle regression
+// tests are in channel_dingtalk_test.go.
 // This adapter owns the connection instead:
 //
 //   - one reader goroutine; writes are serialized; nothing ever sends on a

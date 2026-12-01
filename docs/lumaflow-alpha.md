@@ -1,13 +1,13 @@
-# Luma Flow V0.1 源码启动与接入
+# Luma Flow 资源与业务系统接入
 
 Luma Flow 在 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/releases/tag/v0.4.3) 的执行引擎上增加业务流程设计和工作台。上游及第三方版权见 [LICENSE](../LICENSE) 和 [第三方声明](../THIRD_PARTY_NOTICES.md)。
 
-当前开发版的容器安装及模板使用见 [v0.1.5 自托管快速开始](lumaflow-self-host.md)。
+当前主分支的容器安装及模板使用见 [自托管快速开始](lumaflow-self-host.md)。外部系统主动发起流程见 [Webhook 接入](lumaflow-webhooks.md)。
 
-## 启动业务工作台
+## 开发环境启动
 
 ```bash
-git clone --branch V0.1 https://github.com/Songhonglei/LumaFlow.git
+git clone https://github.com/Songhonglei/LumaFlow.git
 cd LumaFlow
 ```
 
@@ -16,7 +16,7 @@ cd LumaFlow
 3. 设置 `LUMAFLOW_ENABLED=1`。如需使用已配置的其他沙箱，设置 `LUMAFLOW_SANDBOX_ID`。启动服务后使用 `/work/`。平台管理员可以使用 `/studio` 配置底层资产。
 4. 使用两个独立账号验证。负责人创建工作空间并添加成员，配置发起表单及审批人，发布后创建可发起该流程的工作台。
 
-从早期版本升级时，将部署配置中的品牌环境变量前缀改为 `LUMAFLOW_`，再重启服务。已发布版本所引用的旧凭证名称会解析到新环境变量，原有任务及版本可继续读取。
+需要复现旧版时，可检出 [V0.1 源码快照](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1)。升级按 [备份、恢复和升级](lumaflow-self-host.md#备份恢复和升级) 执行。
 
 业务接口位于 `/api/work/v1`，见 [OpenAPI 契约](lumaflow-openapi.yaml)。支持平台签发的登录 Cookie 或现有个人 API Token。Cookie 请求的写操作校验来源。公开部署按实际需求配置统一登录、关闭开放注册并使用 HTTPS。审批人必须是当前工作空间中的具备写权限的成员。
 
@@ -62,7 +62,7 @@ cd LumaFlow
 
 ## 自定义前台
 
-`go run ./cmd/lumaflow-example -platform http://127.0.0.1:18942 -addr 127.0.0.1:18944` 启动独立示例。用实际业务账号登录，选工作空间、工作台和已发布流程。从示例发起后可以在默认工作台审批，并回到示例查看决定和结果。示例的受限代理只转发登录和业务运行请求。
+`go run ./cmd/lumaflow-example -platform http://127.0.0.1:8090 -addr 127.0.0.1:18944` 启动独立示例，打开 [材料提交台](http://127.0.0.1:18944/)。用业务账号登录，选工作空间、工作台和已发布流程。从示例发起后可以在默认工作台审批，并回到示例查看决定和结果。示例的受限代理只转发登录和业务运行请求。
 
 | 接口 | 用途 |
 | --- | --- |

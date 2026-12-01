@@ -37,7 +37,7 @@
 | `scripts/test-install.py` | 本机 | 50 个通过 |
 | `scripts/check-public.py`、`scripts/collect-go-notices.py` | 本机 | 通过（95 个模块） |
 | `govulncheck ./...` | 本机 | 代码不受影响（依赖中 1 个漏洞，未被调用） |
-| SDK 探针 `scripts/im-sdk-probe`：测试与 `govulncheck` | 本机 | 通过；无漏洞 |
+| [当时的 SDK 探针](https://github.com/Songhonglei/LumaFlow/tree/c440e3b12723357813685cfd4a6b31bbf48500a9/scripts/im-sdk-probe) 测试与 `govulncheck` | 本机 | 当时通过 |
 | OpenAPI | 本机 | YAML 可解析；`server.go` 中所有 `/api/notification*`、`/api/bot*` 路由都有条目 |
 | Go 覆盖率门禁、真实浏览器用例、`scan-secrets.sh`、Playwright e2e | — | 未运行：依赖 CI 的 Linux 环境和浏览器，由 PR 的 `platform` 与 `e2e` 工作流执行 |
 
