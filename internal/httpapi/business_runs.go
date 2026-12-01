@@ -224,7 +224,26 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 		return
 	}
 	actor := workActor(c).ID
-	runs, err := h.repo.BusinessRuns(p.ID)
+	var runs []domain.BusinessRun
+	var err error
+	if appID := c.Query("appId"); appID != "" {
+		var flows []string
+		if c.Query("includeTriggered") == "true" {
+			app, appErr := h.repo.BusinessApp(appID)
+			if errors.Is(appErr, gorm.ErrRecordNotFound) || (appErr == nil && app.ProjectID != p.ID) {
+				c.JSON(200, []gin.H{})
+				return
+			}
+			if appErr != nil {
+				workError(c, appErr)
+				return
+			}
+			flows = app.Flows
+		}
+		runs, err = h.repo.BusinessAppRuns(p.ID, appID, flows)
+	} else {
+		runs, err = h.repo.BusinessRuns(p.ID)
+	}
 	if err != nil {
 		workError(c, err)
 		return
@@ -232,9 +251,6 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 	releases := map[string]domain.BusinessRelease{}
 	out := []gin.H{}
 	for _, run := range runs {
-		if appID := c.Query("appId"); appID != "" && run.AppID != appID {
-			continue
-		}
 		release, exists := releases[run.ReleaseID]
 		if !exists {
 			release, err = h.repo.BusinessRelease(run.ReleaseID)
@@ -272,16 +288,17 @@ func businessConnectionRequiresReconciliation(kind string) bool {
 }
 
 type workNodeView struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Type      string   `json:"type"`
-	Status    string   `json:"status"`
-	Attempt   int      `json:"attempt"`
-	CanDecide bool     `json:"canDecide"`
-	Note      string   `json:"note,omitempty"`
-	Receipt   string   `json:"receipt,omitempty"`
-	After     []string `json:"after,omitempty"`
-	Route     string   `json:"route,omitempty"`
+	ID              string                       `json:"id"`
+	Name            string                       `json:"name"`
+	Type            string                       `json:"type"`
+	Status          string                       `json:"status"`
+	Attempt         int                          `json:"attempt"`
+	CanDecide       bool                         `json:"canDecide"`
+	Note            string                       `json:"note,omitempty"`
+	Receipt         string                       `json:"receipt,omitempty"`
+	ExternalReceipt *domain.BusinessAgentReceipt `json:"externalReceipt,omitempty"`
+	After           []string                     `json:"after,omitempty"`
+	Route           string                       `json:"route,omitempty"`
 }
 
 func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool) gin.H {
@@ -313,14 +330,18 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		view := workNodeView{ID: node.ID, Name: node.Name, Type: node.Type, Status: "pending", After: node.After, Route: node.Route}
 		if current := execution.Nodes[node.ID]; current != nil {
 			view.Status, view.Attempt = current.Status, current.Attempt
+			view.ExternalReceipt = current.BusinessReceipt
+			if current.BusinessReceipt != nil {
+				view.Receipt = current.BusinessReceipt.RequestID
+			}
 			if !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && node.Assignee == actor && (run.OwnerID != actor || release.Number == 0) && !reserved[node.ID] {
 				view.CanDecide, canReview = true, true
 			}
 			if current.Status == "failed" {
 				view.Note = "这一步执行失败，请检查输入或联系流程负责人"
-				if note, marker, _ := strings.Cut(current.Error, "\n"); note == business.ConnectionAcceptedNote || note == business.ConnectionFailureNote {
+				if note, marker, _ := strings.Cut(current.Error, "\n"); note == business.ConnectionAcceptedNote || note == business.ConnectionFailureNote || note == business.ConnectionUncertainNote {
 					view.Note = note
-					if node.Type == "external_agent" && (marker == business.ConnectionReceiptPrefix || note == business.ConnectionFailureNote) {
+					if view.Receipt == "" && node.Type == "external_agent" && (marker == business.ConnectionReceiptPrefix || note == business.ConnectionFailureNote) {
 						view.Receipt = workHash(run.EngineID() + "/" + node.ID)
 					}
 				} else if businessConnectionRequiresReconciliation(node.Type) {

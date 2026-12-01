@@ -131,7 +131,11 @@ jobs:
           mkdir "$RUNNER_TEMP/install-test"
           tar -xf "$BUNDLE.tar.gz" -C "$RUNNER_TEMP/install-test"
           cd "$RUNNER_TEMP/install-test/$BUNDLE"
+          COMPOSE_PROJECT_NAME=lumaflow LOOPFORGE_BIND=127.0.0.1 bash scripts/configure.sh
+          # The extracted bundle has no .git. Restore must be able to start only MySQL.
+          bash scripts/lumaflow.sh up -d --wait mysql
           bash scripts/lumaflow.sh install
+          bash scripts/lumaflow.sh install --offline
           curl -fsS http://127.0.0.1:8090/api/health
           python3 "$GITHUB_WORKSPACE/e2e/lumaflow/runtime.py" prepare \
             --platform http://127.0.0.1:8090 --checkpoint "$RUNNER_TEMP/release-checkpoint.json"

@@ -1,6 +1,10 @@
 package business
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"agentflow/internal/domain"
@@ -14,8 +18,11 @@ type scriptConfiguration struct {
 
 const ConnectionAcceptedMarker = "luma-connection-accepted"
 const ConnectionFailureMarker = "luma-connection-failed"
+const ConnectionUncertainMarker = "luma-connection-uncertain"
+const ConnectionJobPrefix = "luma-connection-job:"
 const ConnectionReceiptPrefix = "luma-connection-receipt:"
 const ConnectionFailureNote = "外部 Agent 已报告处理失败"
+const ConnectionUncertainNote = "连接结果待核对，请使用外部请求编号查询业务系统"
 const ConnectionAcceptedNote = "外部服务已受理，结果待核对。请到业务系统确认处理结果"
 
 const legacyAcceptedResponse = `            if response.status == 202:
@@ -35,13 +42,51 @@ const configuredAcceptedResponse = `            if response.status == 202 and no
                 pending_connection()
 `
 
-// ConnectorScript applies the transport fix to previously generated scripts
-// while retaining the release's frozen configuration and credential reference.
+// ExternalAgentScript upgrades the transport of generated external Agent nodes
+// while keeping the release's encoded connection, credentials and mappings.
+func ExternalAgentScript(script string) (string, string, bool) {
+	header, _, _ := strings.Cut(script, "\n")
+	value, ok := strings.CutPrefix(header, "config_b64 = ")
+	if !ok {
+		return script, "", false
+	}
+	encoded, err := strconv.Unquote(value)
+	if err != nil {
+		return script, "", false
+	}
+	body, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return script, "", false
+	}
+	var cfg scriptConfiguration
+	if json.Unmarshal(body, &cfg) != nil || cfg.Node.Type != "external_agent" {
+		return script, "", false
+	}
+	return header + "\n" + nodeScript, cfg.Connection.Name, true
+}
+
+// ConnectorScript retains the legacy 202 fix for non-Agent connectors.
 func ConnectorScript(script string) string {
 	if !strings.HasPrefix(script, "config_b64 = \"") {
 		return script
 	}
 	return strings.Replace(script, legacyAcceptedResponse, acceptedResponse, 1)
+}
+
+var requestIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var externalJobPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+
+// ReadExternalAgentReceipt accepts only the small protocol emitted by the
+// generated script. Endpoint URLs and raw response bodies are never stored.
+func ReadExternalAgentReceipt(line string) (requestID, jobID string) {
+	line = strings.TrimSpace(line)
+	if value, ok := strings.CutPrefix(line, ConnectionReceiptPrefix); ok && requestIDPattern.MatchString(value) {
+		return value, ""
+	}
+	if value, ok := strings.CutPrefix(line, ConnectionJobPrefix); ok && externalJobPattern.MatchString(value) {
+		return "", value
+	}
+	return "", ""
 }
 
 // The script is generated from validated definitions. User inputs and
@@ -136,6 +181,10 @@ def pending_connection():
     print("` + ConnectionAcceptedMarker + `", flush=True)
     raise SystemExit(1)
 
+def uncertain_connection():
+    print("` + ConnectionUncertainMarker + `", flush=True)
+    raise SystemExit(1)
+
 def save_receipt(path, state):
     temporary = path.with_suffix(".tmp")
     with temporary.open("w", encoding="utf-8") as receipt:
@@ -159,13 +208,17 @@ def external_agent(fields):
     print("` + ConnectionReceiptPrefix + `" + request_id, flush=True)
     if path.is_file():
         state = json.loads(path.read_text(encoding="utf-8"))
+    elif "recorded_external_job" in globals():
+        # The platform persisted intent while the script was running. Even if
+        # the execution directory is lost, a stored receipt is lookup-only.
+        state = {"deadline": external_request_started + 900, "jobId": recorded_external_job}
     else:
         state = {"deadline": time.time() + 900}
         save_receipt(path, state)
         try:
-            response, _, http_status = exchange(fields, extra={"Idempotency-Key": request_id}, asynchronous=True)
+            response, _, http_status = exchange(fields, connection.get("method", "POST"), extra={"Idempotency-Key": request_id}, asynchronous=True)
         except (OSError, ValueError):
-            pending_connection()
+            uncertain_connection()
         if http_status != 202:
             state["result"] = response
             save_receipt(path, state)
@@ -178,6 +231,9 @@ def external_agent(fields):
     if "result" in state:
         return state["result"]
     if not state.get("jobId"):
+        uncertain_connection()
+    print("` + ConnectionJobPrefix + `" + state["jobId"], flush=True)
+    if not connection.get("statusEndpoint"):
         pending_connection()
     while time.time() < state["deadline"]:
         try:
@@ -243,7 +299,7 @@ elif kind == "llm":
             raise TypeError()
     except (IndexError, KeyError, TypeError):
         raise ValueError("模型响应缺少文本内容") from None
-elif kind == "external_agent" and connection.get("statusEndpoint"):
+elif kind == "external_agent":
     output = external_agent(fields)
 else:
     output, _, _ = exchange(fields, connection.get("method", "POST"))

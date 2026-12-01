@@ -123,8 +123,25 @@ func (r *BusinessWorkflowRepo) SaveBusinessApp(app domain.BusinessApp) (domain.B
 }
 
 func (r *BusinessWorkflowRepo) BusinessRuns(projectID string) ([]domain.BusinessRun, error) {
+	return r.businessRunList(r.db.Where("project_id = ?", projectID))
+}
+
+func (r *BusinessWorkflowRepo) BusinessAppRuns(projectID, appID string, triggeredFlows []string) ([]domain.BusinessRun, error) {
+	q := r.db.Where("project_id = ?", projectID)
+	if len(triggeredFlows) == 0 {
+		return r.businessRunList(q.Where("app_id = ?", appID))
+	}
+	releases := r.db.Model(&domain.BusinessRelease{}).Select("id").
+		Where("project_id = ? AND number > 0 AND flow_id IN ?", projectID, triggeredFlows)
+	return r.businessRunList(q.Where(
+		"(app_id = ? OR (app_id = '' AND (webhook_id <> '' OR schedule_id <> '') AND release_id IN (?)))",
+		appID, releases,
+	))
+}
+
+func (r *BusinessWorkflowRepo) businessRunList(q *gorm.DB) ([]domain.BusinessRun, error) {
 	var runs []domain.BusinessRun
-	err := r.db.Where("project_id = ?", projectID).Order("created_at DESC").Limit(200).Find(&runs).Error
+	err := q.Order("created_at DESC, id DESC").Limit(200).Find(&runs).Error
 	return runs, err
 }
 

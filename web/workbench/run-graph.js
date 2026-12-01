@@ -26,6 +26,8 @@ export function runGraph(nodes, selected) {
   </div><div class="run-inspect"><div class="run-selected">
     <h3>${e(selected.name)}</h3>${status(selected.status)}
     ${selected.note ? `<p class="muted">${e(selected.note)}</p>` : ""}
+    ${selected.externalReceipt?.connection ? `<p class="muted">连接 ${e(selected.externalReceipt.connection)}</p>` : ""}
+    ${selected.externalReceipt?.jobId ? `<p class="muted document-receipt">外部任务号 <code>${e(selected.externalReceipt.jobId)}</code></p>` : ""}
     ${selected.receipt ? `<p class="muted document-receipt">外部请求编号 <code>${e(selected.receipt)}</code></p>` : ""}
   </div>
   ${selected.canDecide ? `<div class="row">${button("批准","approve",{id:selected.id,kind:"primary",glyph:"check"})}${button("退回","return",{id:selected.id})}</div>` :

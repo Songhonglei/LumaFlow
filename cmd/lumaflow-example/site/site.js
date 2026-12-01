@@ -102,7 +102,7 @@ const statuses = {waiting:"待处理",running:"执行中",succeeded:"已完成",
 async function refresh() {
   const appId = activeApp, projectId = submit.elements.space.value;
   if (!appId) return;
-  const records = await api(prefix + "/runs?" + new URLSearchParams({projectId,appId}));
+  const records = await api(prefix + "/runs?" + new URLSearchParams({projectId,appId,includeTriggered:"true"}));
   if (activeApp !== appId || submit.elements.space.value !== projectId) return;
   taskList.replaceChildren(...(records || []).map(record => {
     const item = document.createElement("li");
@@ -110,7 +110,8 @@ async function refresh() {
     link.type = "button";
     link.textContent = "查看 " + record.name;
     link.addEventListener("click",() => showDetails(record.id).catch(showError));
-    item.append(link, " " + (statuses[record.status] || record.status));
+    const source = record.webhookId ? " · Webhook" : record.scheduleId ? " · 定时发起" : "";
+    item.append(link, " " + (statuses[record.status] || record.status) + source);
     return item;
   }));
 }
@@ -122,7 +123,8 @@ async function showDetails(id) {
   const title = document.createElement("h3");
   title.textContent = record.name;
   const state = document.createElement("p");
-  state.textContent = (statuses[record.status] || record.status) + " · " + record.id;
+  const source = record.webhookId ? "Webhook 发起" : record.scheduleId ? "定时发起" : "";
+  state.textContent = [(statuses[record.status] || record.status),source,record.id].filter(Boolean).join(" · ");
   const actions = (record.decisions || []).map(decision => {
     const item = document.createElement("p");
     item.textContent = (decision.action === "approve" ? "已批准" : "已退回") + " · " + (decision.note || "");

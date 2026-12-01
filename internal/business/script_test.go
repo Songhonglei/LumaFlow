@@ -81,6 +81,8 @@ func TestBusinessConnectorAcceptedResponse(t *testing.T) {
 			if tc.legacy {
 				script = ConnectorScript(header + legacyScript)
 			}
+			script, _, _ = ExternalAgentScript(script)
+			script = "business_run_id = \"test-run\"\n" + script
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			command := exec.CommandContext(ctx, python, "-c", script)
@@ -89,7 +91,7 @@ func TestBusinessConnectorAcceptedResponse(t *testing.T) {
 			out, err := command.CombinedOutput()
 			artifact, readErr := os.ReadFile(filepath.Join(command.Dir, "luma", "result.json"))
 			if tc.path == "/pending" {
-				if err == nil || strings.TrimSpace(string(out)) != ConnectionAcceptedMarker || !os.IsNotExist(readErr) {
+				if err == nil || !strings.Contains(string(out), ConnectionAcceptedMarker+"\n") || !os.IsNotExist(readErr) {
 					t.Fatalf("unexpected pending output=%q, err=%v, artifact=%q, read error=%v", out, err, artifact, readErr)
 				}
 			} else if err != nil || readErr != nil || !bytes.Contains(artifact, []byte(`"checked": true`)) {
@@ -169,6 +171,13 @@ func TestBusinessConnectorResumesReceiptWithoutRepeatingPost(t *testing.T) {
 	ready.Store(true)
 	if output, err := command().CombinedOutput(); err != nil {
 		t.Fatalf("resume: %v: %s", err, output)
+	}
+	// A recovery worker can have the persisted receipt but no execution directory.
+	recreated := command()
+	recreated.Dir = t.TempDir()
+	recreated.Args[2] = "recorded_external_job = \"fixture\"\nexternal_request_started = " + strconv.FormatInt(time.Now().Unix(), 10) + "\n" + script
+	if output, err := recreated.CombinedOutput(); err != nil {
+		t.Fatalf("resume from persisted receipt: %v: %s", err, output)
 	}
 	result, err := os.ReadFile(filepath.Join(workspace, "luma", "review.json"))
 	if err != nil || !bytes.Contains(result, []byte(`"checked": true`)) || posts.Load() != 1 {

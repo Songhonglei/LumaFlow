@@ -94,9 +94,20 @@ func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 	send(http.MethodPost, endpoint, token, "1", input+strings.Repeat(" ", 180*1024), 413)
 
 	run := domain.BusinessRun{ID: "accepted-one", ProjectID: project, WebhookID: id, ReleaseID: release.ID, OwnerID: owner.ID,
-		RequestKey: workHash("webhook/" + id + "/1"), RequestHash: workHash(release.ID + ":" + `{"material":"合成资料"}`)}
+		RequestKey: workHash("webhook/" + id + "/1"), RequestHash: workHash(release.ID + ":" + `{"material":"合成资料"}`), Attempt: 1}
 	if _, err := store.ReserveBusinessRun(run, release.Definition, revision); err != nil {
 		t.Fatal(err)
+	}
+	app := call(owner, http.MethodPost, "/apps", map[string]any{
+		"projectId": project, "name": "含 Webhook 的工作台", "flows": []string{flow.ID},
+	}, 200)
+	endPoint := workAPI + "/runs?projectId=" + project + "&appId=" + app["id"].(string)
+	strict := requestJSONAuthed[[]map[string]any](t, h, owner, http.MethodGet, endPoint, nil, 200)
+	inclusive := requestJSONAuthed[[]map[string]any](t, h, owner, http.MethodGet, endPoint+"&includeTriggered=true", nil, 200)
+	forReviewer := requestJSONAuthed[[]map[string]any](t, h, reviewer, http.MethodGet, endPoint+"&includeTriggered=true", nil, 200)
+	if len(strict) != 0 || len(inclusive) != 1 || len(forReviewer) != 1 ||
+		inclusive[0]["id"] != run.ID || inclusive[0]["webhookId"] != id || inclusive[0]["appId"] != "" {
+		t.Fatalf("unexpected application run scope: strict=%v inclusive=%v reviewer=%v", strict, inclusive, forReviewer)
 	}
 	run.ID = "duplicate"
 	saved, err := store.ReserveBusinessRun(run, release.Definition, revision)

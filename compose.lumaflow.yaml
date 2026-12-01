@@ -1,6 +1,9 @@
 # Source-built business workbench. Use with compose.yaml via scripts/lumaflow.sh.
 services:
+  mysql:
+    image: ${LUMAFLOW_MYSQL_IMAGE:-mysql:8.4}
   artifact-migration:
+    image: ${LUMAFLOW_MYSQL_IMAGE:-mysql:8.4}
     command:
       - mysql -h mysql -u loopforge loopforge < /migrations/042_run_artifacts_content_mediumtext.sql
         && mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql

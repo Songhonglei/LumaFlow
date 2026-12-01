@@ -301,6 +301,10 @@ paths:
         - name: appId
           in: query
           schema: {type: string}
+        - name: includeTriggered
+          in: query
+          schema: {type: boolean, default: false}
+          description: With appId, also lists visible Webhook and scheduled runs for the app's workflows, including older published versions. Their source and empty appId are preserved.
       responses:
         '200':
           description: Visible runs, newest first
@@ -597,7 +601,18 @@ components:
         isOwner: {type: boolean}
         canReview: {type: boolean}
         canRetry: {type: boolean, description: Whether the requester can retry this run from its detail view.}
-        nodes: {type: array, items: {type: object}}
+        nodes:
+          type: array
+          items:
+            type: object
+            properties:
+              receipt: {type: string, description: Stable idempotency key sent to the external Agent.}
+              externalReceipt:
+                type: object
+                properties:
+                  requestId: {type: string}
+                  jobId: {type: string, description: External task ID when the service supplied one.}
+                  connection: {type: string}
         decisions: {type: array, items: {type: object}}
         evidence: {type: array, items: {type: object}}
         documents: {type: array, items: {$ref: '#/components/schemas/Document'}}

@@ -748,13 +748,22 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			}
 			script := node.Script
 			language := node.ScriptLanguage
+			var connectionName string
+			var externalAgent bool
 			if node.Type == "command" {
 				script = node.Command
 				language = "shell"
 			} else if wf.Business {
 				script = business.ConnectorScript(script)
+				script, connectionName, externalAgent = business.ExternalAgentScript(script)
 				if strings.HasPrefix(script, "config_b64 = ") {
 					script = "business_run_id = " + strconv.Quote(runID) + "\n" + script
+				}
+				if externalAgent {
+					if receipt := current.Nodes[node.ID].BusinessReceipt; receipt != nil && receipt.RequestID != "" {
+						script = "recorded_external_job = " + strconv.Quote(receipt.JobID) + "\n" +
+							"external_request_started = " + strconv.FormatInt(receipt.StartedAt, 10) + "\n" + script
+					}
 				}
 			}
 			started := time.Now()
@@ -765,6 +774,19 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			rawOutput, runErr := executeForTargets(current, node.ExecutionScope, func(target executionTarget) (string, error) {
 				bound := bindExecutionTarget(command, target)
 				targetSink := executionTargetSink(sink, target)
+				if externalAgent {
+					forward := targetSink
+					targetSink = func(event domain.TelemetryEvent) {
+						if event.Name == "process.stdout" {
+							key, job := business.ReadExternalAgentReceipt(event.Message)
+							if key != "" || job != "" {
+								e.recordBusinessAgentReceipt(runID, node.ID, executionGeneration, executionAttempt, connectionName, key, job)
+								return
+							}
+						}
+						forward(event)
+					}
+				}
 				scriptAssets := e.resolveRunScriptMCPAssets(current)
 				if execMachine := e.defaultExecutionRunner(current); execMachine != "" {
 					workspace := runnerWorkspaceRel(current, node.ID)
@@ -792,14 +814,12 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 				return sb.Exec(execCtx, scriptSpec, targetSink)
 			})
 			if wf.Business && runErr != nil {
-				lines := "\n" + strings.TrimSpace(rawOutput) + "\n"
 				for _, line := range strings.Split(rawOutput, "\n") {
 					switch strings.TrimSpace(line) {
 					case business.ConnectionAcceptedMarker:
 						runErr = errors.New(business.ConnectionAcceptedNote)
-						if strings.Contains(lines, "\n"+business.ConnectionReceiptPrefix) {
-							runErr = errors.New(business.ConnectionAcceptedNote + "\n" + business.ConnectionReceiptPrefix)
-						}
+					case business.ConnectionUncertainMarker:
+						runErr = errors.New(business.ConnectionUncertainNote)
 					case business.ConnectionFailureMarker:
 						runErr = errors.New(business.ConnectionFailureNote)
 					}
@@ -1184,7 +1204,8 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 		// A connector's response is a deliverable only after it confirms success.
 		// Best-effort recovery can mistake an internal receipt or stale output
 		// for a result when the external outcome is failed or still unknown.
-		if !wf.Business || (!strings.HasPrefix(err.Error(), business.ConnectionAcceptedNote) && err.Error() != business.ConnectionFailureNote) {
+		if !wf.Business || (!strings.HasPrefix(err.Error(), business.ConnectionAcceptedNote) &&
+			err.Error() != business.ConnectionFailureNote && err.Error() != business.ConnectionUncertainNote) {
 			e.freezeAvailableArtifacts(runID, effectiveNode, sb.Workspace(), reported, output)
 		}
 		if ctx.Err() != nil || runtime.IsSandboxInterrupt(err) {
