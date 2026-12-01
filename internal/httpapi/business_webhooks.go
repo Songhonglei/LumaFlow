@@ -21,6 +21,28 @@ import (
 // This delivery route uses a Webhook credential instead of a platform session.
 const workWebhookRoute = workAPI + "/webhooks/:id"
 
+type workWebhookView struct {
+	domain.BusinessWebhook
+	HasKey bool `json:"hasKey"`
+}
+
+func webhookView(hook domain.BusinessWebhook) workWebhookView {
+	return workWebhookView{hook, hook.SecretHash != ""}
+}
+
+func newWebhookKey() (token, hash, hint string) {
+	token = "lfwh_" + rand.Text()
+	return token, workHash(token), token[:9] + "…" + token[len(token)-4:]
+}
+
+func sendWebhookKey(c *gin.Context, status int, hook domain.BusinessWebhook, token string) {
+	c.Header("Cache-Control", "no-store")
+	c.JSON(status, struct {
+		workWebhookView
+		Token string `json:"token,omitempty"`
+	}{webhookView(hook), token})
+}
+
 func (h *businessWorkflowHandlers) listWebhooks(c *gin.Context) {
 	p, ok := h.space(c, c.Param("id"), true)
 	if !ok {
@@ -31,7 +53,40 @@ func (h *businessWorkflowHandlers) listWebhooks(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, hooks)
+	views := make([]workWebhookView, 0, len(hooks))
+	for _, hook := range hooks {
+		views = append(views, webhookView(hook))
+	}
+	c.JSON(http.StatusOK, views)
+}
+
+func (h *businessWorkflowHandlers) webhookDetails(c *gin.Context) {
+	project, ok := h.space(c, c.Param("id"), true)
+	if !ok {
+		return
+	}
+	hook, err := h.repo.BusinessWebhook(c.Param("hookId"))
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	if hook.ProjectID != project.ID {
+		workError(c, gorm.ErrRecordNotFound)
+		return
+	}
+	release, err := h.repo.BusinessRelease(hook.ReleaseID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	fields := release.Definition.Fields
+	if fields == nil {
+		fields = []domain.BusinessField{}
+	}
+	c.JSON(http.StatusOK, struct {
+		workWebhookView
+		Fields []domain.BusinessField `json:"fields"`
+	}{webhookView(hook), fields})
 }
 
 func (h *businessWorkflowHandlers) createWebhook(c *gin.Context) {
@@ -71,20 +126,45 @@ func (h *businessWorkflowHandlers) createWebhook(c *gin.Context) {
 			return
 		}
 	}
-	token := "lfwh_" + rand.Text()
+	token, hash, hint := newWebhookKey()
 	hook := domain.BusinessWebhook{
 		ID: uuid.NewString(), ProjectID: p.ID, Name: name, OwnerID: actor.ID,
-		ReleaseID: release.ID, FlowName: release.Definition.Name, Version: release.Number, SecretHash: workHash(token),
+		ReleaseID: release.ID, FlowName: release.Definition.Name, Version: release.Number,
+		SecretHash: hash, KeyHint: hint, KeyRevision: 1,
 	}
 	if err := h.repo.CreateBusinessWebhook(&hook); err != nil {
 		workError(c, err)
 		return
 	}
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusCreated, struct {
-		domain.BusinessWebhook
-		Token string `json:"token"`
-	}{hook, token})
+	sendWebhookKey(c, http.StatusCreated, hook, token)
+}
+
+func (h *businessWorkflowHandlers) changeWebhookKey(c *gin.Context) {
+	project, ok := h.space(c, c.Param("id"), true)
+	if !ok {
+		return
+	}
+	var req struct {
+		Action   string `json:"action"`
+		Revision *int   `json:"revision"`
+	}
+	if !workBind(c, &req) {
+		return
+	}
+	if req.Revision == nil || *req.Revision < 0 || (req.Action != "issue" && req.Action != "revoke") {
+		workAbort(c, http.StatusBadRequest, "请选择密钥操作并提供当前版本")
+		return
+	}
+	var token, hash, hint string
+	if req.Action == "issue" {
+		token, hash, hint = newWebhookKey()
+	}
+	hook, err := h.repo.SetBusinessWebhookKey(project.ID, c.Param("hookId"), *req.Revision, hash, hint)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	sendWebhookKey(c, http.StatusOK, hook, token)
 }
 
 func (h *businessWorkflowHandlers) disableWebhook(c *gin.Context) {
@@ -142,7 +222,7 @@ func (h *businessWorkflowHandlers) deliverWebhook(c *gin.Context) {
 		workAbort(c, http.StatusBadRequest, "请提交包含 input 对象的 JSON")
 		return
 	}
-	if run, ok := h.acceptBusinessRun(c, "", hook.ID, release, hook.OwnerID, req.Input); ok {
+	if run, ok := h.acceptBusinessRun(c, "", release, hook.OwnerID, req.Input, &hook); ok {
 		c.JSON(http.StatusAccepted, gin.H{"id": run.ID})
 	}
 }

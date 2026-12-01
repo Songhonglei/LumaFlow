@@ -48,6 +48,59 @@ paths:
                       token: {type: string}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/webhooks/{webhookId}:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/webhookPath'
+    get:
+      operationId: getWebhook
+      responses:
+        '200':
+          description: Masked key metadata and input fields from this webhook's pinned release.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    required: [fields]
+                    properties:
+                      fields: {type: array, items: {$ref: '#/components/schemas/Field'}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/webhooks/{webhookId}/key:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/webhookPath'
+    post:
+      operationId: changeWebhookKey
+      description: Revoke the current key immediately or issue a new key after revocation. Neither action changes the endpoint nor the pinned release.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, revision]
+              properties:
+                action: {type: string, enum: [revoke, issue]}
+                revision: {type: integer, minimum: 0, description: Latest keyRevision from the Webhook}
+      responses:
+        '200':
+          description: Updated metadata. Only issuance returns a new token.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    properties:
+                      token: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '410': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/webhooks/{webhookId}/disable:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -319,7 +372,7 @@ components:
   schemas:
     Webhook:
       type: object
-      required: [id, projectId, name, releaseId, flowName, version, ownerId, disabled, createdAt]
+      required: [id, projectId, name, releaseId, flowName, version, ownerId, disabled, createdAt, hasKey, keyRevision]
       properties:
         id: {type: string, format: uuid}
         projectId: {type: string}
@@ -329,6 +382,9 @@ components:
         version: {type: integer, minimum: 1}
         ownerId: {type: integer}
         disabled: {type: boolean}
+        hasKey: {type: boolean}
+        keyHint: {type: string, description: Masked prefix and suffix for a key issued with display metadata}
+        keyRevision: {type: integer, minimum: 0}
         createdAt: {type: string, format: date-time}
     Field:
       type: object

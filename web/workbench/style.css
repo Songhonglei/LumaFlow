@@ -300,8 +300,12 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .member-table { table-layout:fixed; }
 .member-table :is(th,td):last-child:not([colspan]) { inline-size:32%; }
 .member-table td { color:var(--sub); }
-.webhook-table { min-inline-size:32rem; }
-.webhook-table td:last-child { inline-size:11rem; }
+.webhook-table { min-inline-size:42rem; }
+.webhook-table td:last-child { inline-size:17rem; }
+.webhook-table td:last-child .button { white-space:nowrap; }
+.webhook-fields { margin-block:8px 14px; border:1px solid var(--line); }
+.webhook-fields :is(th,td) { padding:8px 7px; }
+.webhook-fields td:last-child { white-space:nowrap; }
 .webhook-copy-status:empty { display:none; }
 .override-row { padding:8px 0; border-top:1px solid var(--line); }
 .override-row .field { margin-block:5px; }

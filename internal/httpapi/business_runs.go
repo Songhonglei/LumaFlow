@@ -103,12 +103,12 @@ func (h *businessWorkflowHandlers) testFlow(c *gin.Context) {
 
 func (h *businessWorkflowHandlers) createRun(c *gin.Context, appID string, release domain.BusinessRelease, input map[string]any) {
 	actor := workActor(c)
-	if run, ok := h.acceptBusinessRun(c, appID, "", release, actor.ID, input); ok {
+	if run, ok := h.acceptBusinessRun(c, appID, release, actor.ID, input, nil); ok {
 		c.JSON(202, h.runDetail(run, release, actor.ID, false))
 	}
 }
 
-func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID, webhookID string, release domain.BusinessRelease, ownerID int64, input map[string]any) (domain.BusinessRun, bool) {
+func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID string, release domain.BusinessRelease, ownerID int64, input map[string]any, webhook *domain.BusinessWebhook) (domain.BusinessRun, bool) {
 	values, err := business.ValidateInput(release.Definition, input)
 	if err != nil {
 		workAbort(c, 400, err.Error())
@@ -120,7 +120,10 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID, webh
 		return domain.BusinessRun{}, false
 	}
 	keyScope := fmt.Sprintf("%s/%s/%d/", release.ProjectID, appID, ownerID)
-	if webhookID != "" {
+	var webhookID string
+	var webhookKeyRevision int
+	if webhook != nil {
+		webhookID, webhookKeyRevision = webhook.ID, webhook.KeyRevision
 		keyScope = "webhook/" + webhookID + "/"
 	}
 	data, _ := json.Marshal(values)
@@ -128,7 +131,7 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID, webh
 		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, WebhookID: webhookID, ReleaseID: release.ID, OwnerID: ownerID,
 		RequestKey:  workHash(keyScope + requestKey),
 		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values,
-	}, release.Definition)
+	}, release.Definition, webhookKeyRevision)
 	if err != nil {
 		if webhookID != "" && errors.Is(err, repo.ErrBusinessRevision) {
 			workAbort(c, 409, "此提交编号已用于不同的流程输入")

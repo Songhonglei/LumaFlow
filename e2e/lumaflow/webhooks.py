@@ -21,28 +21,45 @@ def verify_webhook(owner, reviewer, base, project, output):
     trigger.click()
     dialog(owner).get_by_label("名称").fill("月末批次")
     dialog(owner).get_by_label("流程版本").select_option(label=flow_name + " · v1")
-    dialog(owner).get_by_role("button", name="创建", exact=True).click()
+    manage = base + API + "/spaces/" + project + "/webhooks"
+    with owner.expect_response(lambda response: response.url == manage and response.request.method == "POST") as response:
+        dialog(owner).get_by_role("button", name="创建", exact=True).click()
+    token = response.value.json()["token"]
     expect(dialog(owner)).to_have_accessible_name("Webhook 已创建")
     url = dialog(owner).get_by_label("接入地址").input_value()
-    token = dialog(owner).get_by_label("密钥").input_value()
     assert url.startswith(base + API + "/webhooks/") and token.startswith("lfwh_")
+    assert token not in owner.content()
+    owner.evaluate("""expected => {
+        navigator.clipboard.writeText = async text => {
+            if (text !== expected) throw new Error("unexpected clipboard content");
+        };
+    }""", token)
+    dialog(owner).get_by_role("button", name="复制完整密钥", exact=True).click()
+    expect(dialog(owner).get_by_role("status")).to_have_text("已复制")
     hook_id = url.rsplit("/", 1)[1]
     dialog(owner).get_by_role("button", name="完成", exact=True).click()
     expect(trigger).to_be_focused()
     row = owner.get_by_role("row").filter(has_text="月末批次")
     expect(row).to_contain_text("已启用")
-    row.get_by_role("button", name="接入地址").click()
+    expect(row).to_contain_text(token[:9] + "…" + token[-4:])
+    row.get_by_role("button", name="接入配置").click()
     expect(dialog(owner).get_by_label("接入地址")).to_have_value(url)
-    expect(dialog(owner).get_by_label("密钥")).to_have_count(0)
+    assert set(json.loads(dialog(owner).get_by_label("请求示例").input_value())["input"]) == {"period", "entity", "file"}
+    expect(dialog(owner).get_by_role("row").filter(has_text="period")).to_contain_text("必填")
+    assert token not in owner.content()
+    owner.screenshot(path=output / "Webhook接入配置.png", animations="disabled")
     dialog(owner).get_by_role("button", name="完成", exact=True).click()
     owner.screenshot(path=output / "触发器-PC.png", animations="disabled")
     assert not any("token" in hook for hook in get(owner, base, API + "/spaces/" + project + "/webhooks"))
 
     flow = next(flow for flow in get(owner, base, API + "/flows?projectId=" + project) if flow["name"] == flow_name)
     flow["nodes"][0]["name"] += "（新版）"
+    flow["fields"].append({"key": "cost_center", "label": "成本中心", "type": "text", "required": False})
     saved = post(owner, base, API + "/flows", flow)
     release = post(owner, base, API + "/flows/" + flow["id"] + "/publish", {"revision": saved["revision"]})
     assert release["number"] == 2
+    details = get(owner, base, API + "/spaces/" + project + "/webhooks/" + hook_id)
+    assert details["version"] == 1 and {f["key"] for f in details["fields"]} == {"period", "entity", "file"}
 
     event = str(uuid.uuid4())
     values = {"period": "2026-10-31", "entity": "合成主体",
@@ -74,14 +91,31 @@ def verify_webhook(owner, reviewer, base, project, output):
     evidence = get(owner, base, run["evidence"][0]["url"])
     assert evidence["exceptions"] == [{"subject": "A", "account": "1001", "balance": "-2.50", "line": 2}]
 
+    row.get_by_role("button", name="作废密钥").click()
+    expect(dialog(owner)).to_contain_text("现有密钥会立即失效")
+    dialog(owner).get_by_role("button", name="作废密钥", exact=True).click()
+    expect(row).to_contain_text("待生成密钥")
+    deliver(values, code=401)
+    row.get_by_role("button", name="生成密钥").click()
+    with owner.expect_response(lambda response: response.url == manage + "/" + hook_id + "/key") as response:
+        dialog(owner).get_by_role("button", name="生成密钥", exact=True).click()
+    new_token = response.value.json()["token"]
+    expect(dialog(owner)).to_have_accessible_name("密钥已生成")
+    expect(dialog(owner).get_by_label("接入地址")).to_have_value(url)
+    assert new_token != token and new_token not in owner.content()
+    dialog(owner).get_by_role("button", name="完成", exact=True).click()
+    expect(row).to_contain_text(new_token[:9] + "…" + new_token[-4:])
+    deliver(values, code=401)
+    assert deliver(values, credential=new_token)["id"] == run_id
+
     row.get_by_role("button", name="停用").click()
     expect(dialog(owner)).to_contain_text("已发起的任务会继续运行")
     dialog(owner).get_by_role("button", name="停用", exact=True).click()
     expect(row).to_contain_text("已停用")
-    deliver(values, code=410, key=str(uuid.uuid4()))
+    deliver(values, code=410, key=str(uuid.uuid4()), credential=new_token)
     open_inbox(reviewer, project, flow_name)
     expect(reviewer.get_by_text("Webhook 发起", exact=False)).to_be_visible()
     decide_ui(reviewer, "批准", "Webhook 月末批次已复核")
     result = wait_run(owner, base, run_id, {"succeeded"})
     assert result["decisions"][0]["note"] == "Webhook 月末批次已复核"
-    print("Webhook：配置、16 次并发去重、旧版本锁定、停用、既有任务审批及对账结果回查通过")
+    print("Webhook：入参契约、掩码、原址换发、并发去重、停用、既有任务审批及对账结果回查通过")

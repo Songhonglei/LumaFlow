@@ -262,41 +262,113 @@ function flowsPage() {
 }
 
 const webhooksPath = projectID => "/spaces/" + path(projectID) + "/webhooks";
+const webhookCopy = (id,label) => `<button type="button" class="button text" data-copy="${id}">${label}</button>`;
+const webhookCopyStatus = '<p role="status" class="muted webhook-copy-status"></p>';
+const webhookReadonly = 'readonly autocomplete="off" spellcheck="false"';
+const webhookFieldTypes = {text:"文本",number:"数字",date:"日期",boolean:"是／否",enum:"选项",attachment:"文本附件"};
+const webhookExamples = {text:"示例",number:0,date:"2026-01-31",boolean:false,attachment:{name:"sample.txt",text:"示例内容"}};
 
 function webhooksPage() {
   const published = state.flows.some(flow => flow.version > 0);
   const rows = state.webhooks.map(hook => `<tr>
     <th scope="row">${e(hook.name)}</th><td>${e(hook.flowName)} · v${e(hook.version)}</td>
-    <td><span class="status" data-status="${hook.disabled ? "disabled" : "succeeded"}">${hook.disabled ? "已停用" : "已启用"}</span></td>
-    <td>${hook.disabled ? "—" : `<div class="row">${button("接入地址","webhook-address",{id:hook.id,kind:"text"})}
-      ${button("停用","disable-webhook",{id:hook.id,kind:"text"})}</div>`}</td>
+    <td>${hook.keyHint ? `<code>${e(hook.keyHint)}</code>` : (hook.hasKey ? "旧密钥" : "已作废")}</td>
+    <td><span class="status" data-status="${!hook.disabled && hook.hasKey ? "succeeded" : "disabled"}">${hook.disabled ? "已停用" : hook.hasKey ? "已启用" : "待生成密钥"}</span></td>
+    <td><div class="row">${button("接入配置","webhook-address",{id:hook.id,kind:"text"})}
+      ${hook.disabled ? "" : button(hook.hasKey ? "作废密钥" : "生成密钥",hook.hasKey ? "revoke-webhook-key" : "issue-webhook-key",{id:hook.id,kind:"text"})
+        + button("停用","disable-webhook",{id:hook.id,kind:"text"})}</div></td>
   </tr>`).join("");
   return heading("触发器","",button("新建 Webhook","new-webhook",{kind:"primary",glyph:"plus",extra:published ? "" : "disabled"}))
     + `<section class="panel member-list" role="region" aria-label="Webhook 列表" tabindex="0">
-    ${rows ? `<table class="webhook-table"><thead><tr><th scope="col">名称</th><th scope="col">流程版本</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+    ${rows ? `<table class="webhook-table"><thead><tr><th scope="col">名称</th><th scope="col">流程版本</th><th scope="col">密钥</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
     <tbody>${rows}</tbody></table>` : empty("还没有 Webhook", published ? "" : "发布流程后即可新建 Webhook。")}</section>`;
 }
 
-function webhookDetails(id, token = "") {
+function webhookAddress(id) {
   const endpoint = new URL("/api/work/v1/webhooks/" + path(id),location.origin).href;
-  const readonly = 'readonly autocomplete="off" spellcheck="false"';
-  const copy = (id, label) => `<button type="button" class="button text" data-copy="${id}">${label}</button>`;
-  return field("webhook-address","接入地址",{value:endpoint,extra:readonly}) + copy("webhook-address","复制地址")
-    + (token ? field("webhook-secret","密钥",{value:token,extra:readonly,help:"密钥只显示一次，请保存到发送方的凭据配置中。"})
-      + copy("webhook-secret","复制密钥") : "") + '<p role="status" class="muted webhook-copy-status"></p>';
+  return field("webhook-address","接入地址",{value:endpoint,extra:webhookReadonly}) + webhookCopy("webhook-address","复制地址");
 }
 
-function bindWebhookDetails(item) {
+function bindWebhookDetails(item, token) {
+  const message = item.querySelector(".webhook-copy-status");
   item.querySelectorAll("[data-copy]").forEach(button => button.addEventListener("click",async () => {
     const input = item.querySelector("#" + button.dataset.copy);
-    const message = item.querySelector(".webhook-copy-status");
-    try { await navigator.clipboard.writeText(input.value); message.textContent = "已复制"; }
-    catch { input.select(); message.textContent = "已选中，请手动复制"; }
+    try { await navigator.clipboard.writeText(input ? input.value : token); message.textContent = "已复制"; }
+    catch {
+      input?.select();
+      message.textContent = input ? "已选中，请手动复制" : "复制失败，请允许剪贴板访问后重试。";
+    }
   }));
   item.querySelector("#webhook-address").focus();
 }
 
+function showIssuedWebhookKey(form, item, hook, token, title) {
+  item.querySelector("#dialog-title").textContent = title;
+  form.innerHTML = webhookAddress(hook.id) + `<p>密钥 <code>${e(hook.keyHint)}</code></p>
+    <p class="muted">完整密钥仅能在此处复制，请保存到发送方的凭据配置。</p>`
+    + webhookCopy("webhook-token","复制完整密钥") + webhookCopyStatus
+    + '<div class="row end"><button class="button primary" type="button" data-done>完成</button></div>';
+  form.querySelector("[data-done]").addEventListener("click",() => item.close());
+  bindWebhookDetails(item,token);
+}
+
+function openWebhookDetails(id) {
+  const hook = state.webhooks.find(item => item.id === id);
+  const item = dialog("接入配置",'<div class="webhook-contract" role="status">正在加载</div>',"完成",() => {});
+  item.querySelector("[data-close]").remove();
+  const body = item.querySelector(".webhook-contract");
+  request(webhooksPath(hook.projectId) + "/" + path(id)).then(details => {
+    if (!item.open) return;
+    const fields = details.fields;
+    const rows = fields.map(field => `<tr><th scope="row">${e(field.label)}</th><td><code>${e(field.key)}</code></td>
+      <td>${e(webhookFieldTypes[field.type])}${field.type === "enum" ? `<div class="muted">${e(field.options.join("、"))}</div>` : ""}</td>
+      <td>${field.required ? "必填" : "选填"}</td></tr>`).join("");
+    const input = Object.fromEntries(fields.map(field => [field.key,field.type === "enum" ? field.options[0] : webhookExamples[field.type]]));
+    body.removeAttribute("role");
+    body.innerHTML = webhookAddress(id) + `<p class="muted">用 POST 发起 ${e(details.flowName)} · v${e(details.version)}。请求头需带 Bearer 密钥和 Idempotency-Key。同一批次重试沿用原编号。</p>
+      <h3>入参</h3>${rows ? `<table class="webhook-fields"><thead><tr><th scope="col">字段</th><th scope="col">字段键</th>
+        <th scope="col">类型</th><th scope="col">要求</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">该流程无需填写入参。</p>'}`
+      + field("webhook-example","请求示例",{type:"textarea",value:JSON.stringify({input},null,2),extra:webhookReadonly+' rows="5"'})
+      + webhookCopy("webhook-example","复制请求示例") + webhookCopyStatus;
+    bindWebhookDetails(item);
+  }).catch(error => {
+    body.textContent = error.message;
+    body.setAttribute("role","alert");
+  });
+}
+
+function changeWebhookKey(id, issue) {
+  if (issue && !navigator.clipboard) {
+    setNotice("","请通过 HTTPS 或本机地址打开工作台后生成密钥。");
+    return;
+  }
+  const hook = state.webhooks.find(item => item.id === id);
+  const title = issue ? "生成密钥" : "作废密钥";
+  dialog(title,issue ? "<p>新密钥仅在生成后可复制。接入地址保持不变。</p>"
+    : "<p>现有密钥会立即失效，已发起的任务会继续运行。重新生成密钥后，发送方需要更新凭据。</p>",title,async (form,item) => {
+    const {token,...updated} = await request(webhooksPath(hook.projectId) + "/" + path(id) + "/key","POST",{
+      action:issue ? "issue" : "revoke",revision:hook.keyRevision,
+    });
+    if (state.view === "webhooks" && state.space?.id === hook.projectId) {
+      state.webhooks = state.webhooks.map(hook => hook.id === id ? updated : hook);
+      render();
+      item.addEventListener("close",() => {
+        app.querySelector(`[data-action="webhook-address"][data-id="${CSS.escape(id)}"]`)?.focus();
+      },{once:true});
+      if (!issue) setNotice("密钥已作废");
+    }
+    if (issue) {
+      showIssuedWebhookKey(form,item,updated,token,"密钥已生成");
+      return false;
+    }
+  },{blockDismissWhileSubmitting:true});
+}
+
 function newWebhook() {
+  if (!navigator.clipboard) {
+    setNotice("","请通过 HTTPS 或本机地址打开工作台后新建 Webhook。");
+    return;
+  }
   const projectID = state.space.id;
   const options = opt("","请选择","") + state.flows.filter(flow => flow.version > 0)
     .map(flow => opt(flow.id + "-v" + flow.version,flow.name + " · v" + flow.version)).join("");
@@ -314,10 +386,7 @@ function newWebhook() {
         app.querySelector('[data-action="new-webhook"]')?.focus();
       },{once:true});
     }
-    item.querySelector("#dialog-title").textContent = "Webhook 已创建";
-    form.innerHTML = webhookDetails(hook.id,token) + '<div class="row end"><button class="button primary" type="button" data-done>完成</button></div>';
-    form.querySelector("[data-done]").addEventListener("click",() => item.close());
-    bindWebhookDetails(item);
+    showIssuedWebhookKey(form,item,hook,token,"Webhook 已创建");
     return false;
   },{blockDismissWhileSubmitting:true});
 }
@@ -905,11 +974,9 @@ const actions = {
   "template-flow": chooseFlowTemplate,
   "new-webhook": newWebhook,
   "disable-webhook": disableWebhook,
-  "webhook-address": id => {
-    const item = dialog("接入地址",webhookDetails(id),"完成",() => {});
-    item.querySelector("[data-close]").remove();
-    bindWebhookDetails(item);
-  },
+  "webhook-address": openWebhookDetails,
+  "revoke-webhook-key": id => changeWebhookKey(id,false),
+  "issue-webhook-key": id => changeWebhookKey(id,true),
   "edit-flow": id => openFlowEditor(structuredClone(state.flows.find(item => item.id === id))),
   "save-flow": async () => { await saveDraft(); await refreshLists(); render(); setNotice("草稿已保存"); },
   publish: async () => {

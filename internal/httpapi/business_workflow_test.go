@@ -168,10 +168,10 @@ func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 		ID: "review-run", ProjectID: project, AppID: appID, ReleaseID: first.ID, OwnerID: owner.ID,
 		RequestKey: "review-key", RequestHash: "review-request", Attempt: 1, Input: map[string]any{"materials": "合成资料"},
 	}
-	if _, err := store.ReserveBusinessRun(run, first.Definition); err != nil {
+	if _, err := store.ReserveBusinessRun(run, first.Definition, 0); err != nil {
 		t.Fatal(err)
 	}
-	again, err := store.ReserveBusinessRun(run, first.Definition)
+	again, err := store.ReserveBusinessRun(run, first.Definition, 0)
 	if err != nil || again.ID != run.ID {
 		t.Fatalf("reused request did not return the original run: %s, %v", again.ID, err)
 	}
@@ -218,7 +218,7 @@ func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 	_, err = store.ReserveBusinessRun(domain.BusinessRun{
 		ID: "revoked-run", ProjectID: project, AppID: appID, ReleaseID: first.ID, OwnerID: owner.ID,
 		RequestKey: "revoked-key", RequestHash: "revoked-request", Attempt: 1,
-	}, first.Definition)
+	}, first.Definition, 0)
 	if !errors.Is(err, repo.ErrBusinessResource) {
 		t.Fatalf("revoked resource must block new runs: %v", err)
 	}

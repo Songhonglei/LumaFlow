@@ -61,10 +61,17 @@ func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 	call(owner, http.MethodPost, hooks, map[string]string{"name": "缺少发布版本"}, 400)
 	created := call(owner, http.MethodPost, hooks, newHook, 201)
 	id, token := created["id"].(string), created["token"].(string)
+	revision := int(created["keyRevision"].(float64))
 	list := requestJSONAuthed[[]map[string]any](t, h, owner, http.MethodGet, workAPI+hooks, nil, 200)
 	if len(list) != 1 || list[0]["id"] != id || list[0]["token"] != nil || list[0]["secretHash"] != nil {
 		t.Fatal("unexpected webhook listing or credentials exposed")
 	}
+	details := call(owner, http.MethodGet, hooks+"/"+id, nil, 200)
+	if details["token"] != nil || details["keyHint"] != token[:9]+"…"+token[len(token)-4:] ||
+		details["fields"].([]any)[0].(map[string]any)["key"] != "material" {
+		t.Fatal("webhook details must contain the published fields and only a masked key")
+	}
+	call(reviewer, http.MethodGet, hooks+"/"+id, nil, 403)
 	endpoint := workAPI + "/webhooks/" + id
 	send := func(method, path, credential, key, body string, want int) {
 		t.Helper()
@@ -88,15 +95,37 @@ func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 
 	run := domain.BusinessRun{ID: "accepted-one", ProjectID: project, WebhookID: id, ReleaseID: release.ID, OwnerID: owner.ID,
 		RequestKey: workHash("webhook/" + id + "/1"), RequestHash: workHash(release.ID + ":" + `{"material":"合成资料"}`)}
-	if _, err := store.ReserveBusinessRun(run, release.Definition); err != nil {
+	if _, err := store.ReserveBusinessRun(run, release.Definition, revision); err != nil {
 		t.Fatal(err)
 	}
 	run.ID = "duplicate"
-	saved, err := store.ReserveBusinessRun(run, release.Definition)
+	saved, err := store.ReserveBusinessRun(run, release.Definition, revision)
 	if err != nil || saved.ID != "accepted-one" {
 		t.Fatalf("unexpected duplicate reservation: %s, %v", saved.ID, err)
 	}
 	send(http.MethodPost, endpoint, token, "1", `{"input":{"material":"变更资料"}}`, 409)
+	keyPath := hooks + "/" + id + "/key"
+	revoke := map[string]any{"action": "revoke", "revision": revision}
+	call(reviewer, http.MethodPost, keyPath, revoke, 403)
+	call(outsider, http.MethodPost, "/spaces/"+other+"/webhooks/"+id+"/key", revoke, 404)
+	revoked := call(owner, http.MethodPost, keyPath, revoke, 200)
+	if revoked["hasKey"] != false || revoked["keyHint"] != nil || revoked["token"] != nil {
+		t.Fatal("revocation must remove credential metadata and withhold the old token")
+	}
+	send(http.MethodPost, endpoint, token, "1", input, 401)
+	call(owner, http.MethodPost, keyPath, revoke, 409)
+	issue := map[string]any{"action": "issue", "revision": int(revoked["keyRevision"].(float64))}
+	reissued := call(owner, http.MethodPost, keyPath, issue, 200)
+	newToken := reissued["token"].(string)
+	if reissued["id"] != id || reissued["releaseId"] != release.ID || newToken == token {
+		t.Fatal("reissue must replace only the key")
+	}
+	call(owner, http.MethodPost, keyPath, issue, 409)
+	if _, err := store.ReserveBusinessRun(run, release.Definition, revision); !errors.Is(err, repo.ErrBusinessWebhookKey) {
+		t.Fatalf("a delivery authenticated before revocation must recheck its key: %v", err)
+	}
+	revision = int(reissued["keyRevision"].(float64))
+	send(http.MethodPost, endpoint, newToken, "1", `{"input":{"material":"变更资料"}}`, 409)
 	call(outsider, http.MethodPost, "/spaces/"+other+"/webhooks/"+id+"/disable", map[string]any{}, 404)
 	sendDisable := func() {
 		t.Helper()
@@ -115,8 +144,9 @@ func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 	}
 	sendDisable()
 	sendDisable()
-	send(http.MethodPost, endpoint, token, "new-event", input, 410)
-	if _, err := store.ReserveBusinessRun(run, release.Definition); !errors.Is(err, repo.ErrBusinessWebhookDisabled) {
+	send(http.MethodPost, endpoint, newToken, "new-event", input, 410)
+	call(owner, http.MethodPost, keyPath, map[string]any{"action": "revoke", "revision": revision}, 410)
+	if _, err := store.ReserveBusinessRun(run, release.Definition, revision); !errors.Is(err, repo.ErrBusinessWebhookDisabled) {
 		t.Fatalf("revocation check at reservation: %v", err)
 	}
 	if _, err := store.BusinessRun("accepted-one"); err != nil {
@@ -131,4 +161,17 @@ func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 	restricted := call(outsider, http.MethodPost, hooks, newHook, 201)
 	setRole("viewer")
 	send(http.MethodPost, workAPI+"/webhooks/"+restricted["id"].(string), restricted["token"].(string), "new-event", input, 403)
+
+	legacy := domain.BusinessWebhook{ID: "legacy", ProjectID: project, Name: "旧入口", ReleaseID: release.ID,
+		FlowName: release.Definition.Name, Version: release.Number, OwnerID: owner.ID, SecretHash: workHash("lfwh_legacy")}
+	if err := store.CreateBusinessWebhook(&legacy); err != nil {
+		t.Fatal(err)
+	}
+	legacyDetails := call(owner, http.MethodGet, hooks+"/legacy", nil, 200)
+	if legacyDetails["hasKey"] != true || legacyDetails["keyHint"] != nil || legacyDetails["keyRevision"] != float64(0) {
+		t.Fatal("legacy credentials should stay valid without a display hint")
+	}
+	send(http.MethodPost, workAPI+"/webhooks/legacy", "lfwh_legacy", "", input, 400)
+	call(owner, http.MethodPost, hooks+"/legacy/key", map[string]any{"action": "revoke", "revision": 0}, 200)
+	send(http.MethodPost, workAPI+"/webhooks/legacy", "lfwh_legacy", "accept", input, 401)
 }
