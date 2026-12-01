@@ -4,12 +4,12 @@
 
 ## 快速开始
 
-准备 Linux、运行中的 Docker Engine、Docker Compose v2 和 Python 3。从[发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2)下载 `lumaflow-v0.2.0-alpha.2.tar.gz` 和 `SHA256SUMS`。 [完整依赖](lumaflow-dependencies.md)
+准备 Linux、运行中的 Docker Engine、Docker Compose v2 和 Python 3。从[发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3)下载 `lumaflow-v0.2.0-alpha.3.tar.gz` 和 `SHA256SUMS`。 [完整依赖](lumaflow-dependencies.md)
 
 ```sh
 sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.2.tar.gz
-cd lumaflow-v0.2.0-alpha.2
+tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
+cd lumaflow-v0.2.0-alpha.3
 bash scripts/lumaflow.sh install
 ```
 
@@ -34,7 +34,7 @@ bash scripts/lumaflow.sh stop
 
 ## 镜像拉取失败时
 
-安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。以下 `--offline` 用于含本次修复的安装包，已发布的 `alpha.2` 备用命令见恢复章节。
+安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。从 `v0.2.0-alpha.3` 起可用 `--offline`。旧版备用命令见恢复章节。
 
 ```sh
 platform_image="$(cat .lumaflow-image)"
@@ -83,7 +83,7 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 
 ## English quick start
 
-Install Docker Engine, Docker Compose v2, and Python 3 on Linux. Download the [release bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2), verify its checksum, and run `bash scripts/lumaflow.sh install` from the extracted directory. [Dependencies](lumaflow-dependencies.md)
+Install Docker Engine, Docker Compose v2, and Python 3 on Linux. Download the [release bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3), verify its checksum, and run `bash scripts/lumaflow.sh install` from the extracted directory. [Dependencies](lumaflow-dependencies.md)
 
 1. Open [the workbench](http://127.0.0.1:8090/work/) and create the administrator account on a fresh database. Create a second account for review in a separate browser session.
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.

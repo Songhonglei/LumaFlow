@@ -28,7 +28,7 @@ services:
       args:
         LOOPFORGE_COMMIT: ${LOOPFORGE_COMMIT:-}
         LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}
-        LOOPFORGE_RELEASE_VERSION: v0.2.0-alpha.2
+        LOOPFORGE_RELEASE_VERSION: v0.2.0-alpha.3
         CODEBUDDY_PACKAGE: ${CODEBUDDY_PACKAGE-}
     environment:
       AGENTFLOW_ISOLATED_IMAGE: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}
