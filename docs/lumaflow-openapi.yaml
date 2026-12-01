@@ -244,6 +244,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '413': {$ref: '#/components/responses/Problem'}
   /runs/{runId}:
     parameters:
       - $ref: '#/components/parameters/run'
@@ -295,6 +296,7 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/Run'}
         '409': {$ref: '#/components/responses/Problem'}
+        '413': {$ref: '#/components/responses/Problem'}
   /runs/{runId}/retry:
     parameters:
       - $ref: '#/components/parameters/run'
@@ -426,7 +428,7 @@ components:
         options: {type: array, items: {type: string}}
     Input:
       type: object
-      description: Keys are taken from the selected published workflow form. For a text attachment use an object with name and text fields.
+      description: Keys come from the published workflow form. Attachments are objects with name and text fields. Use UTF-8 text or CSV, up to 64 KiB per file. The request body limit is 180 KiB.
       additionalProperties:
         type: [string, number, boolean, object, 'null']
     Run:
@@ -444,6 +446,7 @@ components:
         ownerId: {type: integer}
         isOwner: {type: boolean}
         canReview: {type: boolean}
+        canRetry: {type: boolean, description: Whether the requester can retry this run from its detail view.}
         nodes: {type: array, items: {type: object}}
         decisions: {type: array, items: {type: object}}
         evidence: {type: array, items: {type: object}}

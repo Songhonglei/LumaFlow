@@ -354,7 +354,7 @@ type runRow struct {
 	AdmissionState     string     `gorm:"column:admission_state;size:32"`
 	QueueEntered       *time.Time `gorm:"column:queue_entered_at;index:idx_runs_quota_bucket,priority:3"`
 	Revision           int        `gorm:"column:revision"`
-	Input              string     `gorm:"column:input;type:text"`
+	Input              string     `gorm:"column:input;type:mediumtext"`
 	HumanContext       string     `gorm:"column:human_context;type:text"`
 	CancelRequested    bool       `gorm:"column:cancel_requested"`
 	PauseRequested     bool       `gorm:"column:pause_requested"`

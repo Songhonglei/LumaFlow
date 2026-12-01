@@ -61,8 +61,38 @@ func TestBusinessInputTypesAndAttachmentSize(t *testing.T) {
 		t.Fatal("invalid date accepted")
 	}
 	input["day"] = "2026-10-31"
-	input["file"] = map[string]any{"name": "rows.csv", "text": strings.Repeat("x", 65*1024)}
+	for _, size := range []int{65000, 65535, 65536} {
+		// Include UTF-8 and JSON-escaped text while keeping the exact byte size.
+		content := strings.Repeat("中", size/3-1) + strings.Repeat("<", size%3+3)
+		input["file"] = map[string]any{"name": "rows.csv", "text": content}
+		if mapped, err := ValidateInput(flow, input); err != nil || mapped["file"].(map[string]any)["text"] != content {
+			t.Fatalf("attachment of %d bytes: %v", size, err)
+		}
+	}
+	for _, file := range []map[string]any{
+		{"name": "rows.csv", "text": strings.Repeat("x", 65537)},
+		{"name": "contract.PDF", "text": "text"},
+		{"name": "contract.docx", "text": "text"},
+		{"name": "renamed.txt", "text": "\xef\xbb\xbf%PDF-1.4\n"},
+		{"name": "renamed.txt", "text": "PK\x03\x04"},
+		{"name": "wrong.txt", "text": 42},
+		{"name": "wrong.txt", "missingText": ""},
+	} {
+		input["file"] = file
+		if _, err := ValidateInput(flow, input); err == nil {
+			t.Fatalf("invalid file %q accepted", file["name"])
+		}
+	}
+
+	flow.Fields = append(flow.Fields, domain.BusinessField{Key: "other", Label: "Other", Type: "attachment"})
+	input["file"] = map[string]any{"name": "rows.csv", "text": strings.Repeat("x", attachmentLimit)}
+	input["other"] = input["file"]
+	if _, err := ValidateInput(flow, input); err != nil {
+		t.Fatalf("two plain text files fit within the request limit: %v", err)
+	}
+	input["file"] = map[string]any{"name": "rows.csv", "text": strings.Repeat("\\", attachmentLimit)}
+	input["other"] = input["file"]
 	if _, err := ValidateInput(flow, input); err == nil {
-		t.Fatal("oversized file accepted")
+		t.Fatal("two JSON-escaped files exceeded the form limit but were accepted")
 	}
 }

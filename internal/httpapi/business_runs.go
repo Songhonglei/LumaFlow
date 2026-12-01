@@ -256,6 +256,19 @@ func (h *businessWorkflowHandlers) businessRun(c *gin.Context) {
 	c.JSON(200, h.runDetail(run, release, workActor(c).ID, true))
 }
 
+func failedBusinessNode(definition domain.BusinessFlow, run domain.Run) (domain.BusinessNode, *domain.NodeRun) {
+	for _, def := range definition.Nodes {
+		if node := run.Nodes[def.ID]; node != nil && node.Status == "failed" {
+			return def, node
+		}
+	}
+	return domain.BusinessNode{}, nil
+}
+
+func businessConnectionRequiresReconciliation(kind string) bool {
+	return kind == "external_agent" || kind == "api" || kind == "mcp"
+}
+
 type workNodeView struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
@@ -302,7 +315,11 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 			}
 			if current.Status == "failed" {
 				view.Note = "这一步执行失败，请检查输入或联系流程负责人"
-				if node.Type == "approval" {
+				if current.Error == business.ConnectionAcceptedNote {
+					view.Note = business.ConnectionAcceptedNote
+				} else if businessConnectionRequiresReconciliation(node.Type) {
+					view.Note = "调用未完成，请先到业务系统核对处理结果"
+				} else if node.Type == "approval" {
 					view.Note = "审批节点未能开始，请联系流程负责人"
 				}
 			}
@@ -330,6 +347,9 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 	if !detail {
 		return out
 	}
+	failed, failedNode := failedBusinessNode(release.Definition, execution)
+	out["canRetry"] = actor == run.OwnerID && status == "failed" &&
+		(!exists || (failedNode != nil && !businessConnectionRequiresReconciliation(failed.Type)))
 	out["nodes"], out["fields"], out["decisions"] = nodes, release.Definition.Fields, decisions
 	input := map[string]any{}
 	for _, field := range release.Definition.Fields {
@@ -542,22 +562,21 @@ func (h *businessWorkflowHandlers) retryBusinessRun(c *gin.Context) {
 		workAbort(c, 409, "当前状态无法重试")
 		return
 	}
-	for _, def := range release.Definition.Nodes {
-		if node := current.Nodes[def.ID]; node != nil && node.Status == "failed" {
-			if def.Type == "external_agent" || def.Type == "api" || def.Type == "mcp" {
-				workAbort(c, 409, "连接调用的结果可能已生效，请先核对业务系统")
-				return
-			}
-			expect := engine.NodeExpectation{NodeID: node.NodeID, Status: node.Status, Attempt: node.Attempt}
-			if err := h.engine.RetryContext(c.Request.Context(), run.EngineID(), node.NodeID, "经办人重试", "", expect); err != nil {
-				workAbort(c, 409, "暂时无法重试，请刷新后检查状态")
-				return
-			}
-			c.JSON(202, h.runDetail(run, release, run.OwnerID, true))
-			return
-		}
+	def, node := failedBusinessNode(release.Definition, current)
+	if node == nil {
+		workAbort(c, 409, "未找到可重试的步骤")
+		return
 	}
-	workAbort(c, 409, "未找到可重试的步骤")
+	if businessConnectionRequiresReconciliation(def.Type) {
+		workAbort(c, 409, "连接调用的结果可能已生效，请先核对业务系统")
+		return
+	}
+	expect := engine.NodeExpectation{NodeID: node.NodeID, Status: node.Status, Attempt: node.Attempt}
+	if err := h.engine.RetryContext(c.Request.Context(), run.EngineID(), node.NodeID, "经办人重试", "", expect); err != nil {
+		workAbort(c, 409, "暂时无法重试，请刷新后检查状态")
+		return
+	}
+	c.JSON(202, h.runDetail(run, release, run.OwnerID, true))
 }
 
 func (h *businessWorkflowHandlers) cancelBusinessRun(c *gin.Context) {

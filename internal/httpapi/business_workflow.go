@@ -107,7 +107,7 @@ func (h *businessWorkflowHandlers) authenticate(c *gin.Context) {
 			workAbort(c, 403, "请从已登录的工作台提交操作")
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 180*1024)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, business.RequestLimit)
 	}
 	c.Set("lumaActor", user)
 	c.Next()
@@ -137,7 +137,12 @@ func workError(c *gin.Context, err error) {
 
 func workBind(c *gin.Context, data any) bool {
 	if err := c.ShouldBindJSON(data); err != nil {
-		workAbort(c, 400, "请检查提交内容和文件大小")
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			workAbort(c, http.StatusRequestEntityTooLarge, "请求不能超过 180 KiB，请缩小附件")
+		} else {
+			workAbort(c, http.StatusBadRequest, "请检查提交内容和文件大小")
+		}
 		return false
 	}
 	return true

@@ -1,6 +1,6 @@
 # Luma Flow 路线图
 
-当前 `main` 包含 **v0.2.0-alpha.1** 源码。自托管目前从本仓库构建。[快速开始](lumaflow-self-host.md) · [Webhook](lumaflow-webhooks.md)
+当前预发行版为 **[v0.2.0-alpha.2](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.2)**，提供固定镜像摘要的自托管安装包。[快速开始](lumaflow-self-host.md) · [Webhook](lumaflow-webhooks.md)
 
 ## 当前进度
 
@@ -9,6 +9,7 @@
 | V0.1 | 版本化流程、工作台、表单、人工审批、任务结果、自定义前台、共享资源 | [公开源码快照](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1) |
 | v0.1.5 候选 | 源码自托管、两套无模型密钥模板、重启与数据恢复验证 | 候选已随 PR #11 合入主分支，独立试用仍待完成。 [候选 PR](https://github.com/Songhonglei/LumaFlow/pull/10) |
 | v0.2.0-alpha.1 | Webhook 绑定已发布流程，按发布表单校验，支持密钥作废、重发及幂等投递 | 业务浏览器验收覆盖双模板、独立前台、Webhook 和重启前后的发起与审批。 [合并 PR 与 CI](https://github.com/Songhonglei/LumaFlow/pull/11) |
+| v0.2.0-alpha.2 | 修复带数据重建、64 KiB 附件和外部 Agent 误报成功 | Linux arm64 Compose 验证重建及重载，真实 MySQL 验证边界附件、旧待办恢复与新任务。 [本版更新](releases/v0.2.0-alpha.2.md) |
 
 演示和验收使用合成数据，实际财务口径、企业连接、模型服务和独立安装体验按试点环境验证。 [自托管和升级](lumaflow-self-host.md)
 

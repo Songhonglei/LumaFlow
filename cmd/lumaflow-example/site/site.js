@@ -180,7 +180,15 @@ submit.addEventListener("submit", async event => {
       const control = submit.elements["field_" + field.key];
       if (field.type === "attachment") {
         const file = control.files[0];
-        if (file) input[field.key] = {name:file.name,text:await file.text()};
+        if (!file) continue;
+        if (file.size > 64 * 1024) throw new Error("文件超过 64 KiB，请选用较小的文件。");
+        let text;
+        try {
+          text = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer());
+        } catch {
+          throw new Error("无法读取文件，请选择 UTF-8 文本或 CSV。");
+        }
+        input[field.key] = {name:file.name,text};
       } else if (control.value !== "") {
         input[field.key] = field.type === "number" ? Number(control.value) : field.type === "boolean" ? control.value === "true" : control.value;
       }

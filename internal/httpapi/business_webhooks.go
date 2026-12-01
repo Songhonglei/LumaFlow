@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"agentflow/internal/business"
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
 
@@ -209,7 +210,7 @@ func (h *businessWorkflowHandlers) deliverWebhook(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 180*1024))
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, business.RequestLimit))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		workAbort(c, http.StatusRequestEntityTooLarge, "Webhook 请求不能超过 180 KiB")

@@ -521,7 +521,7 @@ function detailPage() {
   const decisions = (run.decisions || []).map(item => `<li><div><strong>${item.action === "approve" ? "批准" : "退回"} · 第 ${e(item.attempt)} 次</strong>
     <p class="muted">${e(item.note || "")}${item.applied ? "" : " 正在同步决定"}</p></div><span class="muted">${e(time(item.createdAt))}</span></li>`).join("");
   const actions = run.isOwner ? (run.status === "needs_input" ? button("补充材料","resubmit",{kind:"primary"}) :
-    run.status === "failed" ? button("重试","retry",{kind:"primary"}) :
+    run.status === "failed" && run.canRetry ? button("重试","retry",{kind:"primary"}) :
     ["running","waiting","queued"].includes(run.status) ? button("取消任务","cancel",{kind:"secondary"}) : "") : "";
   const bench = state.apps.find(item => item.id === run.appId)?.name;
   const caption = run.version ? [bench || (run.webhookId ? "Webhook 发起" : ""),`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
