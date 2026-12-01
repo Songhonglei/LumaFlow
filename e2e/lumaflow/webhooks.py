@@ -44,9 +44,20 @@ def verify_webhook(owner, reviewer, base, project, output):
     expect(row).to_contain_text(token[:9] + "…" + token[-4:])
     row.get_by_role("button", name="接入配置").click()
     expect(dialog(owner).get_by_label("接入地址")).to_have_value(url)
-    assert set(json.loads(dialog(owner).get_by_label("请求示例").input_value())["input"]) == {"period", "entity", "file"}
+    sample = dialog(owner).get_by_label("请求示例").input_value()
+    assert set(json.loads(sample)["input"]) == {"period", "entity", "file"}
+    assert dialog(owner).get_by_role("columnheader").all_text_contents() == ["编码", "字段", "类型", "要求"]
     expect(dialog(owner).get_by_role("row").filter(has_text="period")).to_contain_text("必填")
     assert token not in owner.content()
+    owner.evaluate("""expected => {
+        navigator.clipboard.writeText = async text => {
+            if (text !== expected) throw new Error("unexpected clipboard content");
+        };
+    }""", sample)
+    dialog(owner).get_by_role("button", name="复制请求示例").click()
+    expect(dialog(owner).locator(".toast")).to_have_class("toast visible")
+    expect(dialog(owner).get_by_role("status")).to_have_text("已复制")
+    expect(dialog(owner).locator(".toast")).to_be_hidden(timeout=5500)
     owner.screenshot(path=output / "Webhook接入配置.png", animations="disabled")
     dialog(owner).get_by_role("button", name="完成", exact=True).click()
     owner.screenshot(path=output / "触发器-PC.png", animations="disabled")

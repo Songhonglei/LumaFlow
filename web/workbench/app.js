@@ -6,8 +6,10 @@ import { businessResults, resultBody } from "./run-results.js";
 import { bindSubmission, submissionForm } from "./submission.js";
 import { bindOverrides, bindPlatformResourceForm, overrideFields, parameterFields, readOverrides, readPlatformParameters, scopeFields } from "./resource-forms.js";
 import { agentFields, connectionFields, resourceKinds, resourcePanels, selectResourceTab, showConnectionFields } from "./resources.js";
+import { createToast } from "./toast.js";
 
 const app = document.getElementById("app");
+const showReceipt = createToast(document.body);
 const themeMeta = document.querySelector('meta[name="color-scheme"]');
 const themeKey = "lumaflow.theme";
 const spaceKey = "lumaflow.space";
@@ -15,7 +17,7 @@ const oldSpaceKey = "luma-space";
 const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
 const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], flows:[], apps:[], webhooks:[],
-  catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", message:"", error:"", loading:false, query:"" };
+  catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","我的任务","files"]];
 const platformNav = [["platform-resources","共享资源","link"]];
 const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台","apps"],["resources","流程资源","link"],["members","成员","users"]];
@@ -26,14 +28,17 @@ const currentApp = () => state.apps.find(item => item.id === state.appId);
 const canDesign = () => Boolean(state.space?.design);
 
 function setNotice(message, error = "") {
-  state.message = message;
   state.error = error;
   const spot = document.querySelector("#notices");
   if (spot) spot.innerHTML = notices();
+  if (message && !error) {
+    const modal = document.querySelector("dialog[open]");
+    if (modal) modal.addEventListener("close",() => showReceipt(message),{once:true});
+    else showReceipt(message);
+  }
 }
 function notices() {
-  return state.error ? `<div class="notice error" role="alert">${e(state.error)}</div>`
-    : state.message ? `<div class="notice" role="status">${e(state.message)}</div>` : "";
+  return state.error ? `<div class="notice error" role="alert">${e(state.error)}</div>` : "";
 }
 
 const heading = (title, caption = "", action = "") => `<header class="page-head"><div><h1>${e(title)}</h1>${caption ? `<p>${e(caption)}</p>` : ""}</div>${action}</header>`;
@@ -263,7 +268,7 @@ function flowsPage() {
 
 const webhooksPath = projectID => "/spaces/" + path(projectID) + "/webhooks";
 const webhookCopy = (id,label) => `<button type="button" class="button text" data-copy="${id}">${label}</button>`;
-const webhookCopyStatus = '<p role="status" class="muted webhook-copy-status"></p>';
+const webhookCopyAction = (id,label) => `<div class="webhook-copy-action">${webhookCopy(id,label)}</div>`;
 const webhookReadonly = 'readonly autocomplete="off" spellcheck="false"';
 const webhookFieldTypes = {text:"文本",number:"数字",date:"日期",boolean:"是／否",enum:"选项",attachment:"文本附件"};
 const webhookExamples = {text:"示例",number:0,date:"2026-01-31",boolean:false,attachment:{name:"sample.txt",text:"示例内容"}};
@@ -286,18 +291,20 @@ function webhooksPage() {
 
 function webhookAddress(id) {
   const endpoint = new URL("/api/work/v1/webhooks/" + path(id),location.origin).href;
-  return field("webhook-address","接入地址",{value:endpoint,extra:webhookReadonly}) + webhookCopy("webhook-address","复制地址");
+  return field("webhook-address","接入地址",{value:endpoint,extra:webhookReadonly}) + webhookCopyAction("webhook-address","复制地址");
 }
 
 function bindWebhookDetails(item, token) {
-  const message = item.querySelector(".webhook-copy-status");
+  const showCopyFeedback = createToast(item);
   item.querySelectorAll("[data-copy]").forEach(button => button.addEventListener("click",async () => {
     const input = item.querySelector("#" + button.dataset.copy);
-    try { await navigator.clipboard.writeText(input ? input.value : token); message.textContent = "已复制"; }
+    let message = "已复制";
+    try { await navigator.clipboard.writeText(input ? input.value : token); }
     catch {
-      input?.select();
-      message.textContent = input ? "已选中，请手动复制" : "复制失败，请允许剪贴板访问后重试。";
+      if (item.open) input?.select();
+      message = input ? "已选中，请手动复制" : "复制失败，请允许剪贴板访问后重试。";
     }
+    if (item.open) showCopyFeedback(message);
   }));
   item.querySelector("#webhook-address").focus();
 }
@@ -306,7 +313,7 @@ function showIssuedWebhookKey(form, item, hook, token, title) {
   item.querySelector("#dialog-title").textContent = title;
   form.innerHTML = webhookAddress(hook.id) + `<p>密钥 <code>${e(hook.keyHint)}</code></p>
     <p class="muted">完整密钥仅能在此处复制，请保存到发送方的凭据配置。</p>`
-    + webhookCopy("webhook-token","复制完整密钥") + webhookCopyStatus
+    + webhookCopy("webhook-token","复制完整密钥")
     + '<div class="row end"><button class="button primary" type="button" data-done>完成</button></div>';
   form.querySelector("[data-done]").addEventListener("click",() => item.close());
   bindWebhookDetails(item,token);
@@ -320,16 +327,16 @@ function openWebhookDetails(id) {
   request(webhooksPath(hook.projectId) + "/" + path(id)).then(details => {
     if (!item.open) return;
     const fields = details.fields;
-    const rows = fields.map(field => `<tr><th scope="row">${e(field.label)}</th><td><code>${e(field.key)}</code></td>
+    const rows = fields.map(field => `<tr><th scope="row"><code>${e(field.key)}</code></th><td>${e(field.label)}</td>
       <td>${e(webhookFieldTypes[field.type])}${field.type === "enum" ? `<div class="muted">${e(field.options.join("、"))}</div>` : ""}</td>
       <td>${field.required ? "必填" : "选填"}</td></tr>`).join("");
     const input = Object.fromEntries(fields.map(field => [field.key,field.type === "enum" ? field.options[0] : webhookExamples[field.type]]));
     body.removeAttribute("role");
     body.innerHTML = webhookAddress(id) + `<p class="muted">用 POST 发起 ${e(details.flowName)} · v${e(details.version)}。请求头需带 Bearer 密钥和 Idempotency-Key。同一批次重试沿用原编号。</p>
-      <h3>入参</h3>${rows ? `<table class="webhook-fields"><thead><tr><th scope="col">字段</th><th scope="col">字段键</th>
+      <h3>入参</h3>${rows ? `<table class="webhook-fields"><thead><tr><th scope="col">编码</th><th scope="col">字段</th>
         <th scope="col">类型</th><th scope="col">要求</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">该流程无需填写入参。</p>'}`
       + field("webhook-example","请求示例",{type:"textarea",value:JSON.stringify({input},null,2),extra:webhookReadonly+' rows="5"'})
-      + webhookCopy("webhook-example","复制请求示例") + webhookCopyStatus;
+      + webhookCopyAction("webhook-example","复制请求示例");
     bindWebhookDetails(item);
   }).catch(error => {
     body.textContent = error.message;
@@ -647,7 +654,6 @@ window.addEventListener("resize",drawConnections);
 function frame(view) {
   state.view = view;
   state.query = "";
-  state.message = "";
   state.error = "";
   render();
   document.querySelector("#content")?.focus();

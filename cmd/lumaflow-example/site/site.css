@@ -2,12 +2,13 @@
   color-scheme: light;
   --ink: #132746;
   --paper: #fff;
-  --page: #f2f6fd;
-  --line: #dce5f2;
-  --field-line: #7d91ae;
-  --accent: #1554ce;
-  --hover: #1044ae;
-  --ring: #2563eb;
+  --page: #f4f9fd;
+  --line: #d7e8f5;
+  --field-line: #7795b3;
+  --accent: #086bd0;
+  --primary: #0871d5;
+  --hover: #0866bf;
+  --ring: #1376d8;
   font:16px/1.6 system-ui,sans-serif;
   color:var(--ink);
   background:var(--page);
@@ -21,7 +22,7 @@ h1,h2 { margin:0 0 12px; }
 label { display:grid; gap:4px; margin-bottom:12px; }
 input,select,button { font:inherit; min-height:42px; border:1px solid var(--field-line); border-radius:6px; padding:6px 10px; }
 input,select { width:100%; color:inherit; background:var(--paper); }
-button { color:var(--paper); background:var(--accent); border-color:var(--accent); cursor:pointer; }
+button { color:var(--paper); background:var(--primary); border-color:var(--primary); cursor:pointer; }
 button:hover { background:var(--hover); border-color:var(--hover); }
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 ul { padding-left:20px; }
