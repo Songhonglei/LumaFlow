@@ -31,6 +31,14 @@ bash scripts/lumaflow.sh up
 
 Open [the workbench](http://127.0.0.1:8090/work/). Create the first administrator and a separate reviewer account. Follow the [month-end walkthrough](docs/lumaflow-self-host.md#english-quick-start) to publish a template, submit the sample CSV, and approve its results. The two built-in templates run without model credentials.
 
+## Python SDK
+
+Connect Python 3.11+ applications to an existing Luma Flow server. [PyPI release](https://pypi.org/project/lumaflow-sdk/0.1.0a1/) · [Usage guide](docs/lumaflow-python.md)
+
+```bash
+python3 -m pip install lumaflow-sdk==0.1.0a1
+```
+
 ## Documentation
 
 | Guide | What it covers |

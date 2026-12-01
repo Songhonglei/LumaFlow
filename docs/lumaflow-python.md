@@ -4,11 +4,13 @@
 
 ## 安装与调用
 
-在仓库根目录安装 SDK。
+从 PyPI 安装首个 Alpha 版本。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.1.0a1/)
 
 ```sh
-python3 -m pip install ./sdk/python
+python3 -m pip install lumaflow-sdk==0.1.0a1
 ```
+
+开发 SDK 时，可以在仓库根目录运行 `python3 -m pip install ./sdk/python`。
 
 在平台的「访问密钥」创建个人 Token。将服务根地址和 Token 分别通过 `LUMAFLOW_URL`、`LUMAFLOW_TOKEN` 配置。远程服务使用 HTTPS。完整示例见 [SDK README](../sdk/python/README.md)。
 
@@ -30,4 +32,4 @@ python3 -m pip install ./sdk/python
 
 确认公共索引的项目名及版本状态。在 TestPyPI 和 PyPI 各自的账户中，将项目 `lumaflow-sdk` 的 GitHub Trusted Publisher 指向 `Songhonglei/LumaFlow` 和 `lumaflow-python.yml`，环境分别填写 `testpypi` 和 `pypi`。两处索引分别配置。 [PyPI 首次发布配置](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
 
-在 GitHub Actions 的 **Luma Flow Python SDK** 手动运行 `main` 上的工作流。先使用默认选项发到 TestPyPI 并验证安装，再选择 `publish_to_pypi` 发布。正式发布使用工作流内构建和验证的同一份产物。发布成功后再对外提供 PyPI 安装命令。 [发布工作流](../.github/workflows/lumaflow-python.yml)
+在 GitHub Actions 的 **Luma Flow Python SDK** 手动运行 `main` 上的工作流。使用默认选项试发到 TestPyPI，验证安装后，从同一个 `main` 提交选择 `publish_to_pypi` 运行正式发布。工作流会重新核对 TestPyPI 文件的 SHA-256，再将通过核对的产物上传到 PyPI。 [发布工作流](../.github/workflows/lumaflow-python.yml)
