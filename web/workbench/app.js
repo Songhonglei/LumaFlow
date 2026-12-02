@@ -644,17 +644,26 @@ function openFlowEditor(draft, selected = draft.nodes?.[0]?.id || "") {
   frame("editor");
 }
 
+async function refreshNewFlowCatalog(projectID) {
+  const catalog = await request("/spaces/" + path(projectID) + "/catalog");
+  if (state.space?.id !== projectID || state.view !== "flows") return false;
+  state.catalog = catalog;
+  return true;
+}
+
 function chooseFlowTemplate() {
+  const projectID = state.space.id;
   const options = Object.entries(flowTemplates).map(([id, template]) => opt(id,template.name)).join("");
   dialog("从模板创建",field("flow-template","流程模板",{
     options:opt("","请选择","") + options, required:true, extra:"autofocus",
-  }),"创建草稿",(form, item) => {
+  }),"创建草稿",async (form, item) => {
     const template = structuredClone(flowTemplates[form.elements["flow-template"].value]);
+    if (!await refreshNewFlowCatalog(projectID)) return false;
     item.close();
-    openFlowEditor({...blankFlow(state.space.id), ...template}, template.nodes.find(node => node.type === "approval").id);
+    openFlowEditor({...blankFlow(projectID), ...template}, template.nodes.find(node => node.type === "approval").id);
     document.querySelector("#node-assignee")?.focus();
     return false;
-  });
+  },{blockDismissWhileSubmitting:true});
 }
 
 function appsPage() {
@@ -1424,8 +1433,8 @@ const actions = {
     else frame("home");
   }),{blockDismissWhileSubmitting:true}),
   "new-flow": async () => {
-    state.catalog = await request(resourcePath() + "/catalog");
-    openFlowEditor(blankFlow(state.space.id));
+    const projectID = state.space.id;
+    if (await refreshNewFlowCatalog(projectID)) openFlowEditor(blankFlow(projectID));
   },
   "template-flow": chooseFlowTemplate,
   "new-schedule": newSchedule,
