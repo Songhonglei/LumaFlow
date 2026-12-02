@@ -61,6 +61,17 @@ bash scripts/lumaflow.sh reload
 
 登录后在「账户设置」确认平台角色为「超级管理员」。在「平台管理 → 平台成员」授予或撤销平台管理员角色。日后更换超管需先确认新账号可登录，再更新 `.env` 并执行相同的重载步骤。原账号按其现有的平台角色获得权限。[角色与权限](lumaflow-governance.md)
 
+## 配置站外通知
+
+本节适用于包含站外通知的候选构建。由部署方设置 `LUMAFLOW_OUTBOUND_HOSTS`（逗号分隔的 HTTPS 主机或主机加端口）和 `LUMAFLOW_OUTBOUND_KEYS`，然后运行 `bash scripts/lumaflow.sh reload`。密钥配置是 JSON，按空间 ID、接收地址的主机加端口（小写）、密钥编号索引。实际密钥至少 32 字节。以下占位符由部署方替换。
+
+```dotenv
+LUMAFLOW_OUTBOUND_HOSTS=events.example.com
+LUMAFLOW_OUTBOUND_KEYS='{"workspace-id":{"events.example.com":{"business-v1":"REPLACE_WITH_A_RANDOM_SECRET"}}}'
+```
+
+仅允许部署方信任的接收方。接收地址要求 HTTPS，支持配置路径，不支持重定向、查询参数和 URL 凭证。空间管理员配置订阅时填写密钥编号，完整密钥用部署凭据管理方式提供给接收方。设置平台的公网地址后，事件可携带需要登录的任务详情链接。 [订阅和签名验证](lumaflow-alpha.md#站外通知)
+
 ## 镜像拉取失败时
 
 安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。从 `v0.2.0-alpha.3` 起可用 `--offline`。旧版备用命令见恢复章节。

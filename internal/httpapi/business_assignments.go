@@ -49,7 +49,7 @@ func (h *businessWorkflowHandlers) pendingSpaceApprovals(project string) ([]gin.
 		if err != nil || release.Number == 0 {
 			continue
 		}
-		for _, node := range release.Definition.Nodes {
+		for _, node := range release.ExecutionDefinition().Nodes {
 			current := execution.Nodes[node.ID]
 			if node.Type != "approval" || current == nil || current.Status != "waiting_approval" {
 				continue
@@ -88,7 +88,7 @@ func (h *businessWorkflowHandlers) reassignApproval(c *gin.Context) {
 		return
 	}
 	var node domain.BusinessNode
-	for _, candidate := range release.Definition.Nodes {
+	for _, candidate := range release.ExecutionDefinition().Nodes {
 		if candidate.ID == req.NodeID && candidate.Type == "approval" {
 			node = candidate
 			break

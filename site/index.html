@@ -18,6 +18,7 @@
         <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Luma Flow</a>
         <ul class="nav-links">
           <li><a href="#screens">流程演示</a></li>
+          <li><a href="#verification">构建与发布</a></li>
           <li><a href="#start">自托管</a></li>
           <li><a class="repo-link" href="https://github.com/Songhonglei/LumaFlow">GitHub</a></li>
         </ul>
@@ -57,9 +58,9 @@
             </figure>
             <figure role="group" id="panel-designer" aria-roledescription="幻灯片" aria-label="流程画布" hidden>
               <div class="preview-media">
-                <img src="assets/workflow-designer.webp" alt="七节点供应商材料审核流程，先并行汇总，再按条件分支，最后汇合到人工复核" width="1600" height="930" loading="lazy">
+                <img src="assets/workflow-collaboration.webp" alt="七节点供应商材料审核流程，展示两条分支和流程管理员入口，最后汇合到人工复核" width="1600" height="900" loading="lazy">
               </div>
-              <figcaption><span>并行汇总供应商信息和材料状态，判断是否补件，再交给人工复核。</span><a href="assets/workflow-designer.webp">查看原图</a></figcaption>
+              <figcaption><span>带并行、条件分支与人工复核的七节点流程，可添加多名流程管理员。</span><a href="assets/workflow-collaboration.webp">查看原图</a></figcaption>
             </figure>
             <figure role="group" id="panel-workbench" aria-roledescription="幻灯片" aria-label="业务工作台" hidden>
               <div class="preview-media">
@@ -75,7 +76,45 @@
             </figure>
           </div>
         </div>
-        <noscript><p class="other-screens"><a href="assets/workflow-designer.webp">查看流程画布</a> · <a href="assets/workbench.webp">查看业务工作台</a> · <a href="assets/workflow-resources.webp">查看流程资源配置</a></p></noscript>
+        <noscript><p class="other-screens"><a href="assets/workflow-collaboration.webp">查看流程画布</a> · <a href="assets/workbench.webp">查看业务工作台</a> · <a href="assets/workflow-resources.webp">查看流程资源配置</a></p></noscript>
+      </section>
+
+      <section class="wrap verification" id="verification" aria-labelledby="verification-title">
+        <h2 id="verification-title">构建与发布</h2>
+        <div class="verification-grid">
+          <article>
+            <h3>GitHub Actions</h3>
+            <p>主分支的构建、浏览器验收和端到端测试记录公开可查。</p>
+            <footer class="reference-links">
+              <a href="https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml?query=branch%3Amain">平台 CI</a>
+              <a href="https://github.com/Songhonglei/LumaFlow/actions/workflows/e2e.yml?query=branch%3Amain">端到端 CI</a>
+            </footer>
+          </article>
+          <article>
+            <h3>PyPI 来源证明</h3>
+            <p>SDK 通过 Trusted Publishing 发布。PyPI 提供 wheel 和源码包的发布来源与文件哈希。</p>
+            <footer class="reference-links">
+              <a href="https://pypi.org/project/lumaflow-sdk/0.1.0a1/">PyPI 0.1.0a1</a>
+              <a href="https://pypi.org/project/lumaflow-sdk/0.1.0a1/#security">查看来源证明</a>
+            </footer>
+          </article>
+          <article>
+            <h3>安装包校验</h3>
+            <p>通过 SHA-256 校验安装包。平台镜像固定摘要，支持 Linux amd64 和 arm64。</p>
+            <footer class="reference-links">
+              <a href="https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3">发布记录</a>
+              <a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/SHA256SUMS">校验文件</a>
+            </footer>
+          </article>
+          <article>
+            <h3>Tencent LoopForge</h3>
+            <p>执行底座来自腾讯开源 LoopForge v0.4.3，项目采用 MIT 许可。</p>
+            <footer class="reference-links">
+              <a href="https://github.com/Tencent/LoopForge/releases/tag/v0.4.3">上游发布</a>
+              <a href="https://github.com/Songhonglei/LumaFlow/blob/main/THIRD_PARTY_NOTICES.md">第三方声明</a>
+            </footer>
+          </article>
+        </div>
       </section>
 
       <section class="wrap highlights" aria-labelledby="highlights-title">
@@ -109,19 +148,27 @@
       </section>
 
       <section class="wrap roles" aria-labelledby="roles-title">
-        <h2 id="roles-title">团队怎么用</h2>
+        <div>
+          <h2 id="roles-title">团队怎么用</h2>
+          <p class="roles-note">多级权限与流程协作已进入主分支。</p>
+          <a class="roles-link" href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-governance.md">用户与权限</a>
+        </div>
         <dl class="roles-list">
           <div>
-            <dt>流程负责人</dt>
-            <dd>维护发起表单、流程节点和复核人，发布后把流程放到对应的工作台。</dd>
+            <dt>平台与空间管理员</dt>
+            <dd>管理成员、空间和资源，按各自范围维护流程与事项。</dd>
+          </div>
+          <div>
+            <dt>流程管理员</dt>
+            <dd>多人共同编辑和发布流程，按职责查看本流程下的事项。</dd>
           </div>
           <div>
             <dt>经办人和复核人</dt>
-            <dd>经办人提交资料并跟进进度，复核人在待办里处理。</dd>
+            <dd>经办人提交资料并跟进自己的事项，复核人处理指派给自己的审批。</dd>
           </div>
           <div>
             <dt>集成开发者</dt>
-            <dd>按发布版本的字段约定发起任务，把结果带回业务系统。</dd>
+            <dd>用 Python SDK 查空间和流程、发起任务、查询结果，也可通过 Webhook 发起。</dd>
           </div>
         </dl>
       </section>
@@ -135,8 +182,14 @@
               <li><a href="https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3">下载安装包</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-self-host.md">自托管指南</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-webhooks.md">Webhook 接入</a></li>
-              <li><a href="https://pypi.org/project/lumaflow-sdk/0.1.0a1/">Python SDK</a></li>
+              <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-python.md">Python SDK 指南</a></li>
             </ul>
+            <div class="sdk-install">
+              <h3>Python SDK</h3>
+              <code>python3 -m pip install lumaflow-sdk==0.1.0a1</code>
+              <small>Python 3.11+</small>
+            </div>
+            <p class="release-scope">自托管命令安装 v0.2.0-alpha.3。试用主分支的新版权限，请<a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-alpha.md#开发环境启动">从源码构建</a>。</p>
           </div>
           <div class="command">
             <div class="install-card">
@@ -177,7 +230,7 @@ bash scripts/lumaflow.sh install</code></pre>
   <footer class="footer">
     <div class="wrap footer-inner">
       <div><a class="brand" href="./">Luma Flow</a><span class="version">v0.2.0-alpha.3</span></div>
-      <p>基于 <a href="https://github.com/Tencent/LoopForge/tree/v0.4.3">Tencent LoopForge</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
+      <p><a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.zh-CN.md">中文 README</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
     </div>
   </footer>
 </body>

@@ -91,6 +91,7 @@ export function spaceSettingsView(space, approvals, heading) {
     ${active && space.role === "owner" ? button("移交空间","own-space-owner") : ""}
     ${button(active ? "冻结" : "解除冻结",active ? "own-space-freeze" : "own-space-unfreeze")}
     ${button("归档","own-space-archive")}
+    ${button("站外通知","navigate",{id:"outbound"})}
     ${button("审计","navigate",{id:"space-audit"})}</div>`)
     + `<section class="panel account-settings"><h2>${e(space.name)}</h2><p class="muted">${e(spaceStates[space.state])} · ${space.joinOpen ? "开放加入" : "由管理员添加"}</p></section>`
     + `<h2 class="governance-heading">待办交接</h2>`

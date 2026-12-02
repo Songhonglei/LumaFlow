@@ -70,7 +70,7 @@ func (h *businessWorkflowHandlers) createSchedule(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	for _, node := range release.Definition.Nodes {
+	for _, node := range release.ExecutionDefinition().Nodes {
 		if node.Type == "approval" && node.Assignee == actor.ID {
 			workAbort(c, 400, "请先为该流程指定其他审批人并发布。定时触发创建者是任务发起人")
 			return
@@ -171,7 +171,7 @@ func (h *businessWorkflowHandlers) dispatchBusinessSchedules(now time.Time) {
 			ID: uuid.NewString(), ProjectID: schedule.ProjectID, ScheduleID: schedule.ID,
 			ReleaseID: schedule.ReleaseID, OwnerID: schedule.OwnerID, Attempt: 1, Input: schedule.Input,
 			RequestKey: workHash(key), RequestHash: workHash(schedule.ReleaseID + ":" + string(payload)),
-		}, release.Definition, blocked)
+		}, release.ExecutionDefinition(), blocked)
 		if err != nil {
 			log.Printf("Luma Flow schedule %s dispatch failed: %T", schedule.ID, err)
 		} else if run.ID != "" {

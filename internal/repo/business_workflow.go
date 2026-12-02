@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"agentflow/internal/domain"
 	"gorm.io/gorm"
@@ -258,10 +259,13 @@ func (r *BusinessWorkflowRepo) WithBusinessRun(id string, work func(*domain.Busi
 		}
 		if previous == "" && run.LaunchError != "" {
 			var release domain.BusinessRelease
-			if err := tx.Select("number", "definition").Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
+			if err := tx.Select("number", "definition", "flow_id").Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
 				return err
 			}
 			if release.Number > 0 {
+				if err := enqueueBusinessDelivery(tx, run.ProjectID, release.FlowID, run.ID, "", "run.failed", run.EngineID()+":launch", run.Attempt, time.Now().UTC()); err != nil {
+					return err
+				}
 				if err := enqueueBusinessNotification(tx, domain.BusinessNotification{
 					ProjectID: run.ProjectID, OwnerID: run.OwnerID, RunID: run.ID,
 					Name: release.Definition.Name, Attempt: run.Attempt, Status: "failed",
@@ -322,7 +326,31 @@ func (r *BusinessWorkflowRepo) ReserveBusinessDecision(decision domain.BusinessD
 }
 
 func (r *BusinessWorkflowRepo) ApplyBusinessDecision(id string) error {
-	return r.db.Model(&domain.BusinessDecision{}).Where("id = ?", id).Update("applied", true).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var decision domain.BusinessDecision
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&decision, "id = ?", id).Error; err != nil {
+			return err
+		}
+		if decision.Applied {
+			return nil
+		}
+		if decision.Action == "return" {
+			var run domain.BusinessRun
+			if err := tx.Select("id", "project_id", "release_id").Take(&run, "id = ?", decision.RunID).Error; err != nil {
+				return err
+			}
+			var release domain.BusinessRelease
+			if err := tx.Select("flow_id", "number").Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
+				return err
+			}
+			if release.Number > 0 {
+				if err := enqueueBusinessDelivery(tx, run.ProjectID, release.FlowID, run.ID, decision.NodeID, "run.needs_input", decision.ID, decision.Attempt, time.Now().UTC()); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Model(&decision).Update("applied", true).Error
+	})
 }
 
 func (r *BusinessWorkflowRepo) SaveBusinessTrial(flow domain.BusinessFlow, allowed func(domain.Project, domain.BusinessFlow) bool, compile func(*BusinessWorkflowRepo, domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
@@ -396,4 +424,17 @@ func (r *BusinessWorkflowRepo) SaveBusinessConnection(connection domain.Business
 		}
 	}
 	return nil
+}
+
+type BusinessReleaseOption struct {
+	ID     string `json:"id"`
+	FlowID string `json:"flowId"`
+	Number int    `json:"number"`
+}
+
+func (r *BusinessWorkflowRepo) BusinessReleaseOptions(projectID string) ([]BusinessReleaseOption, error) {
+	items := []BusinessReleaseOption{}
+	err := r.db.Model(&domain.BusinessRelease{}).Select("id", "flow_id", "number").
+		Where("project_id = ? AND number > 0", projectID).Order("flow_id, number DESC").Find(&items).Error
+	return items, err
 }

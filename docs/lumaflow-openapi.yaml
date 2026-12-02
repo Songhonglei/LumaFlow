@@ -9,6 +9,125 @@ security:
   - browserSession: []
   - personalToken: []
 paths:
+  /spaces/{spaceId}/outbound:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listOutboundSubscriptions
+      responses:
+        '200':
+          description: Space subscriptions, including key references only
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/OutboundSubscription'}}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createOutboundSubscription
+      description: Requires a writable space and space management access. The HTTPS host and signing key reference must be configured by the deployment administrator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OutboundSubscription'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OutboundSubscription'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/outbound/{subscriptionId}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/subscriptionPath'
+    get:
+      operationId: listOutboundDeliveries
+      responses:
+        '200':
+          description: Latest 50 delivery records, including event ID, attempt count and delivery status.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/OutboundDelivery'}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/outbound/{subscriptionId}/{action}:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/subscriptionPath'
+      - {name: action, in: path, required: true, schema: {type: string, enum: [pause, resume, test, retry]}}
+    post:
+      operationId: changeOutboundSubscriptionOrDelivery
+      description: Pause or resume a subscription, enqueue a test event, or retry a failed delivery. For retry, send the existing delivery ID in the request body.
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {id: {type: string}}}
+      responses:
+        '202': {description: Accepted}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/subflows/{releaseId}:
+    get:
+      operationId: getSubflowVersion
+      description: Requires access to manage the same-space published flow. Returns its input fields and nodes that have outputs.
+      parameters:
+        - $ref: '#/components/parameters/spacePath'
+        - {name: releaseId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Subflow inputs and output node choices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields: {type: array, items: {$ref: '#/components/schemas/Field'}}
+                  outputs: {type: array, items: {type: object}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /flows/{flowId}/template:
+    get:
+      operationId: exportFlowTemplate
+      parameters:
+        - {name: flowId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Current draft structure with references removed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FlowTemplate'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/templates:
+    post:
+      operationId: importFlowTemplate
+      description: Preview or create a new draft in a writable space. Map each resource node ID to an available target resource ID. The response lists any nodes that still need mapping.
+      parameters:
+        - $ref: '#/components/parameters/spacePath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template]
+              properties:
+                template: {$ref: '#/components/schemas/FlowTemplate'}
+                mappings: {type: object, additionalProperties: {type: string}}
+                preview: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Preview without saving
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateImportResult'}
+        '201':
+          description: New draft saved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateImportResult'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/schedules:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -454,6 +573,11 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
 components:
   parameters:
+    subscriptionPath:
+      name: subscriptionId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     documentRequest:
       name: X-LumaFlow-Documents
       in: header
@@ -507,6 +631,45 @@ components:
             properties:
               error: {type: string}
   schemas:
+    OutboundSubscription:
+      type: object
+      required: [name, endpoint, keyId, events]
+      properties:
+        id: {type: string, format: uuid, readOnly: true}
+        name: {type: string}
+        endpoint: {type: string, format: uri}
+        keyId: {type: string}
+        flowId: {type: string, description: Omit to subscribe to all flows in the space}
+        events:
+          type: array
+          minItems: 1
+          items: {type: string, enum: [approval.waiting, run.needs_input, run.succeeded, run.failed]}
+        disabled: {type: boolean, readOnly: true}
+        createdAt: {type: string, format: date-time, readOnly: true}
+    OutboundDelivery:
+      type: object
+      properties:
+        id: {type: string}
+        event: {type: string}
+        status: {type: string, enum: [pending, sending, sent, failed]}
+        tries: {type: integer, minimum: 0}
+        lastCode: {type: integer}
+        lastError: {type: string}
+        createdAt: {type: string, format: date-time}
+    FlowTemplate:
+      type: object
+      required: [format, name, nodes]
+      properties:
+        format: {type: integer, const: 1}
+        name: {type: string}
+        nodes: {type: array, items: {type: object}}
+        fields: {type: array, items: {$ref: '#/components/schemas/Field'}}
+    TemplateImportResult:
+      type: object
+      required: [draft, missing]
+      properties:
+        draft: {type: object}
+        missing: {type: array, items: {type: string}}
     Space:
       type: object
       required: [id, name, design]

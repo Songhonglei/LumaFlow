@@ -72,6 +72,10 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces", h.newSpace)
 	group.GET("/spaces/:id/catalog", h.catalog)
 	group.GET("/spaces/:id/resources", h.resources)
+	group.GET("/spaces/:id/outbound", h.outbound)
+	group.POST("/spaces/:id/outbound", h.outbound)
+	group.GET("/spaces/:id/outbound/:subscriptionId/:action", h.outboundAction)
+	group.POST("/spaces/:id/outbound/:subscriptionId/:action", h.outboundAction)
 	group.GET("/spaces/:id/notifications", h.listRunNotifications)
 	group.POST("/spaces/:id/notifications/:noticeId/read", h.readRunNotification)
 	group.GET("/spaces/:id/schedules", h.listSchedules)
@@ -89,6 +93,9 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces/:id/resources/lifecycle", h.changeResourceState)
 	group.PUT("/spaces/:id/member", h.addMember)
 	group.GET("/flows", h.flows)
+	group.GET("/flows/:id/template", h.exportBusinessTemplate)
+	group.GET("/spaces/:id/subflows/:releaseId", h.businessSubflowDetails)
+	group.POST("/spaces/:id/templates", h.importBusinessTemplate)
 	group.POST("/flows", h.saveFlow)
 	group.POST("/flows/:id/publish", h.publishFlow)
 	group.POST("/flows/:id/test", h.testFlow)
@@ -372,7 +379,12 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
 		}
 	}
-	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
+	subflows, err := h.businessSubflowOptions(c, p, scope)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "subflows": subflows, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
 }
 
 func (h *businessWorkflowHandlers) flows(c *gin.Context) {
@@ -424,7 +436,7 @@ func (h *businessWorkflowHandlers) saveFlow(c *gin.Context) {
 	c.JSON(200, saved)
 }
 
-func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (business.Catalog, error) {
+func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow, allowed func(domain.Project, domain.BusinessFlow) bool) (business.Catalog, error) {
 	connections, err := h.resourceConnections(resources, p.ID)
 	if err != nil {
 		return business.Catalog{}, err
@@ -436,6 +448,20 @@ func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.Bu
 	}
 	return business.Catalog{Connections: connections, SandboxID: h.sandboxID, Shared: shared,
 		CanApprove: func(id int64) bool { return p.HasWritableMember(id) && resources.BusinessApproverEnabled(id) },
+		Subflow: func(id string) (domain.BusinessRelease, error) {
+			release, err := resources.BusinessRelease(id)
+			if err != nil || release.ProjectID != p.ID || release.Number == 0 {
+				return domain.BusinessRelease{}, gorm.ErrRecordNotFound
+			}
+			child, err := resources.BusinessFlow(release.FlowID)
+			if err != nil || !allowed(p, child) {
+				return domain.BusinessRelease{}, gorm.ErrRecordNotFound
+			}
+			if err := resources.CheckBusinessResources(release.ExecutionDefinition(), false); err != nil {
+				return domain.BusinessRelease{}, err
+			}
+			return release, nil
+		},
 		CanRunAgent: func(id string) bool {
 			asset, ok := h.repo.Agent(id)
 			return ok && businessAgentVisible(asset, p.ID, flow.ID)
@@ -464,7 +490,7 @@ func (h *businessWorkflowHandlers) publishFlow(c *gin.Context) {
 	var invalid error
 	allowed := h.flowAccess(c)
 	release, err := h.repo.PublishBusinessFlow(p.ID, flow.ID, req.Revision, allowed, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
-		compiler, err := h.compiler(p, resources, flow)
+		compiler, err := h.compiler(p, resources, flow, allowed)
 		if err != nil {
 			return domain.WorkflowDefinition{}, err
 		}
