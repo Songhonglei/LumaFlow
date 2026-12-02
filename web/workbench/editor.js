@@ -2,7 +2,7 @@ import { e, field, button, opt, icon, empty } from "./components.js";
 
 const nodeTypes = {
   script:["脚本", "code"], approval:["人工审批", "check"], condition:["条件", "branch"], api:["业务 API", "link"],
-  agent:["Agent 角色", "agent"], external_agent:["外部 Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
+  subflow:["子流程", "flow"], agent:["Agent 角色", "agent"], external_agent:["外部 Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
 };
 export const types = nodeTypes;
 const fieldTypes = { text:"文本", number:"数字", date:"日期", boolean:"是／否", enum:"下拉选项", attachment:"文本附件", document:"合同原件" };
@@ -52,6 +52,7 @@ function references(draft, node) {
     ...draft.fields.map(f => [`input.${f.key}`, `表单 · ${f.label}`]),
     ...(node.after || []).flatMap(id => {
       const step = draft.nodes.find(n => n.id === id);
+      if (step?.type === "subflow") return Object.keys(step.outputs || {}).map(key => [`${id}.${key}`,`${step.name} · ${key}`]);
       return step ? [[`${id}.count`, `${step.name} · count`], [`${id}.matched`, `${step.name} · matched`], [`${id}.text`, `${step.name} · text`]] : [];
     }),
   ];
@@ -78,6 +79,28 @@ function resourceOptions(items, selected, hint) {
     items.map(item => opt(item.id,item.name,selected)).join("");
 }
 
+function subflowMappings(draft, node, details) {
+  if (!details) return "";
+  const refs = references(draft,node);
+  const mappings = (details.fields || []).map(item => {
+    const selected = node.mapping?.[item.key] || "";
+    const entries = refs.some(([ref]) => ref === selected) || !selected ? refs : [...refs,[selected,selected]];
+    return field("child-in-" + item.key,item.label + (item.required ? "（必填）" : ""),{
+      options:opt("","请选择",selected) + entries.map(([ref,label]) => opt(ref,label,selected)).join(""),
+      extra:`data-child-input="${e(item.key)}"`,
+    });
+  }).join("");
+  const sources = (details.outputs || []).map(item => `${item.name}（${item.id}）`).join("、");
+  const outputs = Object.entries(node.outputs || {}).map(([key,value],i) => `<div class="row mapping">
+    ${field("child-out-key-" + i,"输出编码",{value:key,extra:`data-output-key="${e(key)}" pattern="[a-z][a-z0-9_]{0,39}"`})}
+    ${field("child-out-ref-" + i,"节点编码.结果字段",{value,extra:`data-output-ref="${e(key)}"`})}
+    ${button("移除","remove-output",{id:key,kind:"text"})}
+  </div>`).join("");
+  return `<section><h3>输入映射</h3>${mappings || '<p class="muted">无需输入</p>'}</section>
+    <section><h3>输出映射</h3>${outputs && sources ? `<p class="muted">${e(sources)}</p>` : ""}${outputs}
+    ${sources ? button("添加输出","add-output",{glyph:"plus",kind:"text"}) : '<p class="muted">子流程没有可映射的输出节点</p>'}</section>`;
+}
+
 function inspector(draft, node, catalog) {
   if (!node) return `<aside class="panel inspector">${empty("选择一个节点", "在画布上选择节点以配置参数。")}</aside>`;
   const others = draft.nodes.filter(n => n.id !== node.id);
@@ -86,6 +109,8 @@ function inspector(draft, node, catalog) {
   let config = "";
   if (node.type === "script") {
     config = field("node-config", "脚本模板", { options:opt("summary", "汇总字段", node.config) + opt("negative_balances", "负余额检查（示例）", node.config) });
+  } else if (node.type === "subflow") {
+    config = field("node-subflow", "子流程版本", {options:resourceOptions(catalog.subflows || [],node.config,"选择已发布版本")});
   } else if (node.type === "approval") {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
   } else if (node.type === "agent") {
@@ -109,6 +134,7 @@ function inspector(draft, node, catalog) {
     <details ${chosen.length || branch ? "open" : ""}><summary>前置节点${chosen.length ? ` · ${chosen.length}` : ""}</summary>
       ${others.length ? others.map(other => `<label class="check"><input type="checkbox" data-parent="${e(other.id)}" ${chosen.includes(other.id) ? "checked" : ""}>${e(other.name)}</label>`).join("") : '<p class="muted">当前没有其他节点。</p>'}
     </details></section>
+    ${node.type === "subflow" ? subflowMappings(draft,node,catalog.subflowDetails?.[node.config]) : ""}
     ${["script","api","external_agent","mcp","llm"].includes(node.type) ? mappingFields(draft, node) : ""}
     ${button("移除节点", "remove-node", { kind:"text error" })}
     </aside>`;

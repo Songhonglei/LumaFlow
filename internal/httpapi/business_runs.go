@@ -88,7 +88,7 @@ func (h *businessWorkflowHandlers) testFlow(c *gin.Context) {
 	var invalid error
 	allowed := h.flowAccess(c)
 	release, err := h.repo.SaveBusinessTrial(flow, allowed, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
-		compiler, err := h.compiler(p, resources, flow)
+		compiler, err := h.compiler(p, resources, flow, allowed)
 		if err != nil {
 			return domain.WorkflowDefinition{}, err
 		}
@@ -140,7 +140,7 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID strin
 		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, WebhookID: webhookID, ReleaseID: release.ID, OwnerID: ownerID,
 		RequestKey:  workHash(keyScope + requestKey),
 		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values, Documents: documents,
-	}, release.Definition, webhookKeyRevision)
+	}, release.ExecutionDefinition(), webhookKeyRevision)
 	if err != nil {
 		if webhookID != "" && errors.Is(err, repo.ErrBusinessRevision) {
 			workAbort(c, 409, "此提交编号已用于不同的流程输入")
@@ -253,7 +253,7 @@ func canReadBusinessRun(run domain.BusinessRun, release domain.BusinessRelease, 
 	if release.Number == 0 {
 		return false
 	}
-	for _, node := range release.Definition.Nodes {
+	for _, node := range release.ExecutionDefinition().Nodes {
 		if node.Type == "approval" && approvalAssignee(run, node) == actor {
 			return true
 		}
@@ -357,12 +357,12 @@ func (h *businessWorkflowHandlers) runResponse(c *gin.Context, run domain.Busine
 	if manager {
 		execution, exists := h.repo.RunState(run.EngineID())
 		if out["status"] == "failed" {
-			failed, node := failedBusinessNode(release.Definition, execution)
+			failed, node := failedBusinessNode(release.ExecutionDefinition(), execution)
 			out["canRetry"] = !exists || (node != nil && !businessConnectionRequiresReconciliation(failed.Type))
 		}
 		if release.Number > 0 && !execution.CancelRequested && !domain.TerminalRunStatus(execution.Status) {
 			items := []gin.H{}
-			for _, node := range release.Definition.Nodes {
+			for _, node := range release.ExecutionDefinition().Nodes {
 				current := execution.Nodes[node.ID]
 				if node.Type == "approval" && current != nil && current.Status == "waiting_approval" {
 					items = append(items, gin.H{"nodeId": node.ID, "attempt": run.Attempt, "nodeAttempt": current.Attempt,
@@ -425,9 +425,9 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 			status = "needs_input"
 		}
 	}
-	nodes := make([]workNodeView, 0, len(release.Definition.Nodes))
+	nodes := make([]workNodeView, 0, len(release.ExecutionDefinition().Nodes))
 	canReview := false
-	for _, node := range release.Definition.Nodes {
+	for _, node := range release.ExecutionDefinition().Nodes {
 		view := workNodeView{ID: node.ID, Name: node.Name, Type: node.Type, Status: "pending", After: node.After, Route: node.Route}
 		if current := execution.Nodes[node.ID]; current != nil {
 			view.Status, view.Attempt = current.Status, current.Attempt
@@ -478,7 +478,7 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 	if !detail {
 		return out
 	}
-	failed, failedNode := failedBusinessNode(release.Definition, execution)
+	failed, failedNode := failedBusinessNode(release.ExecutionDefinition(), execution)
 	out["canRetry"] = actor == run.OwnerID && status == "failed" &&
 		(!exists || (failedNode != nil && !businessConnectionRequiresReconciliation(failed.Type)))
 	out["nodes"], out["fields"], out["decisions"] = nodes, release.Definition.Fields, decisions
@@ -545,7 +545,7 @@ func (h *businessWorkflowHandlers) decide(c *gin.Context) {
 		workAbort(c, 400, "请选择批准或退回，退回时请填写原因")
 		return
 	}
-	i := slices.IndexFunc(release.Definition.Nodes, func(node domain.BusinessNode) bool {
+	i := slices.IndexFunc(release.ExecutionDefinition().Nodes, func(node domain.BusinessNode) bool {
 		return node.ID == req.NodeID && node.Type == "approval" && approvalAssignee(run, node) == actor
 	})
 	if i < 0 {
@@ -559,7 +559,7 @@ func (h *businessWorkflowHandlers) decide(c *gin.Context) {
 	decisionID := fmt.Sprintf("%s:%d:%s:%d", run.ID, run.Attempt, req.NodeID, req.NodeAttempt)
 	var decision domain.BusinessDecision
 	run, err := h.repo.WithBusinessRun(run.ID, func(saved *domain.BusinessRun) error {
-		if saved.Attempt != req.Attempt || approvalAssignee(*saved, release.Definition.Nodes[i]) != actor {
+		if saved.Attempt != req.Attempt || approvalAssignee(*saved, release.ExecutionDefinition().Nodes[i]) != actor {
 			return repo.ErrBusinessRevision
 		}
 		var err error
@@ -718,7 +718,7 @@ func (h *businessWorkflowHandlers) retryBusinessRun(c *gin.Context) {
 		workAbort(c, 409, "当前状态无法重试")
 		return
 	}
-	def, node := failedBusinessNode(release.Definition, current)
+	def, node := failedBusinessNode(release.ExecutionDefinition(), current)
 	if node == nil {
 		workAbort(c, 409, "未找到可重试的步骤")
 		return

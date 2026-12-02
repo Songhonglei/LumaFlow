@@ -38,10 +38,14 @@ func applyPromptPlaceholders(st *repo.Store, wf domain.WorkflowDefinition, node 
 	}
 	// A role prompt may not reference {{input}}; never silently drop the run
 	// input.
-	if strings.TrimSpace(run.Input) != "" && !strings.Contains(prompt, "{{input}}") {
+	input := run.Input
+	if wf.Business && node.BusinessInputScope != "" {
+		input = fmt.Sprintf("请读取子流程输入文件 %q。", "luma/"+node.BusinessInputScope+".json")
+	}
+	if strings.TrimSpace(input) != "" && !strings.Contains(prompt, "{{input}}") {
 		prompt += "\n\n## 本次运行输入\n\n{{input}}"
 	}
-	prompt = strings.ReplaceAll(prompt, "{{input}}", run.Input)
+	prompt = strings.ReplaceAll(prompt, "{{input}}", input)
 	prompt = strings.ReplaceAll(prompt, "{{repository}}", promptRepositoryLine(run))
 	if wf.Business && node.Type == "agent" {
 		prompt += business.ResourceParameterContext(node.BusinessDefaults)

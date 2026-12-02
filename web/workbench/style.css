@@ -500,3 +500,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .account-settings dd { margin:0; overflow-wrap:anywhere; }
 .flow-settings { margin-block-end:14px; }
 .flow-owner { margin-block-start:10px; }
+
+.delivery-records table { width: 100%; text-align: left; border-collapse: collapse; }
+.delivery-records th, .delivery-records td { padding: .55rem .4rem; border-bottom: 1px solid var(--line); }
+.delivery-records small { display: block; }
