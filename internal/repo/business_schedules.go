@@ -42,8 +42,20 @@ func (r *BusinessWorkflowRepo) SetBusinessScheduleEnabled(projectID, id string, 
 
 func (r *BusinessWorkflowRepo) DueBusinessSchedules(now time.Time) ([]domain.BusinessSchedule, error) {
 	var schedules []domain.BusinessSchedule
-	err := r.db.Where("disabled = ? AND next_at <= ?", false, now).Order("next_at ASC, id ASC").Limit(16).Find(&schedules).Error
+	err := r.db.Table("business_schedules AS schedule").Select("schedule.*").
+		Joins("LEFT JOIN projects AS workspace ON workspace.id = schedule.project_id").
+		Where("schedule.disabled = ? AND schedule.next_at <= ?", false, now).
+		Where(r.activeBusinessWorkspace()).Order("schedule.next_at ASC, schedule.id ASC").Limit(16).Find(&schedules).Error
 	return schedules, err
+}
+
+// activeBusinessWorkspace expects a projects table joined as workspace.
+func (r *BusinessWorkflowRepo) activeBusinessWorkspace() string {
+	frozen := "CAST(JSON_EXTRACT(workspace.payload, '$.businessFrozen') AS TEXT)"
+	if r.db.Dialector.Name() == "mysql" {
+		frozen = "JSON_UNQUOTE(JSON_EXTRACT(workspace.payload, '$.businessFrozen'))"
+	}
+	return "JSON_EXTRACT(workspace.payload, '$.archivedAt') IS NULL AND COALESCE(" + frozen + ", '') NOT IN ('true', '1')"
 }
 
 // ClaimBusinessSchedule advances the occurrence and reserves its run in one
@@ -51,6 +63,14 @@ func (r *BusinessWorkflowRepo) DueBusinessSchedules(now time.Time) ([]domain.Bus
 func (r *BusinessWorkflowRepo) ClaimBusinessSchedule(schedule domain.BusinessSchedule, next time.Time, run domain.BusinessRun, definition domain.BusinessFlow, blocked string) (domain.BusinessRun, error) {
 	var saved domain.BusinessRun
 	err := r.WithBusinessResources(schedule.ProjectID, func(tx *BusinessWorkflowRepo) error {
+		projects := ProjectsRepo{deps: &deps{DB: tx.db}}
+		space, err := projects.projectWithMembersInTx(tx.db, schedule.ProjectID)
+		if err != nil {
+			return err
+		}
+		if space.BusinessFrozen || space.ArchivedAt != nil {
+			return nil
+		}
 		query := tx.db.Model(&domain.BusinessSchedule{}).Where("id = ? AND disabled = ? AND next_at = ?", schedule.ID, false, schedule.NextAt)
 		update := map[string]any{"last_at": schedule.NextAt, "next_at": next, "last_run_id": "", "last_error": blocked}
 		if next.IsZero() {
@@ -61,7 +81,6 @@ func (r *BusinessWorkflowRepo) ClaimBusinessSchedule(schedule domain.BusinessSch
 		if claimed.Error != nil || claimed.RowsAffected == 0 || blocked != "" {
 			return claimed.Error
 		}
-		var err error
 		saved, err = tx.reserveBusinessRun(run, definition)
 		if errors.Is(err, ErrBusinessResource) {
 			return tx.db.Model(&domain.BusinessSchedule{}).Where("id = ?", schedule.ID).

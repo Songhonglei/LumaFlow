@@ -32,6 +32,35 @@ bash scripts/lumaflow.sh stop
 
 从源码升级时运行 `bash scripts/lumaflow.sh up`。镜像使用临时源码目录构建，原 `LOOPFORGE_DATA_DIR` 和数据卷沿用已有配置。构建使用 Git 跟踪文件的当前内容，本地新增源码先执行 `git add`。
 
+## 配置超级管理员
+
+本节适用于包含新版权限体系的源码构建或镜像。上文的 `v0.2.0-alpha.3` 安装包使用该版本原有的账号初始化流程。
+
+首次打开工作台时，「创建管理员账号」只会创建平台管理员。超级管理员由部署方在 `.env` 中指定，每个实例只有一名。已有实例可直接指定一个能正常登录的账号。
+
+全新实例如果还没有该账号，先启动服务，再在部署目录执行以下命令。请把 `flow-superadmin` 换成实际登录名。密码通过标准输入传入账号工具。
+
+```bash
+(
+  read -rs -p '请输入超级管理员账号的密码：' lumaflow_password
+  printf '\n' >&2
+  printf '%s\n' "$lumaflow_password" |
+    bash scripts/lumaflow.sh exec -T platform /app/bin/loopforge-account -user flow-superadmin
+)
+```
+
+在同一目录的 `.env` 添加或修改以下配置，并应用到平台容器。
+
+```dotenv
+LUMAFLOW_SUPER_ADMIN=flow-superadmin
+```
+
+```sh
+bash scripts/lumaflow.sh reload
+```
+
+登录后在「账户设置」确认平台角色为「超级管理员」。在「平台管理 → 平台成员」授予或撤销平台管理员角色。日后更换超管需先确认新账号可登录，再更新 `.env` 并执行相同的重载步骤。原账号按其现有的平台角色获得权限。[角色与权限](lumaflow-governance.md)
+
 ## 镜像拉取失败时
 
 安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。从 `v0.2.0-alpha.3` 起可用 `--offline`。旧版备用命令见恢复章节。
@@ -89,5 +118,7 @@ Install Docker Engine, Docker Compose v2, and Python 3 on Linux. Download the [r
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.
 3. Use **试跑** with a reporting date, an entity, and the [sample CSV](../e2e/lumaflow/sample-balances.csv). Expect account `1001`, balance `-2.50`, and source row 2.
 4. Publish, add the flow under **配置 → 工作台**, and submit from **日常 → 工作台**. The reviewer approves from **待办**. Both templates run without model credentials. The workbench labels in this version are in Chinese.
+
+For a build that includes the new access model, set `LUMAFLOW_SUPER_ADMIN` to one existing login in the deployment’s `.env`, then run `bash scripts/lumaflow.sh reload`. The first account created in the browser receives the platform administrator role. See [super administrator setup](#配置超级管理员) for provisioning a new account from standard input.
 
 Use `bash scripts/lumaflow.sh ps`, `logs platform`, and `stop` to operate the stack. Back up the database, `.env`, the `platform-data` volume, and the configured workspace directory before upgrading. Restore to a separate environment and verify pending approvals, historical results, and a new submission. [Backup and restore commands](#备份恢复和升级)

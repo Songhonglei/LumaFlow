@@ -1,6 +1,6 @@
 # Luma Flow
 
-[English](README.md) · [项目主页](https://songhonglei.github.io/LumaFlow/) · [自托管](docs/lumaflow-self-host.md) · [业务 API](docs/lumaflow-openapi.yaml)
+[English](README.md) · [项目主页](https://songhonglei.github.io/LumaFlow/) · [自托管](docs/lumaflow-self-host.md) · [业务 API](docs/lumaflow-openapi.yaml) · [下载](#release)
 
 Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平台。流程负责人设计并发布流程，业务用户在工作台提交、复核和查看结果。已有业务系统可以通过 Webhook 发起同一条流程，也可以通过业务 API 使用自己的前台。
 
@@ -21,15 +21,16 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
 
 ## 快速开始
 
-在 Linux 上准备 Docker Engine、Docker Compose v2 和 Python 3，下载[预发行安装包](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3)。
+在 Linux 上准备 Docker Engine、Docker Compose v2 和 Python 3，执行以下命令下载、校验并安装[当前版本](#release)。
 
 ```bash
-release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3
-curl -fLO "$release/lumaflow-v0.2.0-alpha.3.tar.gz"
+version=v0.2.0-alpha.3
+release="https://github.com/Songhonglei/LumaFlow/releases/download/$version"
+curl -fLO "$release/lumaflow-$version.tar.gz"
 curl -fLO "$release/SHA256SUMS"
 sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
-cd lumaflow-v0.2.0-alpha.3
+tar -xzf "lumaflow-$version.tar.gz"
+cd "lumaflow-$version"
 bash scripts/lumaflow.sh install
 ```
 
@@ -50,9 +51,14 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | [自托管](docs/lumaflow-self-host.md) | 安装、演示、备份、恢复和升级 |
 | [资源和业务 API](docs/lumaflow-alpha.md) | 流程资源、共享默认参数、自定义前台 |
 | [Webhook](docs/lumaflow-webhooks.md) | 版本绑定、入参、密钥和幂等投递 |
+| [用户与权限](docs/lumaflow-governance.md) · [配置超级管理员](docs/lumaflow-self-host.md#配置超级管理员) | 新版源码中的角色权限与账号配置 |
 | [依赖说明](docs/lumaflow-dependencies.md) | 必需组件、可选集成、内嵌代码和许可 |
 | [路线图](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | 当前进度和 Python 接入指南 |
 
-[v0.2.0-alpha.3](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) 是面向可信团队的自托管预发行版。[部署边界](docs/lumaflow-self-host.md#部署边界)
-
 执行底座来自 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/tree/v0.4.3)。[MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [CI](https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml)
+
+## Release
+
+`v0.2.0-alpha.3` 是面向可信团队的自托管预发行版。平台镜像支持 Linux amd64 和 arm64。[部署边界](docs/lumaflow-self-host.md#部署边界)
+
+**[下载安装包（.tar.gz）](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/lumaflow-v0.2.0-alpha.3.tar.gz)** · [SHA-256 校验文件](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/SHA256SUMS) · [发布说明](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) · [历史版本](https://github.com/Songhonglei/LumaFlow/releases)

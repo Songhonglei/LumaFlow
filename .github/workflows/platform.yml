@@ -252,6 +252,8 @@ jobs:
     # Python Playwright 1.56 supports Ubuntu 24.04; ubuntu-latest can move ahead.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION: "1"
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v6

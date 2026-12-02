@@ -46,9 +46,19 @@ func IsBuiltinPlatformAdmin(loginName string) bool {
 	return loginInFold(loginName, BuiltinPlatformAdmins)
 }
 
-// IsAllowlistedPlatformAdmin reports whether loginName is pinned by code or env.
+// IsBusinessSuperAdmin identifies the single deployment-managed account.
+func IsBusinessSuperAdmin(loginName string) bool {
+	configured := BusinessSuperAdminLogin()
+	return configured != "" && strings.EqualFold(configured, strings.TrimSpace(loginName))
+}
+
+func BusinessSuperAdminLogin() string {
+	return strings.TrimSpace(os.Getenv("LUMAFLOW_SUPER_ADMIN"))
+}
+
+// IsAllowlistedPlatformAdmin reports whether loginName is pinned by deployment configuration.
 func IsAllowlistedPlatformAdmin(loginName string) bool {
-	return IsBuiltinPlatformAdmin(loginName) || loginInFold(loginName, EnvPlatformAdmins())
+	return IsBusinessSuperAdmin(loginName) || IsBuiltinPlatformAdmin(loginName) || loginInFold(loginName, EnvPlatformAdmins())
 }
 
 func loginInFold(loginName string, names []string) bool {

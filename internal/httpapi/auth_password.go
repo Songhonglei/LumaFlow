@@ -98,6 +98,7 @@ func (h *authHandlers) authPassword(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid login request"})
 		return
 	}
+	authenticatedAt := time.Now().UTC()
 	u, found := h.repo.UserByLoginName(input.Login)
 	valid := h.repo.CheckLocalPassword(u.ID, input.Password)
 	if !found || !valid {
@@ -105,6 +106,11 @@ func (h *authHandlers) authPassword(c *gin.Context) {
 		return
 	}
 	user := domainUserToAuth(u)
+	user.AuthTime = authenticatedAt
+	if !h.usableBusinessSession(user) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "账号已停用"})
+		return
+	}
 	token, err := h.getAuthClient().SignUser(user)
 	if err != nil {
 		respond(c, err)

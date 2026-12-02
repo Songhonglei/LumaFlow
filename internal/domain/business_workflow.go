@@ -10,6 +10,9 @@ import (
 type BusinessFlow struct {
 	ID        string          `json:"id" gorm:"size:64;primaryKey"`
 	ProjectID string          `json:"projectId" gorm:"size:64;index;not null"`
+	CreatedBy int64           `json:"createdBy,omitempty" gorm:"not null;default:0"`
+	AdminIDs  []int64         `json:"adminIds,omitempty" gorm:"serializer:json;type:mediumtext"`
+	OwnerID   int64           `json:"ownerId,omitempty" gorm:"not null;default:0"`
 	Name      string          `json:"name" gorm:"size:160;not null"`
 	Revision  int             `json:"revision"`
 	Version   int             `json:"version"`
@@ -62,22 +65,23 @@ type BusinessApp struct {
 }
 
 type BusinessRun struct {
-	ID          string             `json:"id" gorm:"size:64;primaryKey"`
-	ProjectID   string             `json:"projectId" gorm:"size:64;index;not null"`
-	AppID       string             `json:"appId" gorm:"size:64;index;not null"`
-	ScheduleID  string             `json:"scheduleId,omitempty" gorm:"size:64"`
-	WebhookID   string             `json:"webhookId,omitempty" gorm:"size:64"`
-	ReleaseID   string             `json:"releaseId" gorm:"size:80;not null"`
-	OwnerID     int64              `json:"ownerId" gorm:"index;not null"`
-	RequestKey  string             `json:"-" gorm:"size:64;uniqueIndex;not null"`
-	RequestHash string             `json:"-" gorm:"size:64;not null"`
-	Attempt     int                `json:"attempt"`
-	Input       map[string]any     `json:"input" gorm:"serializer:json;type:mediumtext"`
-	Documents   []BusinessDocument `json:"-" gorm:"-"`
-	PriorRuns   []string           `json:"priorRuns" gorm:"serializer:json;type:mediumtext"`
-	LaunchError string             `json:"launchError,omitempty" gorm:"type:text"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	UpdatedAt   time.Time          `json:"updatedAt"`
+	ID                string             `json:"id" gorm:"size:64;primaryKey"`
+	ProjectID         string             `json:"projectId" gorm:"size:64;index;not null"`
+	AppID             string             `json:"appId" gorm:"size:64;index;not null"`
+	ScheduleID        string             `json:"scheduleId,omitempty" gorm:"size:64"`
+	WebhookID         string             `json:"webhookId,omitempty" gorm:"size:64"`
+	ReleaseID         string             `json:"releaseId" gorm:"size:80;not null"`
+	OwnerID           int64              `json:"ownerId" gorm:"index;not null"`
+	RequestKey        string             `json:"-" gorm:"size:64;uniqueIndex;not null"`
+	RequestHash       string             `json:"-" gorm:"size:64;not null"`
+	Attempt           int                `json:"attempt"`
+	Input             map[string]any     `json:"input" gorm:"serializer:json;type:mediumtext"`
+	Documents         []BusinessDocument `json:"-" gorm:"-"`
+	ApprovalAssignees map[string]int64   `json:"-" gorm:"serializer:json;type:mediumtext"`
+	PriorRuns         []string           `json:"priorRuns" gorm:"serializer:json;type:mediumtext"`
+	LaunchError       string             `json:"launchError,omitempty" gorm:"type:text"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	UpdatedAt         time.Time          `json:"updatedAt"`
 }
 
 // BusinessWebhook starts one published workflow version on behalf of its creator.
@@ -121,6 +125,7 @@ type BusinessDecision struct {
 type BusinessConnection struct {
 	ID             string   `json:"id" gorm:"size:64;primaryKey"`
 	ProjectID      string   `json:"-" gorm:"size:64;index;not null"`
+	BusinessFlowID string   `json:"-" gorm:"size:64;not null;default:''"`
 	Name           string   `json:"name" gorm:"size:160;not null"`
 	Kind           string   `json:"kind" gorm:"size:32;not null"`
 	Endpoint       string   `json:"endpoint" gorm:"type:text;not null"`

@@ -1,0 +1,123 @@
+package httpapi
+
+import (
+	"fmt"
+	"strings"
+
+	"agentflow/internal/access"
+	"agentflow/internal/domain"
+	"agentflow/internal/repo"
+	"github.com/gin-gonic/gin"
+)
+
+func approvalAssignee(run domain.BusinessRun, node domain.BusinessNode) int64 {
+	if id := run.ApprovalAssignees[node.ID]; id > 0 {
+		return id
+	}
+	return node.Assignee
+}
+
+func (h *businessWorkflowHandlers) spaceApprovals(c *gin.Context) {
+	space, ok := h.managedSpace(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	items, err := h.pendingSpaceApprovals(space.ID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	c.JSON(200, items)
+}
+
+func (h *businessWorkflowHandlers) pendingSpaceApprovals(project string) ([]gin.H, error) {
+	runs, err := h.repo.BusinessApprovalRuns(project)
+	if err != nil {
+		return nil, err
+	}
+	users := map[int64]string{}
+	for _, user := range h.repo.Users() {
+		users[user.ID] = user.LoginName
+	}
+	items := []gin.H{}
+	for _, run := range runs {
+		execution, exists := h.repo.RunState(run.EngineID())
+		if !exists || domain.TerminalRunStatus(execution.Status) || execution.CancelRequested {
+			continue
+		}
+		release, err := h.repo.BusinessRelease(run.ReleaseID)
+		if err != nil || release.Number == 0 {
+			continue
+		}
+		for _, node := range release.Definition.Nodes {
+			current := execution.Nodes[node.ID]
+			if node.Type != "approval" || current == nil || current.Status != "waiting_approval" {
+				continue
+			}
+			assignee := approvalAssignee(run, node)
+			items = append(items, gin.H{"id": run.ID, "name": release.Definition.Name, "nodeId": node.ID, "nodeName": node.Name,
+				"assignee": users[assignee], "assigneeId": assignee, "originator": users[run.OwnerID], "originatorId": run.OwnerID,
+				"attempt": run.Attempt, "nodeAttempt": current.Attempt})
+		}
+	}
+	return items, nil
+}
+
+func (h *businessWorkflowHandlers) reassignApproval(c *gin.Context) {
+	run, release, ok := h.visibleRun(c, c.Param("id"))
+	if !ok || !workInteractive(c) {
+		return
+	}
+	if !c.GetBool(workRunManagerKey) {
+		workAbort(c, 403, "仅管理员可转派审批")
+		return
+	}
+	space, _ := h.repo.Project(run.ProjectID)
+	var req struct {
+		NodeID, Reason       string
+		Attempt, NodeAttempt int
+		UserID, AssigneeID   int64
+	}
+	if !workBind(c, &req) {
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.Reason == "" || len([]rune(req.Reason)) > 100 || release.Number == 0 || req.UserID == run.OwnerID ||
+		!access.WritableMember(workSpaceRole(space, req.UserID)) || !h.repo.BusinessAccountEnabled(req.UserID) {
+		workAbort(c, 400, "请选择其他可审批成员并填写 1–100 字的转派原因")
+		return
+	}
+	var node domain.BusinessNode
+	for _, candidate := range release.Definition.Nodes {
+		if candidate.ID == req.NodeID && candidate.Type == "approval" {
+			node = candidate
+			break
+		}
+	}
+	if node.ID == "" || req.AssigneeID == req.UserID || req.AssigneeID != approvalAssignee(run, node) {
+		workAbort(c, 409, "当前审批人已变化或与新审批人相同，请刷新")
+		return
+	}
+	decisionID := fmt.Sprintf("%s:%d:%s:%d", run.ID, req.Attempt, node.ID, req.NodeAttempt)
+	event := domain.BusinessAuditEvent{ActorID: workActor(c).ID, ProjectID: space.ID, Target: run.ID,
+		Action: "task.assignment", Detail: fmt.Sprintf("%s：%d → %d。%s", node.ID, req.AssigneeID, req.UserID, req.Reason)}
+	err := h.repo.ReassignBusinessApproval(run.ID, decisionID, event, func(scoped *repo.BusinessWorkflowRepo, locked *domain.BusinessRun) error {
+		execution, found := scoped.BusinessRunProgress(locked.EngineID())
+		current := execution.Nodes[node.ID]
+		if !found || domain.TerminalRunStatus(execution.Status) || execution.CancelRequested || locked.Attempt != req.Attempt ||
+			current == nil || current.Status != "waiting_approval" || current.Attempt != req.NodeAttempt ||
+			approvalAssignee(*locked, node) != req.AssigneeID {
+			return repo.ErrBusinessRevision
+		}
+		if locked.ApprovalAssignees == nil {
+			locked.ApprovalAssignees = map[string]int64{}
+		}
+		locked.ApprovalAssignees[node.ID] = req.UserID
+		return nil
+	})
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	c.Status(204)
+}

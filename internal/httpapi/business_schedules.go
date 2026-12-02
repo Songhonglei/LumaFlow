@@ -21,7 +21,7 @@ import (
 )
 
 func (h *businessWorkflowHandlers) listSchedules(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
+	p, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -34,12 +34,12 @@ func (h *businessWorkflowHandlers) listSchedules(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) createSchedule(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
+	p, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
 	actor := workActor(c)
-	if !p.HasWritableMember(actor.ID) {
+	if !h.canStartAs(p, actor.ID) {
 		workAbort(c, 403, "请由当前空间的流程负责人创建定时触发")
 		return
 	}
@@ -99,7 +99,7 @@ func (h *businessWorkflowHandlers) createSchedule(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) changeScheduleStatus(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
+	p, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -112,7 +112,7 @@ func (h *businessWorkflowHandlers) changeScheduleStatus(c *gin.Context) {
 			workError(c, err)
 			return
 		}
-		if _, exists := h.repo.User(saved.OwnerID); !exists || !p.HasWritableMember(saved.OwnerID) {
+		if _, exists := h.repo.User(saved.OwnerID); !exists || !h.repo.BusinessAccountEnabled(saved.OwnerID) || !h.canStartAs(p, saved.OwnerID) {
 			workError(c, repo.ErrBusinessRevision)
 			return
 		}
@@ -153,7 +153,10 @@ func (h *businessWorkflowHandlers) dispatchBusinessSchedules(now time.Time) {
 		}
 		p, found := h.repo.Project(schedule.ProjectID)
 		_, ownerExists := h.repo.User(schedule.OwnerID)
-		if blocked == "" && (!found || p.ArchivedAt != nil || !ownerExists || !p.HasWritableMember(schedule.OwnerID)) {
+		if found && (p.BusinessFrozen || p.ArchivedAt != nil) {
+			continue
+		}
+		if blocked == "" && (!found || p.ArchivedAt != nil || !ownerExists || !h.repo.BusinessAccountEnabled(schedule.OwnerID) || !h.canStartAs(p, schedule.OwnerID)) {
 			blocked = "发起人已失去工作空间权限"
 		}
 		release, err := h.repo.BusinessRelease(schedule.ReleaseID)

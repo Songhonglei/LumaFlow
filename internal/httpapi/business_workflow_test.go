@@ -19,6 +19,7 @@ import (
 
 func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 	t.Setenv("LUMAFLOW_ENABLED", "1")
+	t.Setenv("LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION", "1")
 	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
 	t.Setenv("AGENTFLOW_SESSION_SECRET", "workbench-regression-test-secret")
 	t.Setenv("AGENTFLOW_SCHEDULER_ENABLED", "false")
@@ -54,7 +55,7 @@ func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 	call(owner, http.MethodPut, space+"/member", map[string]string{"login": viewer.LoginName, "role": "viewer"}, 200)
 	call(owner, http.MethodPut, space+"/member", map[string]string{"login": maintainer.LoginName, "role": "maintainer"}, 200)
 	call(outsider, http.MethodGet, space+"/catalog", nil, 403)
-	call(reviewer, http.MethodGet, "/flows?projectId="+project, nil, 403)
+	requestJSONAuthed[[]domain.BusinessFlow](t, h, reviewer, http.MethodGet, workAPI+"/flows?projectId="+project, nil, 200)
 	catalog := call(maintainer, http.MethodGet, space+"/catalog", nil, 200)
 	memberRoles := map[string]string{}
 	for _, item := range catalog["workspaceMembers"].([]any) {
@@ -101,7 +102,7 @@ func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 	call(owner, http.MethodGet, space+"/catalog", nil, 200)
 
 	flow := domain.BusinessFlow{
-		ProjectID: project, Name: "材料审核",
+		ProjectID: project, Name: "材料审核", CreatedBy: admin.ID, OwnerID: admin.ID,
 		Fields: []domain.BusinessField{{Key: "materials", Label: "材料说明", Type: "text", Required: true}},
 		Nodes: []domain.BusinessNode{
 			{ID: "lookup", Name: "查询", Type: "api", Config: res.ID, Mapping: map[string]string{"text": "input.materials"}},
@@ -113,6 +114,15 @@ func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 		return requestJSONAuthed[domain.BusinessFlow](t, h, owner, http.MethodPost, workAPI+"/flows", flow, 200)
 	}
 	flow = save(flow)
+	checkFlowList := func(version, publishedRevision int) {
+		t.Helper()
+		items := requestJSONAuthed[[]repo.BusinessFlowOverview](t, h, owner, http.MethodGet, workAPI+"/flows?projectId="+project, nil, 200)
+		if len(items) != 1 || items[0].CreatedBy != owner.ID || items[0].OwnerID != owner.ID || items[0].OwnerName != owner.LoginName ||
+			items[0].Version != version || items[0].Revision != flow.Revision || items[0].PublishedRevision != publishedRevision {
+			t.Fatalf("unexpected flow overview: %+v", items)
+		}
+	}
+	checkFlowList(0, 0)
 	publishURL := "/flows/" + flow.ID + "/publish"
 	missingApprover := call(owner, http.MethodPost, publishURL, map[string]int{"revision": flow.Revision}, 400)
 	if !strings.Contains(missingApprover["error"].(string), "审批人") {
@@ -135,6 +145,11 @@ func TestWorkSharedResourceAuthorizationAndReleaseSnapshots(t *testing.T) {
 	if second.Number != 2 {
 		t.Fatalf("clearing a workspace override must create a new release: %+v", second)
 	}
+	checkFlowList(2, flow.Revision)
+	flow.Name += "（草稿）"
+	flow.CreatedBy, flow.OwnerID = maintainer.ID, maintainer.ID
+	flow = requestJSONAuthed[domain.BusinessFlow](t, h, owner, http.MethodPost, workAPI+"/flows", flow, 200)
+	checkFlowList(2, second.Definition.Revision)
 	for _, value := range []struct{ id, region string }{{first.ID, "workspace"}, {second.ID, "default"}} {
 		release, err := store.BusinessRelease(value.id)
 		if err != nil {

@@ -243,7 +243,7 @@ func (h *authHandlers) authCurrent(c *gin.Context) {
 			// 会话超过 authSessionTTL：清掉过期 Cookie 并落到下面的访客分支。
 			// 否则这里会用原始 AuthTime 重新签发一个"看起来仍然登录"的 Cookie，
 			// 而受保护接口按同一时长判定 401，用户将永久卡在启动失败页面上。
-			if authSessionExpired(user) {
+			if authSessionExpired(user) || !h.usableBusinessSession(user) {
 				h.clearAuthCookie(c.Writer, r)
 			} else {
 				if user.LoginName != "" {

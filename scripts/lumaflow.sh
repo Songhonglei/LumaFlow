@@ -36,7 +36,8 @@ luma_compose() (
     overrides=$(mktemp "${TMPDIR:-/tmp}/lumaflow-compose.XXXXXXXX")
     trap 'rm -f -- "$overrides"' EXIT
     for name in LUMAFLOW_IMAGE LUMAFLOW_MYSQL_IMAGE LUMAFLOW_BUILD_CONTEXT LOOPFORGE_COMMIT \
-      LOOPFORGE_BUILD_JOBS CODEBUDDY_PACKAGE LUMAFLOW_SANDBOX_ID; do
+      LOOPFORGE_BUILD_JOBS CODEBUDDY_PACKAGE LUMAFLOW_SANDBOX_ID LUMAFLOW_SUPER_ADMIN \
+      LUMAFLOW_DELEGATED_CONNECTION_HOSTS; do
       if [[ "${!name+x}" == x ]]; then
         value="${!name}"
         value="${value//\'/\\\'}"

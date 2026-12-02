@@ -19,6 +19,7 @@ import (
 
 func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 	t.Setenv("LUMAFLOW_ENABLED", "1")
+	t.Setenv("LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION", "1")
 	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
 	t.Setenv("AGENTFLOW_SESSION_SECRET", "webhook-regression-test-secret")
 	t.Setenv("AGENTFLOW_SCHEDULER_ENABLED", "false")
@@ -169,6 +170,8 @@ func TestWorkWebhookAuthorizationAndRevocation(t *testing.T) {
 		call(owner, http.MethodPut, space+"/member", map[string]string{"login": outsider.LoginName, "role": role}, 200)
 	}
 	setRole("maintainer")
+	call(outsider, http.MethodPost, hooks, newHook, 403)
+	setRole("space_admin")
 	restricted := call(outsider, http.MethodPost, hooks, newHook, 201)
 	setRole("viewer")
 	send(http.MethodPost, workAPI+"/webhooks/"+restricted["id"].(string), restricted["token"].(string), "new-event", input, 403)

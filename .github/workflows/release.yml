@@ -125,6 +125,7 @@ jobs:
         shell: bash
         env:
           BUNDLE: ${{ steps.release.outputs.bundle }}
+          LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION: "1"
         run: |
           cd "$RUNNER_TEMP/release"
           sha256sum -c SHA256SUMS

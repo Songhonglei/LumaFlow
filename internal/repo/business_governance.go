@@ -1,0 +1,200 @@
+package repo
+
+import (
+	"agentflow/internal/access"
+	"errors"
+	"slices"
+	"strconv"
+
+	"agentflow/internal/domain"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+func (r *BusinessWorkflowRepo) RecordBusinessAudit(event domain.BusinessAuditEvent) error {
+	return r.db.Create(&event).Error
+}
+
+func (r *BusinessWorkflowRepo) BusinessAudit(project string, before int64) ([]domain.BusinessAuditEvent, error) {
+	rows := []domain.BusinessAuditEvent{}
+	q := r.db.Order("id DESC").Limit(100)
+	if project != "" {
+		q = q.Where("project_id = ?", project)
+	}
+	if before > 0 {
+		q = q.Where("id < ?", before)
+	}
+	err := q.Find(&rows).Error
+	return rows, err
+}
+
+func (r *BusinessWorkflowRepo) SetBusinessFlowOwner(project, id string, target, actor int64) error {
+	return r.WithBusinessResources(project, func(scoped *BusinessWorkflowRepo) error {
+		tx := scoped.db
+		var flow domain.BusinessFlow
+		if err := tx.Where("id = ? AND project_id = ?", id, project).Take(&flow).Error; err != nil {
+			return err
+		}
+		if flow.OwnerID == target {
+			return nil
+		}
+		if err := tx.Model(&flow).Update("owner_id", target).Error; err != nil {
+			return err
+		}
+		return tx.Create(&domain.BusinessAuditEvent{ProjectID: project, ActorID: actor, Target: id,
+			Action: "flow.owner", Detail: strconv.FormatInt(target, 10)}).Error
+	})
+}
+
+var ErrBusinessFlowAdmin = errors.New("invalid workflow administrator")
+
+func (r *BusinessWorkflowRepo) SetBusinessFlowAdmins(project, id string, actor int64, ids, expected []int64, allowed func(domain.Project, domain.BusinessFlow) bool) error {
+	return r.WithBusinessResources(project, func(scoped *BusinessWorkflowRepo) error {
+		tx := scoped.db
+		var flow domain.BusinessFlow
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND project_id = ?", id, project).Take(&flow).Error; err != nil {
+			return err
+		}
+		projects := ProjectsRepo{deps: &deps{DB: tx}}
+		space, err := projects.projectWithMembersInTx(tx, project)
+		if err != nil {
+			return err
+		}
+		if space.BusinessFrozen || space.ArchivedAt != nil || !allowed(space, flow) || !slices.Equal(flow.AdminIDs, expected) {
+			return ErrBusinessRevision
+		}
+		for _, id := range ids {
+			role := access.SpaceRole(space.OwnerID, id, domain.ProjectMemberRole(space, id))
+			if !access.WritableMember(role) || !scoped.BusinessApproverEnabled(id) {
+				return ErrBusinessFlowAdmin
+			}
+		}
+		ids = slices.DeleteFunc(ids, func(id int64) bool { return id == flow.OwnerID })
+		flow.AdminIDs = ids
+		if err := tx.Select("admin_ids").Updates(&flow).Error; err != nil {
+			return err
+		}
+		return tx.Create(&domain.BusinessAuditEvent{ProjectID: project, ActorID: actor, Target: id,
+			Action: "flow.admins", Detail: string(mustJSON(ids))}).Error
+	})
+}
+
+func (r *BusinessWorkflowRepo) removeBusinessFlowCollaborator(project string, userID int64) error {
+	var flows []domain.BusinessFlow
+	if err := r.db.Select("id", "admin_ids").Where("project_id = ? AND admin_ids IS NOT NULL", project).Find(&flows).Error; err != nil {
+		return err
+	}
+	for _, flow := range flows {
+		if !slices.Contains(flow.AdminIDs, userID) {
+			continue
+		}
+		flow.AdminIDs = slices.DeleteFunc(flow.AdminIDs, func(id int64) bool { return id == userID })
+		if err := r.db.Select("admin_ids").Updates(&flow).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *ProjectsRepo) BusinessSpaces() ([]domain.Project, error) {
+	var rows []projectRow
+	if err := r.DB.Order("name, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Project, 0, len(rows))
+	for _, row := range rows {
+		var space domain.Project
+		if err := jsonUnmarshal(row.Payload, &space); err != nil {
+			return nil, err
+		}
+		space.OwnerID = 0
+		if row.OwnerUserID != nil {
+			space.OwnerID = *row.OwnerUserID
+		}
+		out = append(out, space)
+	}
+	return out, nil
+}
+
+func (r *ProjectsRepo) CreateBusinessSpace(space domain.Project) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		scoped := ProjectsRepo{deps: &deps{DB: tx}}
+		if err := scoped.PutProject(space); err != nil {
+			return err
+		}
+		return tx.Create(&domain.BusinessAuditEvent{ProjectID: space.ID, ActorID: space.OwnerID, Target: space.ID, Action: "space.create"}).Error
+	})
+}
+
+// GovernBusinessSpace applies each roster or lifecycle change under the project lock.
+func (r *ProjectsRepo) GovernBusinessSpace(id string, event domain.BusinessAuditEvent, change func(*domain.Project) error) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockProjectInTx(tx, id); err != nil {
+			return err
+		}
+		space, err := r.projectWithMembersInTx(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := change(&space); err != nil {
+			return err
+		}
+		scoped := ProjectsRepo{deps: &deps{DB: tx}}
+		if err := scoped.PutProject(space); err != nil {
+			return err
+		}
+		if event.Action == "space.member" && event.Detail == "" {
+			userID, err := strconv.ParseInt(event.Target, 10, 64)
+			if err != nil {
+				return err
+			}
+			flows := &BusinessWorkflowRepo{db: tx}
+			if err := flows.removeBusinessFlowCollaborator(id, userID); err != nil {
+				return err
+			}
+		}
+		event.ProjectID = id
+		return tx.Create(&event).Error
+	})
+}
+
+func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID string, event domain.BusinessAuditEvent, check func(*BusinessWorkflowRepo, *domain.BusinessRun) error) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var run domain.BusinessRun
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&run, "id = ?", id).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&domain.BusinessDecision{}).Where("id = ?", decisionID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			return ErrBusinessRevision
+		}
+		if err := check(&BusinessWorkflowRepo{db: tx}, &run); err != nil {
+			return err
+		}
+		if err := tx.Select("approval_assignees").Updates(&run).Error; err != nil {
+			return err
+		}
+		return tx.Create(&event).Error
+	})
+}
+
+// BusinessApprovalRuns returns every task with a waiting node in its current attempt.
+func (r *BusinessWorkflowRepo) BusinessApprovalRuns(project string) ([]domain.BusinessRun, error) {
+	rows := []domain.BusinessRun{}
+	runID := "('luma-' || b.id || '-' || b.attempt)"
+	if r.db.Dialector.Name() == "mysql" {
+		runID = "CONCAT('luma-', b.id, '-', b.attempt)"
+	}
+	err := r.db.Table("business_runs AS b").Select("b.*").
+		Where("b.project_id = ? AND EXISTS (SELECT 1 FROM run_nodes AS n WHERE n.run_id = "+runID+" AND n.status = ?)",
+			project, "waiting_approval").Order("b.created_at DESC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *BusinessWorkflowRepo) BusinessRunProgress(id string) (domain.Run, bool) {
+	runs := RunsRepo{deps: &deps{DB: r.db}}
+	return runs.RunProgress(id)
+}

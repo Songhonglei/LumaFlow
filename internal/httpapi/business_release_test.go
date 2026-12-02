@@ -22,6 +22,7 @@ import (
 
 func TestWorkBusinessScheduleNotificationsAndOriginalPermissions(t *testing.T) {
 	t.Setenv("LUMAFLOW_ENABLED", "1")
+	t.Setenv("LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION", "1")
 	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
 	t.Setenv("AGENTFLOW_SESSION_SECRET", "business-release-test-session")
 	t.Setenv("AGENTFLOW_SCHEDULER_ENABLED", "false")
