@@ -232,12 +232,12 @@ func (h *businessWorkflowHandlers) recoverBusinessDeliveries(ctx context.Context
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			h.deliverBusinessNotifications(ctx)
+			h.deliverBusinessNotifications(ctx, outboundClient)
 		}
 	}
 }
 
-func (h *businessWorkflowHandlers) deliverBusinessNotifications(ctx context.Context) {
+func (h *businessWorkflowHandlers) deliverBusinessNotifications(ctx context.Context, client *http.Client) {
 	items, err := h.repo.DueBusinessDeliveries(time.Now().UTC())
 	if err != nil {
 		log.Printf("Luma Flow: could not load pending outbound notifications")
@@ -259,7 +259,7 @@ func (h *businessWorkflowHandlers) deliverBusinessNotifications(ctx context.Cont
 		case item.Tries >= 5:
 			message = "投递未确认，请检查接收记录后重投"
 		case err == nil && outboundEndpoint(sub.Endpoint) && key != "":
-			code, message = sendBusinessDelivery(ctx, outboundClient, item, sub.Endpoint, key, h.outboundRunURL(item), now)
+			code, message = sendBusinessDelivery(ctx, client, item, sub.Endpoint, key, h.outboundRunURL(item), now)
 			if message == "" {
 				status = "sent"
 			} else if item.Tries < 4 && (code == 0 || code == 429 || code >= 500) {
