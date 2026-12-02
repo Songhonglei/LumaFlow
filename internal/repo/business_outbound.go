@@ -67,9 +67,9 @@ func (r *BusinessWorkflowRepo) DueBusinessDeliveries(now time.Time) ([]domain.Bu
 	var items []domain.BusinessDelivery
 	err := r.db.Table("business_deliveries AS d").Select("d.*").
 		Joins("JOIN business_subscriptions AS s ON d.subscription_id = s.id AND d.project_id = s.project_id").
-		Joins("JOIN projects AS p ON d.project_id = p.id").
-		Where("d.status IN ? AND d.due_at <= ? AND s.disabled = ? AND p.archived_at IS NULL AND p.business_frozen = ?",
-			[]string{"pending", "sending"}, now, false, false).
+		Joins("JOIN projects AS workspace ON d.project_id = workspace.id").
+		Where("d.status IN ? AND d.due_at <= ? AND s.disabled = ?", []string{"pending", "sending"}, now, false).
+		Where(r.activeBusinessWorkspace()).
 		Order("d.due_at ASC").Limit(10).Find(&items).Error
 	return items, err
 }
@@ -77,7 +77,9 @@ func (r *BusinessWorkflowRepo) DueBusinessDeliveries(now time.Time) ([]domain.Bu
 func (r *BusinessWorkflowRepo) ClaimBusinessDelivery(item domain.BusinessDelivery, now time.Time) (bool, error) {
 	result := r.db.Model(&domain.BusinessDelivery{}).
 		Where("id = ? AND status = ? AND tries = ? AND due_at <= ?", item.ID, item.Status, item.Tries, now).
-		Where("subscription_id IN (?)", r.db.Model(&domain.BusinessSubscription{}).Select("id").Where("disabled = ?", false)).
+		Where("subscription_id IN (?)", r.db.Table("business_subscriptions AS subscription").Select("subscription.id").
+			Joins("JOIN projects AS workspace ON subscription.project_id = workspace.id").
+			Where("subscription.disabled = ?", false).Where(r.activeBusinessWorkspace())).
 		Updates(map[string]any{"status": "sending", "tries": item.Tries + 1, "due_at": now.Add(time.Minute)})
 	return result.RowsAffected == 1, result.Error
 }
