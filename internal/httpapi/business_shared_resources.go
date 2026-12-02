@@ -142,7 +142,7 @@ func sharedResourceSettings(resources *repo.BusinessWorkflowRepo, projectID stri
 }
 
 func (h *businessWorkflowHandlers) changeSharedResource(c *gin.Context) {
-	project, ok := h.space(c, c.Param("id"), true)
+	project, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}

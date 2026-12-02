@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"agentflow/internal/access"
+
 	"agentflow/internal/config"
 )
 
@@ -43,8 +45,10 @@ type Project struct {
 	// ArchivedAt marks a deleted project. It is hidden from project lists and
 	// syncs but its requirements, runs and settings are kept so it can be
 	// restored; the id stays taken.
-	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
-	ArchivedBy int64      `json:"archivedBy,omitempty"`
+	ArchivedAt       *time.Time `json:"archivedAt,omitempty"`
+	ArchivedBy       int64      `json:"archivedBy,omitempty"`
+	BusinessJoinOpen bool       `json:"businessJoinOpen,omitempty"`
+	BusinessFrozen   bool       `json:"businessFrozen,omitempty"`
 }
 
 func PublicProject(p Project) Project {
@@ -70,9 +74,10 @@ type ProjectMember struct {
 }
 
 const (
-	ProjectRoleMaintainer = "maintainer"
-	ProjectRoleMember     = "member"
-	ProjectRoleViewer     = "viewer"
+	ProjectRoleMaintainer = access.RoleDesigner
+	ProjectRoleSpaceAdmin = access.RoleAdmin
+	ProjectRoleMember     = access.RoleMember
+	ProjectRoleViewer     = access.RoleViewer
 )
 
 // NormalizeProjectMemberRole maps an empty role to member and reports whether
@@ -81,7 +86,7 @@ func NormalizeProjectMemberRole(role string) (string, bool) {
 	switch r := strings.ToLower(strings.TrimSpace(role)); r {
 	case "":
 		return ProjectRoleMember, true
-	case ProjectRoleMaintainer, ProjectRoleMember, ProjectRoleViewer:
+	case ProjectRoleSpaceAdmin, ProjectRoleMaintainer, ProjectRoleMember, ProjectRoleViewer:
 		return r, true
 	default:
 		return r, false

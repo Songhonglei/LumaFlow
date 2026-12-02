@@ -4,7 +4,10 @@ import (
 	"agentflow/internal/domain"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
+
+	"gorm.io/gorm"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -95,28 +98,49 @@ func (r *UsersRepo) ListPlatformAccounts() ([]PlatformAccount, error) {
 // CreateLocalAccount registers a new password account; it never takes over an
 // existing user row.
 func (r *UsersRepo) CreateLocalAccount(login, password string, admin bool) (domain.User, error) {
+	return r.createLocalAccount(login, password, admin, 0)
+}
+
+func (r *UsersRepo) CreateBusinessAccount(login, password string, actor int64) (domain.User, error) {
+	return r.createLocalAccount(login, password, false, actor)
+}
+
+func (r *UsersRepo) createLocalAccount(login, password string, admin bool, actor int64) (domain.User, error) {
 	if len(password) < MinPasswordLength || len(password) > MaxPasswordLength {
 		return domain.User{}, errPasswordLength
 	}
 	if _, exists := r.UserByLoginName(login); exists {
 		return domain.User{}, ErrLoginTaken
 	}
-	if err := r.PutUser(domain.User{LoginName: login, ChineseName: login}); err != nil {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
 		return domain.User{}, err
 	}
-	u, ok := r.UserByLoginName(login)
-	if !ok {
-		return domain.User{}, errors.New("could not read account")
-	}
-	if err := r.SetLocalPassword(u.ID, password); err != nil {
-		return domain.User{}, err
-	}
+	now := time.Now().UTC()
+	row := userRow{LoginName: login, ChineseName: login, Created: &now, Updated: &now}
 	if admin {
-		if err := r.SetUserPlatformRole(u.ID, domain.PlatformRoleAdmin); err != nil {
-			return domain.User{}, err
-		}
+		row.PlatformRole = domain.PlatformRoleAdmin
 	}
-	return u, nil
+	err = r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&localAccountRow{UserID: row.ID, PasswordHash: string(hash)}).Error; err != nil {
+			return err
+		}
+		if actor > 0 {
+			return tx.Create(&domain.BusinessAuditEvent{ActorID: actor, Target: strconv.FormatInt(row.ID, 10), Action: "user.create"}).Error
+		}
+		return nil
+	})
+	if err != nil {
+		if _, exists := r.UserByLoginName(login); exists {
+			return domain.User{}, ErrLoginTaken
+		}
+		return domain.User{}, err
+	}
+	return domain.User{ID: row.ID, LoginName: login, ChineseName: login, PlatformRole: row.PlatformRole,
+		CreatedAt: now, UpdatedAt: now}, nil
 }
 
 // Always perform bcrypt work, including for unknown users, to avoid exposing

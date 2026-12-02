@@ -94,6 +94,22 @@ func protectedAccessPath(path string) bool {
 // browser session or a user API token. Gateway identity headers are resolved
 // by authCurrent, which exchanges them for the signed HttpOnly browser cookie.
 func (d deps) requestUser(r *http.Request, allowBearer bool) (*auth.User, bool) {
+	user, ok := d.readRequestUser(r, allowBearer)
+	if !ok || !d.usableBusinessSession(user) {
+		return nil, false
+	}
+	return user, true
+}
+
+func (d deps) usableBusinessSession(user *auth.User) bool {
+	if os.Getenv("LUMAFLOW_ENABLED") != "1" || d.repo == nil || user.ID <= 0 {
+		return true
+	}
+	profile, err := d.repo.BusinessProfile(user.ID)
+	return err == nil && !profile.Disabled && (profile.SessionFrom == nil || !user.AuthTime.Before(*profile.SessionFrom))
+}
+
+func (d deps) readRequestUser(r *http.Request, allowBearer bool) (*auth.User, bool) {
 	if current, ok := r.Context().Value(requestUserContextKey{}).(*auth.User); ok && current != nil && !current.IsGuest {
 		return current, true
 	}

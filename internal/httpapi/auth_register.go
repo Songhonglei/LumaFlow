@@ -45,7 +45,7 @@ func (h *authHandlers) localSignupOptions() (needsSetup, allowed bool, err error
 	if err != nil {
 		return false, false, err
 	}
-	needsSetup = count == 0 && len(repo.EnvPlatformAdmins()) == 0 && len(repo.BuiltinPlatformAdmins) == 0
+	needsSetup = count == 0 && repo.BusinessSuperAdminLogin() == "" && len(repo.EnvPlatformAdmins()) == 0 && len(repo.BuiltinPlatformAdmins) == 0
 	return needsSetup, needsSetup || signupEnabled(), nil
 }
 

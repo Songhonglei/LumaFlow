@@ -11,6 +11,7 @@ export async function request(url, method = "GET", body, key) {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 403 && url !== "/session") window.dispatchEvent(new Event("work:forbidden"));
   if (!response.ok) throw Object.assign(new Error(data.error || "操作未完成，请重试"), { status: response.status });
   return data;
 }
@@ -49,6 +50,19 @@ export const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 2
 export const wordmark = (href = "#home") => `<a class="wordmark" href="${e(href)}"><span class="brand-icon">${icon("logo")}</span>Luma Flow</a>`;
 export function button(label, action, { kind = "secondary", id = "", glyph = "", extra = "" } = {}) {
   return `<button type="button" class="button ${kind}" data-action="${action}" ${id ? `data-id="${e(id)}"` : ""} ${extra}>${glyph ? icon(glyph) : ""}${e(label)}</button>`;
+}
+
+export function selectContentTab(tab) {
+  const list = tab.closest('[role="tablist"]');
+  for (const item of list.querySelectorAll('[role="tab"]')) {
+    item.setAttribute("aria-selected", String(item === tab));
+    item.tabIndex = item === tab ? 0 : -1;
+  }
+  for (const panel of list.parentElement.querySelectorAll('[role="tabpanel"]')) {
+    panel.hidden = panel.getAttribute("aria-labelledby") !== tab.id;
+  }
+  tab.focus({preventScroll:true});
+  tab.scrollIntoView({block:"nearest",inline:"nearest",container:"nearest"});
 }
 
 const statuses = {

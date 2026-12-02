@@ -44,7 +44,7 @@ func sendWebhookKey(c *gin.Context, status int, hook domain.BusinessWebhook, tok
 }
 
 func (h *businessWorkflowHandlers) listWebhooks(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
+	p, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -61,7 +61,7 @@ func (h *businessWorkflowHandlers) listWebhooks(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) webhookDetails(c *gin.Context) {
-	project, ok := h.space(c, c.Param("id"), true)
+	project, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -90,12 +90,12 @@ func (h *businessWorkflowHandlers) webhookDetails(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) createWebhook(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
+	p, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
 	actor := workActor(c)
-	if !p.HasWritableMember(actor.ID) {
+	if !h.canStartAs(p, actor.ID) {
 		workAbort(c, http.StatusForbidden, "请由当前空间的流程负责人创建 Webhook")
 		return
 	}
@@ -140,7 +140,7 @@ func (h *businessWorkflowHandlers) createWebhook(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) changeWebhookKey(c *gin.Context) {
-	project, ok := h.space(c, c.Param("id"), true)
+	project, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -168,7 +168,7 @@ func (h *businessWorkflowHandlers) changeWebhookKey(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) disableWebhook(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
+	p, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -200,7 +200,11 @@ func (h *businessWorkflowHandlers) deliverWebhook(c *gin.Context) {
 	}
 	p, found := h.repo.Project(hook.ProjectID)
 	_, creatorExists := h.repo.User(hook.OwnerID)
-	if !found || p.ArchivedAt != nil || !creatorExists || !p.HasWritableMember(hook.OwnerID) {
+	if found && p.BusinessFrozen {
+		workAbort(c, 409, "工作空间已冻结")
+		return
+	}
+	if !found || p.ArchivedAt != nil || !creatorExists || !h.repo.BusinessAccountEnabled(hook.OwnerID) || !h.canStartAs(p, hook.OwnerID) {
 		workAbort(c, http.StatusForbidden, "Webhook 创建者已失去空间权限，请联系流程负责人")
 		return
 	}

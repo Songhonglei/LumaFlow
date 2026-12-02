@@ -43,35 +43,21 @@ export function resourcePanels(resources, selected, platform = false) {
     ${tabs.map(({kind,label,items}) => {
       const agent = kind === "agent";
       const type = agent ? "agent" : "connection";
-      const register = agent || resources.canManageConnections;
+      const register = agent ? resources.canManageAgents : resources.canManageConnections;
       const describe = agent
-        ? item => [resources.executors.find(executor => executor.id === item.executorId)?.name || item.executorId, item.model, item.managed ? "共享" : item.shared ? "共享角色" : "空间专用"].filter(Boolean).join(" · ")
-        : item => [item.operation || item.model, item.managed ? "共享" : item.preset ? "部署预设" : "空间专用"].filter(Boolean).join(" · ");
+        ? item => [resources.executors.find(executor => executor.id === item.executorId)?.name || item.executorId, item.model, item.managed ? "共享" : item.shared ? "共享角色" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ")
+        : item => [item.operation || item.model, item.managed ? "共享" : item.preset ? "部署预设" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ");
       const metadata = platform ? item => item.scope === "all" ? "所有空间" : `指定空间 · ${item.projects.length} 个` : describe;
       const addShared = !platform && resources.sharedAvailable?.some(item => item.kind === kind);
       return `<section class="resource-panel" role="tabpanel" aria-labelledby="resource-tab-${kind}" tabindex="0"${selected === kind ? "" : " hidden"}>
         ${register || addShared ? `<div class="resource-tools">
           ${addShared ? button("添加共享资源","shared-add",{id:kind,glyph:"plus"}) : ""}
           ${register ? button("注册 " + label,platform ? "platform-new" : "new-" + type,{id:kind,glyph:"plus",kind:"primary"}) : ""}
-        </div>` : '<p class="resource-note muted">请联系平台管理员注册连接。</p>'}
+        </div>` : '<p class="resource-note muted">请联系管理员配置资源。</p>'}
         ${list(items,agent ? "agent" : "link",metadata,type,"还没有资源",platform)}
       </section>`;
     }).join("")}
   </section>`;
-}
-
-export function selectResourceTab(tab) {
-  const list = tab.closest(".resource-tabs");
-  const panel = list.parentElement;
-  for (const item of list.querySelectorAll('[role="tab"]')) {
-    item.ariaSelected = String(item === tab);
-    item.tabIndex = item === tab ? 0 : -1;
-  }
-  for (const item of panel.querySelectorAll('[role="tabpanel"]')) {
-    item.hidden = item.getAttribute("aria-labelledby") !== tab.id;
-  }
-  tab.focus({preventScroll:true});
-  tab.scrollIntoView({block:"nearest",inline:"nearest",container:"nearest"});
 }
 
 export function agentFields(agent, executors) {
@@ -81,7 +67,7 @@ export function agentFields(agent, executors) {
     field("prompt","工作指令",{value:agent.prompt,type:"textarea",required:true,extra:'maxlength="10000"'});
 }
 
-export function connectionFields(connection) {
+export function connectionFields(connection, canConfigureCredential = true) {
   const kind = connection.kind || "mcp";
   return field("name","连接名称",{value:connection.name,required:true,extra:'maxlength="100"'}) +
     `<input type="hidden" name="kind" value="${e(kind)}">` +
@@ -91,7 +77,7 @@ export function connectionFields(connection) {
       extra:'maxlength="2000"',help:"启用异步 Agent 时填写与服务地址同源的 GET 地址。同步调用留空。"})}</div>
     <div data-connection-field="operation">${field("operation","MCP 工具名",{value:connection.operation,required:true,extra:'maxlength="160"'})}</div>
     <div data-connection-field="model">${field("model","模型标识",{value:connection.model,required:true,extra:'maxlength="160"'})}</div>` +
-    field("secretEnv","凭证环境变量",{value:connection.secretEnv,help:"例如 LUMAFLOW_SECRET_MCP_TOKEN。无需鉴权时留空。",extra:'pattern="LUMAFLOW_SECRET_[A-Z0-9_]+" maxlength="100"'});
+    (canConfigureCredential ? field("secretEnv","凭证环境变量",{value:connection.secretEnv,help:"例如 LUMAFLOW_SECRET_MCP_TOKEN。无需鉴权时留空。",extra:'pattern="LUMAFLOW_SECRET_[A-Z0-9_]+" maxlength="100"'}) : "");
 }
 
 export function showConnectionFields(form) {

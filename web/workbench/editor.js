@@ -90,10 +90,10 @@ function inspector(draft, node, catalog) {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
   } else if (node.type === "agent") {
     config = field("node-config", "Agent 角色", { options:resourceOptions(catalog.agents, node.config, "选择已配置角色") });
-    config += button(catalog.agents.length ? "管理 Agent 角色" : "注册 Agent 角色", "node-resources", { id:node.type, kind:"text", glyph:"right" });
+    config += `<div class="row end">${button(catalog.agents.length ? "管理 Agent 角色" : "注册 Agent 角色", "node-resources", { id:node.type, kind:"text", glyph:"right" })}</div>`;
   } else if (node.type !== "condition") {
     config = field("node-config", node.type === "mcp" ? "MCP 工具" : "连接", { options:resourceOptions(catalog.connections.filter(item => item.kind === node.type), node.config, "选择已授权连接") });
-    config += button(node.type === "mcp" ? "查看 MCP 工具" : "查看连接", "node-resources", { id:node.type, kind:"text", glyph:"right" });
+    config += `<div class="row end">${button(node.type === "mcp" ? "查看 MCP 工具" : "查看连接", "node-resources", { id:node.type, kind:"text", glyph:"right" })}</div>`;
   }
   if (["llm","approval","agent"].includes(node.type)) {
     config += field("node-prompt", node.type === "approval" ? "审批说明" : "任务说明", { type:"textarea", value:node.prompt });

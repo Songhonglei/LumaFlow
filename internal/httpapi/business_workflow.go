@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"agentflow/internal/access"
 	"agentflow/internal/auth"
 	"agentflow/internal/business"
 	"agentflow/internal/domain"
@@ -39,7 +40,30 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	h := &businessWorkflowHandlers{deps: d, connections: connections, sandboxID: sandboxID}
 	g.Use(h.protectManagement)
 	group := g.Group(workAPI, h.authenticate)
-	group.GET("/session", h.session)
+	group.GET("/session", h.profile)
+	group.GET("/profile", h.profile)
+	group.PUT("/profile", h.saveProfile)
+	group.POST("/profile/password", h.changeOwnPassword)
+	group.GET("/platform/users", h.platformUsers)
+	group.POST("/platform/users", h.createPlatformUser)
+	group.POST("/platform/users/:id/:action", h.changePlatformUser)
+	group.GET("/platform/spaces", h.platformSpaces)
+	group.GET("/platform/audit", h.audit)
+	group.GET("/spaces/:id/members", h.members)
+	group.GET("/spaces/joinable", h.joinableSpaces)
+	group.POST("/spaces/:id/join", h.joinSpace)
+	group.PUT("/spaces/:id/settings", h.saveSpaceSettings)
+	group.GET("/flows/:id/admins", h.flowAdmins)
+	group.PUT("/flows/:id/admins", h.saveFlowAdmins)
+	group.GET("/spaces/:id/members/:memberId/dependencies", h.memberDependencies)
+	group.GET("/platform/users/:id/dependencies", h.platformUserDependencies)
+	group.GET("/spaces/:id/audit", h.audit)
+	group.GET("/spaces/:id/approvals", h.spaceApprovals)
+	group.POST("/runs/:id/assignment", h.reassignApproval)
+	group.POST("/spaces/:id/state/:action", h.changeSpaceState)
+	group.POST("/spaces/:id/owner", h.changeSpaceOwner)
+	group.DELETE("/spaces/:id/members/:memberId", h.removeSpaceMember)
+	group.POST("/flows/:id/owner", h.changeFlowOwner)
 	group.GET("/spaces", h.spaces)
 	group.GET("/platform/resources", h.platformResources)
 	group.POST("/platform/resources", h.savePlatformResource)
@@ -88,11 +112,25 @@ func (h *businessWorkflowHandlers) protectManagement(c *gin.Context) {
 	protected := (strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, workAPI+"/") &&
 		!strings.HasPrefix(path, "/api/auth/") && path != "/api/health" &&
 		!isBusinessTransportPath(path)) || path == "/mcp"
-	if protected && !h.isPlatformAdmin(c.Request) {
+	if protected && (!isWorkStudioAssetPath(path, c.Request.Method) || !h.isPlatformAdmin(c.Request)) {
 		workAbort(c, 403, "请通过 Luma Flow 工作台访问流程和任务")
 		return
 	}
 	c.Next()
+}
+
+// The legacy catalog remains available to platform operators. Raw runtime
+// endpoints cannot return business task inputs, artifacts, or approval data.
+func isWorkStudioAssetPath(path, method string) bool {
+	if (path == "/api/projects" || path == "/api/health") && method == http.MethodGet {
+		return true
+	}
+	for _, prefix := range []string{"/api/agents", "/api/skills", "/api/rules", "/api/mcp-servers", "/api/executors", "/api/sandboxes"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // Runner and agent-tool endpoints enforce their own scoped credentials.
@@ -173,37 +211,41 @@ func workBind(c *gin.Context, data any) bool {
 	return true
 }
 
-func (h *businessWorkflowHandlers) session(c *gin.Context) {
-	u := workActor(c)
-	c.JSON(200, gin.H{"id": u.ID, "name": u.LoginName, "platformAdmin": h.isPlatformAdmin(c.Request)})
-}
-
 func (h *businessWorkflowHandlers) space(c *gin.Context, id string, design bool) (domain.Project, bool) {
 	p, found := h.repo.Project(id)
-	u := workActor(c)
-	canDesign := domain.CanReviewProjectJoin(p, u.ID) || h.isPlatformAdmin(c.Request)
-	member := canDesign || domain.ProjectMemberRole(p, u.ID) != ""
-	if !found || p.ArchivedAt != nil || !member || (design && !canDesign) {
+	role := workSpaceRole(p, workActor(c).ID)
+	if !found || p.ArchivedAt != nil || (!h.isPlatformAdmin(c.Request) && (role == "" || (design && !workDesign(role)))) {
 		workAbort(c, 403, "没有该工作空间的操作权限")
+		return domain.Project{}, false
+	}
+	if p.BusinessFrozen && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		workAbort(c, 409, "空间已冻结，请恢复后操作")
 		return domain.Project{}, false
 	}
 	return p, true
 }
 
+func (h *businessWorkflowHandlers) canCreateSpace(c *gin.Context) bool {
+	return h.isPlatformAdmin(c.Request) || os.Getenv("LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION") == "1"
+}
+
 func (h *businessWorkflowHandlers) spaces(c *gin.Context) {
 	u := workActor(c)
-	admin := h.isPlatformAdmin(c.Request)
+	platform := h.isPlatformAdmin(c.Request)
 	out := []gin.H{}
 	for _, p := range h.repo.Projects() {
-		design := admin || domain.CanReviewProjectJoin(p, u.ID)
-		if design || domain.ProjectMemberRole(p, u.ID) != "" {
-			out = append(out, gin.H{"id": p.ID, "name": p.Name, "design": design})
+		if role := workSpaceRole(p, u.ID); role != "" || platform {
+			out = append(out, workSpaceView(p, role, platform))
 		}
 	}
 	c.JSON(200, out)
 }
 
 func (h *businessWorkflowHandlers) newSpace(c *gin.Context) {
+	if !h.canCreateSpace(c) {
+		workAbort(c, 403, "请联系平台管理员创建工作空间")
+		return
+	}
 	var req struct{ Name string }
 	if !workBind(c, &req) {
 		return
@@ -214,11 +256,11 @@ func (h *businessWorkflowHandlers) newSpace(c *gin.Context) {
 	}
 	id := "luma-" + uuid.NewString()
 	p := domain.Project{ID: id, Key: "L" + id[5:13], Name: strings.TrimSpace(req.Name), OwnerID: workActor(c).ID}
-	if err := h.repo.PutProject(p); err != nil {
+	if err := h.repo.CreateBusinessSpace(p); err != nil {
 		workError(c, err)
 		return
 	}
-	c.JSON(201, gin.H{"id": p.ID, "name": p.Name, "design": true})
+	c.JSON(201, gin.H{"id": p.ID, "name": p.Name, "design": true, "role": access.RoleOwner, "manage": true, "state": "active"})
 }
 
 func workName(name string) bool {
@@ -226,8 +268,7 @@ func workName(name string) bool {
 }
 
 func (h *businessWorkflowHandlers) addMember(c *gin.Context) {
-	p, ok := h.space(c, c.Param("id"), true)
-	if !ok {
+	if _, ok := h.managedSpace(c, c.Param("id")); !ok {
 		return
 	}
 	var req struct{ Login, Role string }
@@ -236,25 +277,44 @@ func (h *businessWorkflowHandlers) addMember(c *gin.Context) {
 	}
 	u, found := h.repo.UserByLoginName(strings.TrimSpace(req.Login))
 	role, valid := domain.NormalizeProjectMemberRole(req.Role)
-	if !found || !valid || u.ID == p.OwnerID {
-		workAbort(c, 400, "请填写已注册的成员账号并选择权限")
+	if !found || !valid || !h.repo.BusinessAccountEnabled(u.ID) {
+		workAbort(c, 400, "请填写正常使用的成员账号并选择权限")
 		return
 	}
-	if !h.isPlatformAdmin(c.Request) && p.OwnerID != workActor(c).ID {
-		workAbort(c, 403, "只有空间负责人可以配置成员")
+	h.changeSpaceMember(c, u.ID, role)
+}
+
+func (h *businessWorkflowHandlers) members(c *gin.Context) {
+	p, ok := h.managedSpace(c, c.Param("id"))
+	if !ok {
 		return
 	}
-	p.Members = slices.DeleteFunc(p.Members, func(member domain.ProjectMember) bool { return member.UserID == u.ID })
-	p.Members = append(p.Members, domain.ProjectMember{UserID: u.ID, Role: role})
-	if err := h.repo.PutProject(p); err != nil {
+	ids := []int64{p.OwnerID}
+	for _, member := range p.Members {
+		ids = append(ids, member.UserID)
+	}
+	profiles, err := h.repo.BusinessProfiles(ids)
+	if err != nil {
 		workError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"id": u.ID, "name": u.LoginName, "role": role})
+	out := []gin.H{}
+	for _, u := range h.repo.Users() {
+		if role := workSpaceRole(p, u.ID); role != "" {
+			profile := profileView(u.ID, u.LoginName, profiles[u.ID])
+			profile["role"] = role
+			out = append(out, profile)
+		}
+	}
+	c.JSON(200, out)
 }
 
 func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 	p, ok := h.space(c, c.Param("id"), true)
+	if !ok {
+		return
+	}
+	scope, ok := h.resourceScope(c, p)
 	if !ok {
 		return
 	}
@@ -264,20 +324,26 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		return
 	}
 	users, workspaceMembers, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}, []gin.H{}
+	ids := []int64{p.OwnerID}
+	for _, member := range p.Members {
+		ids = append(ids, member.UserID)
+	}
+	profiles, err := h.repo.BusinessProfiles(ids)
+	if err != nil {
+		workError(c, err)
+		return
+	}
 	for _, u := range h.repo.Users() {
-		role := domain.ProjectMemberRole(p, u.ID)
-		if u.ID == p.OwnerID {
-			role = "owner"
-		}
+		role := workSpaceRole(p, u.ID)
 		if role != "" {
 			workspaceMembers = append(workspaceMembers, gin.H{"id": u.ID, "name": u.LoginName, "role": role})
 		}
-		if p.HasWritableMember(u.ID) {
+		if access.WritableMember(role) && !profiles[u.ID].Disabled {
 			users = append(users, gin.H{"id": u.ID, "name": u.LoginName})
 		}
 	}
 	for _, agent := range h.repo.Agents() {
-		if (agent.ProjectID == p.ID || agent.Shared) && states[repo.BusinessResourceKey{Type: "agent", ID: agent.ID}] == "" {
+		if businessAgentVisible(agent, p.ID, scope) && states[repo.BusinessResourceKey{Type: "agent", ID: agent.ID}] == "" {
 			agents = append(agents, gin.H{"id": agent.ID, "name": agent.Name})
 		}
 	}
@@ -287,7 +353,7 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		return
 	}
 	for _, conn := range available {
-		if states[repo.BusinessResourceKey{Type: "connection", ID: conn.ID}] == "" {
+		if scopedConnection(conn, scope) && states[repo.BusinessResourceKey{Type: "connection", ID: conn.ID}] == "" {
 			connections = append(connections, gin.H{"id": conn.ID, "name": conn.Name, "kind": conn.Kind})
 		}
 	}
@@ -306,7 +372,7 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
 		}
 	}
-	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": p.OwnerID == workActor(c).ID || h.isPlatformAdmin(c.Request)})
+	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
 }
 
 func (h *businessWorkflowHandlers) flows(c *gin.Context) {
@@ -319,7 +385,10 @@ func (h *businessWorkflowHandlers) flows(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	c.JSON(200, flows)
+	allowed := h.flowAccess(c)
+	c.JSON(200, slices.DeleteFunc(flows, func(flow repo.BusinessFlowOverview) bool {
+		return !allowed(p, flow.BusinessFlow)
+	}))
 }
 
 func (h *businessWorkflowHandlers) saveFlow(c *gin.Context) {
@@ -327,15 +396,18 @@ func (h *businessWorkflowHandlers) saveFlow(c *gin.Context) {
 	if !workBind(c, &flow) {
 		return
 	}
-	if _, ok := h.space(c, flow.ProjectID, true); !ok {
+	space, ok := h.space(c, flow.ProjectID, true)
+	if !ok {
 		return
 	}
 	if flow.ID == "" {
 		flow.ID, flow.Revision, flow.Version = "bf-"+uuid.NewString(), 0, 0
+		flow.CreatedBy = workActor(c).ID
+		flow.OwnerID, flow.AdminIDs = flow.CreatedBy, nil
 	} else {
 		prev, err := h.repo.BusinessFlow(flow.ID)
-		if err != nil || prev.ProjectID != flow.ProjectID {
-			workAbort(c, 404, "未找到流程")
+		if err != nil || prev.ProjectID != flow.ProjectID || !h.flowAccess(c)(space, prev) {
+			workAbort(c, 404, "未找到可编辑的流程")
 			return
 		}
 	}
@@ -344,7 +416,7 @@ func (h *businessWorkflowHandlers) saveFlow(c *gin.Context) {
 		workAbort(c, 400, err.Error())
 		return
 	}
-	saved, err := h.repo.SaveBusinessFlow(flow)
+	saved, err := h.repo.SaveBusinessFlow(flow, h.flowAccess(c))
 	if err != nil {
 		workError(c, err)
 		return
@@ -357,15 +429,16 @@ func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.Bu
 	if err != nil {
 		return business.Catalog{}, err
 	}
+	connections = slices.DeleteFunc(connections, func(conn business.Connection) bool { return !scopedConnection(conn, flow.ID) })
 	shared, err := sharedResourceSnapshots(resources, flow)
 	if err != nil {
 		return business.Catalog{}, err
 	}
 	return business.Catalog{Connections: connections, SandboxID: h.sandboxID, Shared: shared,
-		CanApprove: p.HasWritableMember,
+		CanApprove: func(id int64) bool { return p.HasWritableMember(id) && resources.BusinessApproverEnabled(id) },
 		CanRunAgent: func(id string) bool {
 			asset, ok := h.repo.Agent(id)
-			return ok && (asset.ProjectID == p.ID || asset.Shared)
+			return ok && businessAgentVisible(asset, p.ID, flow.ID)
 		},
 	}, nil
 }
@@ -380,12 +453,17 @@ func (h *businessWorkflowHandlers) publishFlow(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if !h.flowAccess(c)(p, flow) {
+		workAbort(c, 403, "没有此流程的发布权限")
+		return
+	}
 	var req struct{ Revision int }
 	if !workBind(c, &req) {
 		return
 	}
 	var invalid error
-	release, err := h.repo.PublishBusinessFlow(p.ID, flow.ID, req.Revision, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
+	allowed := h.flowAccess(c)
+	release, err := h.repo.PublishBusinessFlow(p.ID, flow.ID, req.Revision, allowed, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
 		compiler, err := h.compiler(p, resources, flow)
 		if err != nil {
 			return domain.WorkflowDefinition{}, err
@@ -423,7 +501,7 @@ func (h *businessWorkflowHandlers) saveApp(c *gin.Context) {
 	if !workBind(c, &app) {
 		return
 	}
-	if _, ok := h.space(c, app.ProjectID, true); !ok {
+	if _, ok := h.managedSpace(c, app.ProjectID); !ok {
 		return
 	}
 	if !workName(app.Name) || len([]rune(app.Description)) > 200 || len(app.Flows) > 32 {
