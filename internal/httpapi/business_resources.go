@@ -308,11 +308,8 @@ func (h *businessWorkflowHandlers) saveResourceAgent(c *gin.Context) {
 		workAbort(c, 400, err.Error())
 		return
 	}
-	err := h.repo.WithBusinessResources(p.ID, func(resources *repo.BusinessWorkflowRepo) error {
-		if err := checkResourceEdit(resources, p.ID, repo.BusinessResourceKey{Type: "agent", ID: agent.ID}); err != nil {
-			return err
-		}
-		return h.repo.PutAgentWithSharing(agent)
+	err := h.repo.SaveBusinessAgent(agent, func(resources *repo.BusinessWorkflowRepo) error {
+		return checkResourceEdit(resources, p.ID, repo.BusinessResourceKey{Type: "agent", ID: agent.ID})
 	})
 	if err != nil {
 		workError(c, err)

@@ -113,6 +113,7 @@ func TestWorkGovernanceRoleBoundaries(t *testing.T) {
 	call(owner, "POST", space+"/schedules", map[string]any{
 		"name": "冻结验收", "releaseId": release.ID, "cron": "0 9 * * *", "timeZone": "Asia/Shanghai",
 	}, 201)
+	call(owner, "POST", space+"/webhooks", map[string]any{"name": "有效的业务接入", "releaseId": release.ID}, 201)
 	call(platform, "POST", space+"/state/freeze", nil, 204)
 	dueAt := time.Now().Add(48 * time.Hour)
 	if due, err := store.DueBusinessSchedules(dueAt); err != nil || len(due) != 0 {
@@ -144,7 +145,21 @@ func TestWorkGovernanceRoleBoundaries(t *testing.T) {
 	if len(waiting) != 1 || waiting[0]["assignee"] != assignee.LoginName {
 		t.Fatalf("unexpected approval handoff list: %+v", waiting)
 	}
+	platformDependencyPath := workAPI + "/platform/users/" + strconv.FormatInt(owner.ID, 10) + "/dependencies"
+	ownerDependencies := requestJSONAuthed[userDependencies](t, h, platform, "GET", platformDependencyPath, nil, 200)
+	if len(ownerDependencies.Spaces) != 1 || len(ownerDependencies.Flows) != 1 || len(ownerDependencies.Triggers) != 2 {
+		t.Fatalf("missing space, flow or trigger handoff: %+v", ownerDependencies)
+	}
+	memberDependencyPath := space + "/members/" + strconv.FormatInt(assignee.ID, 10) + "/dependencies"
+	approverDependencies := requestJSONAuthed[userDependencies](t, h, manager, "GET", workAPI+memberDependencyPath, nil, 200)
+	if len(approverDependencies.Approvals) != 1 {
+		t.Fatalf("missing pending approval handoff: %+v", approverDependencies)
+	}
+	call(assignee, "GET", memberDependencyPath, nil, 403)
+	call(manager, "GET", space+"/members/"+strconv.FormatInt(platform.ID, 10)+"/dependencies", nil, 404)
 	assign := map[string]any{"nodeId": "review", "attempt": 1, "nodeAttempt": 1, "assigneeId": assignee.ID, "userId": replacement.ID, "reason": "测试交接"}
+	invalidAssignee := map[string]any{"nodeId": "review", "attempt": 1, "nodeAttempt": 1, "assigneeId": assignee.ID, "userId": owner.ID, "reason": "不允许转回经办人"}
+	call(platform, "POST", runURL+"/assignment", invalidAssignee, 400)
 	call(platform, "POST", runURL+"/assignment", assign, 204)
 	call(manager, "POST", runURL+"/assignment", assign, 409)
 	call(assignee, "GET", runURL, nil, 404)
@@ -160,6 +175,7 @@ func TestWorkGovernanceRoleBoundaries(t *testing.T) {
 		t.Fatalf("unexpected earlier runs: %v", older)
 	}
 	call(assignee, "GET", "/runs?projectId="+project+"&before="+run.ID, nil, 404)
+	requestJSONAuthed[[]domain.BusinessAuditEvent](t, h, platform, "GET", workAPI+"/platform/audit", nil, 200)
 	call(owner, "DELETE", space+"/members/"+strconv.FormatInt(assignee.ID, 10), map[string]any{}, 204)
 	call(assignee, "GET", space+"/members", nil, 403)
 	call(platform, "POST", space+"/state/archive", nil, 204)
@@ -238,5 +254,148 @@ func TestWorkCredentialChangeRevokesAccess(t *testing.T) {
 	workNoContent(t, h, admin, "POST", statusURL, map[string]any{"disabled": false})
 	if !store.BusinessAccountEnabled(user.ID) {
 		t.Fatal("account did not reactivate")
+	}
+}
+
+func TestWorkOpenSpaceAndScopedResources(t *testing.T) {
+	t.Setenv("LUMAFLOW_ENABLED", "1")
+	t.Setenv("LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION", "0")
+	t.Setenv("LUMAFLOW_DELEGATED_CONNECTION_HOSTS", "approved.example.test")
+	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
+	t.Setenv("AGENTFLOW_SESSION_SECRET", "workbench-regression-test-secret")
+	t.Setenv("AGENTFLOW_SCHEDULER_ENABLED", "false")
+	store, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	for _, user := range []domain.User{
+		{LoginName: "work-join-admin", PlatformRole: domain.PlatformRoleAdmin},
+		{LoginName: "work-join-member"},
+	} {
+		if err := store.PutUser(user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, _ := store.UserByLoginName("work-join-admin")
+	member, _ := store.UserByLoginName("work-join-member")
+	h := New(store, engine.New(store, runtime.NewManager(filepath.Join(t.TempDir(), "workspaces"))), tracker.NewService(), "", "")
+	call := func(actor domain.User, method, path string, payload any, status int) map[string]any {
+		t.Helper()
+		return requestJSONAuthed[map[string]any](t, h, actor, method, workAPI+path, payload, status)
+	}
+	project := call(admin, "POST", "/spaces", map[string]string{"name": "原名称"}, 201)["id"].(string)
+	space := "/spaces/" + project
+	joinable := func() []map[string]any {
+		return requestJSONAuthed[[]map[string]any](t, h, member, "GET", workAPI+"/spaces/joinable", nil, 200)
+	}
+	if items := joinable(); len(items) != 0 {
+		t.Fatalf("closed space is discoverable: %+v", items)
+	}
+	call(member, "POST", space+"/join", nil, 403)
+	call(admin, "PUT", space+"/settings", map[string]any{"name": "", "joinOpen": true}, 400)
+	workNoContent(t, h, admin, "PUT", workAPI+space+"/settings", map[string]any{"name": "可加入空间", "joinOpen": true})
+	if items := joinable(); len(items) != 1 || items[0]["id"] != project || items[0]["name"] != "可加入空间" {
+		t.Fatalf("wrong joinable space: %+v", items)
+	}
+	workNoContent(t, h, member, "POST", workAPI+space+"/join", nil)
+	workNoContent(t, h, member, "POST", workAPI+space+"/join", nil)
+	if items := joinable(); len(items) != 0 {
+		t.Fatalf("joined space is still joinable: %+v", items)
+	}
+	roster := requestJSONAuthed[[]map[string]any](t, h, admin, "GET", workAPI+space+"/members", nil, 200)
+	if len(roster) != 2 || roster[1]["id"] != float64(member.ID) || roster[1]["role"] != domain.ProjectRoleMember {
+		t.Fatalf("joining did not create exactly one ordinary membership: %+v", roster)
+	}
+	call(member, "GET", space+"/members", nil, 403)
+
+	newFlow := func(name string) domain.BusinessFlow {
+		t.Helper()
+		return requestJSONAuthed[domain.BusinessFlow](t, h, member, "POST", workAPI+"/flows", domain.BusinessFlow{
+			ProjectID: project, Name: name,
+			Nodes: []domain.BusinessNode{{ID: "summary", Name: "汇总", Type: "script", Config: "summary"}},
+		}, 200)
+	}
+	flow, separate := newFlow("专用资源"), newFlow("另一个流程")
+	scope, other := "?flowId="+flow.ID, "?flowId="+separate.ID
+	resources, connections, agents := space+"/resources", space+"/resources/connections", space+"/resources/agents"
+	conn := map[string]string{"name": "流程 API", "endpoint": "https://approved.example.test/data", "kind": "api"}
+	call(member, "POST", connections, conn, 403)
+	conn["secretEnv"] = "LUMAFLOW_SECRET_EXAMPLE"
+	call(member, "POST", connections+scope, conn, 403)
+	delete(conn, "secretEnv")
+	conn["id"] = call(member, "POST", connections+scope, conn, 200)["id"].(string)
+	conn["name"] = "已更新的流程 API"
+	call(member, "POST", connections+scope, conn, 200)
+	call(member, "POST", connections+other, conn, 404)
+
+	agentPayload := map[string]string{"name": "专用 Agent", "executorId": "claude", "prompt": "汇总字段"}
+	agentPayload["id"] = call(member, "POST", agents+scope, agentPayload, 200)["id"].(string)
+	agentPayload["prompt"] = "汇总并保留字段名称"
+	call(member, "POST", agents+scope, agentPayload, 200)
+	call(member, "POST", agents+other, agentPayload, 404)
+	details := call(member, "GET", resources+scope, nil, 200)
+	if details["canManageAgents"] != true || details["canManageConnections"] != true {
+		t.Fatalf("flow owner cannot manage delegated resources: %+v", details)
+	}
+	list := details["connections"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["name"] != conn["name"] || list[0].(map[string]any)["editable"] != true {
+		t.Fatalf("scoped connection is missing: %+v", list)
+	}
+	for _, query := range []string{"", other} {
+		for _, value := range call(member, "GET", resources+query, nil, 200)["agents"].([]any) {
+			if value.(map[string]any)["id"] == agentPayload["id"] {
+				t.Fatal("private Agent is visible outside its flow")
+			}
+		}
+		if unrelated := call(member, "GET", resources+query, nil, 200)["connections"].([]any); len(unrelated) != 0 {
+			t.Fatalf("private connection is visible outside its flow: %+v", unrelated)
+		}
+	}
+
+	// A manually submitted resource ID still cannot cross the runtime scope.
+	separate.Nodes = []domain.BusinessNode{{ID: "request", Name: "请求", Type: "api", Config: conn["id"]}}
+	separate = requestJSONAuthed[domain.BusinessFlow](t, h, member, "POST", workAPI+"/flows", separate, 200)
+	call(member, "POST", "/flows/"+separate.ID+"/publish", map[string]int{"revision": separate.Revision}, 400)
+	resource := map[string]string{"type": "connection", "id": conn["id"], "action": "void"}
+	call(member, "POST", resources+"/lifecycle"+other, resource, 404)
+	call(member, "POST", resources+"/lifecycle"+scope, resource, 200)
+	resource["action"] = "delete"
+	call(member, "POST", resources+"/lifecycle"+scope, resource, 409)
+	workNoContent(t, h, admin, "POST", workAPI+space+"/state/archive", nil)
+	call(member, "POST", space+"/join", nil, 403)
+}
+
+func TestWorkPlatformMemberProvisioning(t *testing.T) {
+	t.Setenv("LUMAFLOW_ENABLED", "1")
+	t.Setenv("LUMAFLOW_SUPER_ADMIN", "platform-fixture-super")
+	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
+	t.Setenv("AGENTFLOW_SESSION_SECRET", "workbench-regression-test-secret")
+	t.Setenv("AGENTFLOW_SCHEDULER_ENABLED", "false")
+	store, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	platform, err := store.CreateLocalAccount("platform-fixture-admin", "fixture-credential", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(store, engine.New(store, runtime.NewManager(filepath.Join(t.TempDir(), "workspaces"))), tracker.NewService(), "", "")
+	const users = workAPI + "/platform/users"
+	provision := map[string]string{"login": "platform-fixture-user", "password": "fixture-credential"}
+	requestJSONAuthed[map[string]any](t, h, platform, "POST", users,
+		map[string]string{"login": "platform-fixture-super", "password": "fixture-credential"}, 400)
+	created := requestJSONAuthed[map[string]any](t, h, platform, "POST", users, provision, 201)
+	if created["name"] != provision["login"] || created["disabled"] != false {
+		t.Fatalf("incorrect new account: %+v", created)
+	}
+	requestJSONAuthed[map[string]any](t, h, platform, "POST", users, provision, 409)
+	member, _ := store.UserByLoginName(provision["login"])
+	requestJSONAuthed[map[string]any](t, h, member, "POST", users, provision, 403)
+	path := users + "/" + strconv.FormatInt(member.ID, 10)
+	workNoContent(t, h, platform, "POST", path+"/password", map[string]string{"newPassword": "fixture-reset-password"})
+	if store.CheckLocalPassword(member.ID, provision["password"]) || !store.CheckLocalPassword(member.ID, "fixture-reset-password") {
+		t.Fatal("administrator reset did not replace the local credential")
 	}
 }

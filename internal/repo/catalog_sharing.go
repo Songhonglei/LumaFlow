@@ -18,6 +18,19 @@ func (r *CatalogRepo) PutAgentWithSharing(v domain.AgentDefinition) error {
 	return r.PutAgent(v)
 }
 
+// SaveBusinessAgent writes the catalog entry under the workspace resource lock.
+func (r *CatalogRepo) SaveBusinessAgent(agent domain.AgentDefinition, validate func(*BusinessWorkflowRepo) error) error {
+	resources := &BusinessWorkflowRepo{db: r.DB}
+	return resources.WithBusinessResources(agent.ProjectID, func(scoped *BusinessWorkflowRepo) error {
+		if err := validate(scoped); err != nil {
+			return err
+		}
+		catalog := *r
+		catalog.deps = &deps{DB: scoped.db}
+		return catalog.PutAgentWithSharing(agent)
+	})
+}
+
 // ShareAgent shares a stored agent through the same boundary as catalog saves.
 // Already-shared agents are reused without replaying their dependency writes.
 func (r *CatalogRepo) ShareAgent(id string) error {
