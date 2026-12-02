@@ -65,14 +65,14 @@ export function selectContentTab(tab) {
   tab.scrollIntoView({block:"nearest",inline:"nearest",container:"nearest"});
 }
 
-const statuses = {
+export const statusLabels = {
   queued:"待执行", running:"执行中", waiting:"待审批", waiting_approval:"待审批", needs_input:"待补充",
   succeeded:"已完成", failed:"执行失败", cancelled:"已取消", pending:"待执行", skipped:"已跳过",
   pending_input:"等待输入", cancelling:"正在取消",
 };
-export const status = v => `<span class="status" data-status="${e(v)}">${e(statuses[v] || v || "待执行")}</span>`;
-export const time = value => value && !value.startsWith("0001") ? new Intl.DateTimeFormat("zh-CN", {
-  month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
+export const status = v => `<span class="status" data-status="${e(v)}">${e(statusLabels[v] || v || "待执行")}</span>`;
+export const time = (value, full = false) => value && !value.startsWith("0001") ? new Intl.DateTimeFormat("zh-CN", {
+  ...(full ? {year:"numeric",second:"2-digit"} : {}), month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
 }).format(new Date(value)) : "—";
 export const empty = (title, help = "") => `<div class="empty"><strong>${e(title)}</strong>${help ? `<p>${e(help)}</p>` : ""}</div>`;
 export const opt = (value, text, chosen) => `<option value="${e(value)}" ${String(value) === String(chosen) ? "selected" : ""}>${e(text)}</option>`;

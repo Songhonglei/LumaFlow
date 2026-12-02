@@ -11,7 +11,7 @@ export function submissionForm(view) {
       <label for="submit-flow">流程</label>
       <select id="submit-flow">${view.releases.map(item => opt(item.id,`${item.name} · v${item.version}`,release.id)).join("")}</select>
     </div>` : "";
-  return `<form id="submission-form" class="panel submission-form" aria-labelledby="submission-title" method="post" novalidate>
+  return `<form id="submission-form" class="panel submission-form" aria-labelledby="submission-title" method="post" ${view.note ? 'aria-describedby="submission-return-note"' : ""} novalidate>
     <div class="submission-content">
       ${picker}
       <div id="submission-fields"></div>

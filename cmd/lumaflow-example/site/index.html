@@ -6,16 +6,17 @@
   <link rel="stylesheet" href="/site.css"><script type="module" src="/site.js"></script>
 </head>
 <body>
-  <header><strong>材料提交台</strong><nav aria-label="业务入口"><button id="refresh" type="button">刷新任务</button></nav></header>
+  <header><strong>Luma Flow</strong><nav aria-label="业务入口"><button id="refresh" type="button" hidden>刷新任务</button></nav></header>
   <main>
-    <h1>申请详情</h1>
+    <h1>材料提交台</h1>
     <div id="message" role="status"></div>
     <form id="sign-in" hidden>
       <label>平台账号 <input name="login" required autocomplete="username"></label>
       <label>密码 <input name="password" required type="password" autocomplete="current-password"></label>
       <button>登录</button>
     </form>
-    <form id="submit" hidden>
+    <form id="submit" aria-labelledby="submit-heading" hidden>
+      <h2 id="submit-heading">提交申请</h2>
       <label>工作空间 <select name="space"></select></label>
       <div id="app-tabs" role="tablist" aria-label="工作台" hidden></div>
       <div id="app-form" role="tabpanel" hidden>
@@ -25,7 +26,10 @@
       </div>
       <p id="no-app" hidden>当前工作空间没有可发起任务的工作台。</p>
     </form>
-    <section id="results" hidden><h2>我的任务</h2><ul id="tasks"></ul><article id="details"></article></section>
+    <div class="task-panels">
+      <section id="results" aria-labelledby="tasks-heading" hidden><h2 id="tasks-heading">我的任务</h2><ul id="tasks"></ul></section>
+      <section id="task-detail" aria-labelledby="detail-heading" hidden><h2 id="detail-heading">任务详情</h2><article id="details"></article></section>
+    </div>
   </main>
 </body>
 </html>

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"agentflow/internal/domain"
 	"gorm.io/gorm"
@@ -15,14 +17,38 @@ func (r *BusinessWorkflowRepo) RecordBusinessAudit(event domain.BusinessAuditEve
 	return r.db.Create(&event).Error
 }
 
-func (r *BusinessWorkflowRepo) BusinessAudit(project string, before int64) ([]domain.BusinessAuditEvent, error) {
+type BusinessAuditFilter struct {
+	Project, Action, Target string
+	Actors                  []int64
+	From, Until             time.Time
+	Before                  int64
+	Limit                   int
+}
+
+func (r *BusinessWorkflowRepo) BusinessAudit(filter BusinessAuditFilter) ([]domain.BusinessAuditEvent, error) {
 	rows := []domain.BusinessAuditEvent{}
-	q := r.db.Order("id DESC").Limit(100)
-	if project != "" {
-		q = q.Where("project_id = ?", project)
+	q := r.db.Order("id DESC").Limit(filter.Limit)
+	if filter.Project != "" {
+		q = q.Where("project_id = ?", filter.Project)
 	}
-	if before > 0 {
-		q = q.Where("id < ?", before)
+	if filter.Action != "" {
+		q = q.Where("action = ?", filter.Action)
+	}
+	if filter.Actors != nil {
+		q = q.Where("actor_id IN ?", filter.Actors)
+	}
+	if filter.Target != "" {
+		keyword := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(filter.Target)) + "%"
+		q = q.Where("(LOWER(target) LIKE ? ESCAPE '!' OR LOWER(detail) LIKE ? ESCAPE '!')", keyword, keyword)
+	}
+	if !filter.From.IsZero() {
+		q = q.Where("created_at >= ?", filter.From)
+	}
+	if !filter.Until.IsZero() {
+		q = q.Where("created_at < ?", filter.Until)
+	}
+	if filter.Before > 0 {
+		q = q.Where("id < ?", filter.Before)
 	}
 	err := q.Find(&rows).Error
 	return rows, err
@@ -190,7 +216,7 @@ func (r *BusinessWorkflowRepo) BusinessApprovalRuns(project string) ([]domain.Bu
 	}
 	err := r.db.Table("business_runs AS b").Select("b.*").
 		Where("b.project_id = ? AND EXISTS (SELECT 1 FROM run_nodes AS n WHERE n.run_id = "+runID+" AND n.status = ?)",
-			project, "waiting_approval").Order("b.created_at DESC").Find(&rows).Error
+			project, "waiting_approval").Order("b.created_at DESC, b.id DESC").Find(&rows).Error
 	return rows, err
 }
 

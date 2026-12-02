@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"agentflow/internal/domain"
 	"gorm.io/gorm"
@@ -166,10 +167,10 @@ func (r *BusinessWorkflowRepo) SaveBusinessApp(app domain.BusinessApp) (domain.B
 const BusinessRunsPageSize = 200
 
 func (r *BusinessWorkflowRepo) BusinessRuns(projectID string) ([]domain.BusinessRun, error) {
-	return r.BusinessRunsPage(projectID, "", "", nil, nil)
+	return r.BusinessRunsPage(projectID, "", "", nil, nil, time.Time{}, time.Time{})
 }
 
-func (r *BusinessWorkflowRepo) BusinessRunsPage(projectID, appID, flowID string, triggeredFlows []string, before *domain.BusinessRun) ([]domain.BusinessRun, error) {
+func (r *BusinessWorkflowRepo) BusinessRunsPage(projectID, appID, flowID string, triggeredFlows []string, before *domain.BusinessRun, from, until time.Time) ([]domain.BusinessRun, error) {
 	q := r.db.Where("project_id = ?", projectID)
 	releases := r.db.Model(&domain.BusinessRelease{}).Select("id").Where("project_id = ?", projectID)
 	if flowID != "" {
@@ -185,6 +186,12 @@ func (r *BusinessWorkflowRepo) BusinessRunsPage(projectID, appID, flowID string,
 	}
 	if before != nil {
 		q = q.Where("(created_at < ? OR (created_at = ? AND id < ?))", before.CreatedAt, before.CreatedAt, before.ID)
+	}
+	if !from.IsZero() {
+		q = q.Where("created_at >= ?", from)
+	}
+	if !until.IsZero() {
+		q = q.Where("created_at < ?", until)
 	}
 	var runs []domain.BusinessRun
 	err := q.Order("created_at DESC, id DESC").Limit(BusinessRunsPageSize).Find(&runs).Error

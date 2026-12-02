@@ -7,7 +7,10 @@ export function currentRunNode(nodes, id) {
     nodes.findLast(node => node.status === "succeeded") ?? nodes[0];
 }
 
-export function runGraph(nodes, selected) {
+const receipt = (label,value) => `<div class="row document-receipt">${label} <code>${e(value)}</code>
+  ${button("复制","copy-receipt",{kind:"text",extra:`data-receipt="${e(value)}" aria-label="复制${label}"`})}</div>`;
+
+export function runGraph(nodes, selected, primaryNode = "") {
   if (!selected) return empty("这次任务没有流程节点");
   const metrics = nodes.filter(node => node.status === "succeeded").length;
   const groups = rowsFor(nodes).map(group => `<div class="run-level">${group.map(node => {
@@ -27,9 +30,9 @@ export function runGraph(nodes, selected) {
     <h3>${e(selected.name)}</h3>${status(selected.status)}
     ${selected.note ? `<p class="muted">${e(selected.note)}</p>` : ""}
     ${selected.externalReceipt?.connection ? `<p class="muted">连接 ${e(selected.externalReceipt.connection)}</p>` : ""}
-    ${selected.externalReceipt?.jobId ? `<p class="muted document-receipt">外部任务号 <code>${e(selected.externalReceipt.jobId)}</code></p>` : ""}
-    ${selected.receipt ? `<p class="muted document-receipt">外部请求编号 <code>${e(selected.receipt)}</code></p>` : ""}
+    ${selected.externalReceipt?.jobId ? receipt("外部任务号",selected.externalReceipt.jobId) : ""}
+    ${selected.receipt ? receipt("外部请求编号",selected.receipt) : ""}
   </div>
-  ${selected.canDecide ? `<div class="row">${button("批准","approve",{id:selected.id,kind:"primary",glyph:"check"})}${button("退回","return",{id:selected.id})}</div>` :
+  ${selected.canDecide && selected.id !== primaryNode ? `<div class="row">${button("批准","approve",{id:selected.id,kind:"primary",glyph:"check"})}${button("退回","return",{id:selected.id})}</div>` :
      `<span class="muted run-count">${metrics} / ${nodes.length} 个节点已完成</span>`}</div>`;
 }

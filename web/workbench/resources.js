@@ -1,8 +1,13 @@
 import { button, e, empty, field, icon, opt } from "./components.js";
+import { localFilterBar, matchesFilter, filterEmpty } from "./lists.js";
 
 export const resourceKinds = {
   agent:"Agent 角色", external_agent:"外部 Agent", mcp:"MCP 工具", api:"业务 API", llm:"模型 API",
 };
+
+const scopeOf = item => item.managed || item.shared ? "shared" : item.flowScoped ? "flow" : item.preset ? "preset" : "space";
+const scopeLabels = {space:"空间专用",flow:"流程专用",shared:"共享",preset:"部署预设"};
+const stateOf = item => item.disabled || item.voided ? "inactive" : "active";
 
 function list(items, glyph, describe, type, emptyLabel, platform) {
   if (!items.length) return empty(emptyLabel);
@@ -10,7 +15,11 @@ function list(items, glyph, describe, type, emptyLabel, platform) {
     const info = describe(item);
     return `<li class="start-item resource-item">
       <span class="tile-icon">${icon(glyph)}</span>
-      <div class="resource-name"><h3>${e(item.name)}</h3>${info ? `<p class="muted">${e(info)}</p>` : ""}</div>
+      <div class="resource-name"><h3>${e(item.name)}</h3>${info ? `<p class="muted">${e(info)}</p>` : ""}
+        ${item.referenced || item.voided ? `<details class="resource-detail"><summary>查看详情</summary>
+          ${item.referenced ? "<p>流程正在引用此资源。</p>" : ""}
+          ${item.voided ? `<p>${item.restricted ? "此空间的共享授权已停用。" : "此资源已停用，现有历史可查。"}${item.reason ? " " + e(item.reason) : ""}</p>` : ""}
+        </details>` : ""}</div>
       <div class="resource-actions">
         ${item.voided ? `<span class="resource-state">${item.restricted ? "授权已停用" : item.managed || platform ? "已停用" : "已作废"}</span>` : ""}
         ${platform ? button("编辑","platform-edit",{id:item.id,kind:"text"}) +
@@ -26,11 +35,15 @@ function list(items, glyph, describe, type, emptyLabel, platform) {
   }).join("")}</ul>`;
 }
 
-export function resourcePanels(resources, selected, platform = false) {
+export function resourcePanels(resources, selected, platform = false, filters = {}) {
   const tabs = Object.entries(resourceKinds).map(([kind,label]) => ({
     kind, label, items:kind === "agent" ? resources.agents : resources.connections.filter(item => item.kind === kind),
   }));
+  const scope = platform ? [["all","所有空间"],["projects","指定空间"]] : Object.entries(scopeLabels);
+  const filterKey = platform ? "platform-resources" : "resources";
   return `<section class="panel resource-panels">
+    ${localFilterBar(filterKey,filters,"搜索资源",[["scope","作用范围",scope,"全部范围"],
+      ["status","状态",[["active","有效"],["inactive","已停用或作废"]],"全部状态"]])}
     <div class="content-tabs resource-tabs" role="tablist" aria-label="资源类型">
       ${tabs.map(({kind,label,items}) => {
         const count = items.filter(item => !item.voided).length;
@@ -47,14 +60,17 @@ export function resourcePanels(resources, selected, platform = false) {
       const describe = agent
         ? item => [resources.executors.find(executor => executor.id === item.executorId)?.name || item.executorId, item.model, item.managed ? "共享" : item.shared ? "共享角色" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ")
         : item => [item.operation || item.model, item.managed ? "共享" : item.preset ? "部署预设" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ");
-      const metadata = platform ? item => item.scope === "all" ? "所有空间" : `指定空间 · ${item.projects.length} 个` : describe;
+      const metadata = platform ? item => item.scope === "all" ? "所有空间" : `指定空间 · ${item.projects?.length || 0} 个` : describe;
+      const filtered = items.filter(item => matchesFilter(filters,[item.name,metadata(item)],{
+        scope:platform ? item.scope === "all" ? "all" : "projects" : scopeOf(item),status:stateOf(item),
+      }));
       const addShared = !platform && resources.sharedAvailable?.some(item => item.kind === kind);
       return `<section class="resource-panel" role="tabpanel" aria-labelledby="resource-tab-${kind}" tabindex="0"${selected === kind ? "" : " hidden"}>
         ${register || addShared ? `<div class="resource-tools">
           ${addShared ? button("添加共享资源","shared-add",{id:kind,glyph:"plus"}) : ""}
           ${register ? button("注册 " + label,platform ? "platform-new" : "new-" + type,{id:kind,glyph:"plus",kind:"primary"}) : ""}
         </div>` : '<p class="resource-note muted">请联系管理员配置资源。</p>'}
-        ${list(items,agent ? "agent" : "link",metadata,type,"还没有资源",platform)}
+        ${list(filtered,agent ? "agent" : "link",metadata,type,filterEmpty(filters,"还没有资源"),platform)}
       </section>`;
     }).join("")}
   </section>`;

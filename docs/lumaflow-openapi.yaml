@@ -79,12 +79,23 @@ paths:
           in: query
           schema: {type: integer, minimum: 0}
           description: With a cursor, returns up to 50 newer records in ascending order. Without one, returns the newest 50 first.
+        - $ref: '#/components/parameters/pageSize'
+        - {name: before, in: query, schema: {type: string}, description: Cursor for older notifications in paged mode.}
+        - {name: unread, in: query, schema: {type: boolean}, description: Restrict paged results to unread notifications.}
       responses:
         '200':
           description: Completion and failure notifications
           content:
             application/json:
-              schema: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+              schema:
+                oneOf:
+                  - {type: array, items: {$ref: '#/components/schemas/Notification'}}
+                  - type: object
+                    required: [items, next, unread]
+                    properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+                      next: {type: string}
+                      unread: {type: integer, minimum: 0}
         '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/notifications/{noticeId}/read:
     parameters:
@@ -97,6 +108,58 @@ paths:
           description: Marked as read
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/notifications/read-all:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    post:
+      operationId: readAllNotifications
+      responses:
+        '204': {description: Marked all the caller's notifications in this space as read}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/inbox:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: workInbox
+      responses:
+        '200':
+          description: Tasks currently awaiting the caller's approval
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Run'}}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/audit:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listSpaceAudit
+      parameters:
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/auditBefore'
+        - $ref: '#/components/parameters/auditAction'
+        - $ref: '#/components/parameters/auditActor'
+        - $ref: '#/components/parameters/auditTarget'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/until'
+      responses:
+        '200': {$ref: '#/components/responses/Audit'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /platform/audit:
+    get:
+      operationId: listPlatformAudit
+      parameters:
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/auditBefore'
+        - $ref: '#/components/parameters/auditAction'
+        - $ref: '#/components/parameters/auditActor'
+        - $ref: '#/components/parameters/auditTarget'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/until'
+        - {name: spaceId, in: query, schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/Audit'}
+        '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/webhooks:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -313,14 +376,26 @@ paths:
           in: query
           schema: {type: string}
           description: ID of the last visible task on the previous page.
+        - $ref: '#/components/parameters/pageSize'
+        - {name: q, in: query, schema: {type: string}, description: Match the visible task's name or ID.}
+        - {name: status, in: query, schema: {type: string}}
+        - {name: source, in: query, schema: {type: string, enum: [manual, webhook, schedule, trial]}}
+        - {name: mine, in: query, schema: {type: boolean}, description: Include only tasks initiated by the caller.}
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/until'
       responses:
         '200':
-          description: Up to 200 visible runs, newest first
+          description: Visible runs, newest first. Without pageSize up to 200 records are returned as an array.
           content:
             application/json:
               schema:
-                type: array
-                items: {$ref: '#/components/schemas/Run'}
+                oneOf:
+                  - {type: array, items: {$ref: '#/components/schemas/Run'}}
+                  - type: object
+                    required: [items, next]
+                    properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/Run'}}
+                      next: {type: string, description: Pass as before for the next page. Empty on the last page.}
     post:
       operationId: startRun
       parameters:
@@ -454,6 +529,14 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
 components:
   parameters:
+    pageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100}, description: Enables the paged response object.}
+    from: {name: from, in: query, schema: {type: string, format: date-time}, description: Inclusive creation time.}
+    until: {name: until, in: query, schema: {type: string, format: date-time}, description: Exclusive creation time.}
+    auditBefore: {name: before, in: query, schema: {type: string}, description: Pass next from the previous page.}
+    auditAction: {name: action, in: query, schema: {type: string}}
+    auditActor: {name: actor, in: query, schema: {type: string}, description: Match an actor ID or part of the account or display name.}
+    auditTarget: {name: target, in: query, schema: {type: string}, description: Search audit object and description.}
+
     documentRequest:
       name: X-LumaFlow-Documents
       in: header
@@ -492,6 +575,19 @@ components:
       scheme: bearer
       description: Scoped Webhook credential, returned once on creation
   responses:
+    Audit:
+      description: Audit history in descending event order
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {type: array, items: {$ref: '#/components/schemas/AuditEvent'}}
+              - type: object
+                required: [items, next]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/AuditEvent'}}
+                  next: {type: string}
+
     Run:
       description: Business run visible to the caller
       content:
@@ -507,6 +603,22 @@ components:
             properties:
               error: {type: string}
   schemas:
+    AuditEvent:
+      type: object
+      properties:
+        id: {type: integer}
+        createdAt: {type: string, format: date-time}
+        projectId: {type: string}
+        actorId: {type: integer}
+        actor:
+          type: object
+          properties:
+            name: {type: string}
+            account: {type: string}
+        action: {type: string}
+        target: {type: string}
+        detail: {type: string}
+
     Space:
       type: object
       required: [id, name, design]

@@ -100,7 +100,7 @@ def create_flow(page, base, project, name, fields, nodes, out=None):
 
 
 def create_app(page, base, project, name, flows, columns=()):
-    nav_button(page, "工作台", "配置").click()
+    nav_button(page, "工作台配置", "配置").click()
     button(page, "新建").click()
     panel = dialog(page)
     panel.get_by_label("工作台名称").fill(name)

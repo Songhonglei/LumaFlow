@@ -17,6 +17,52 @@ func approvalAssignee(run domain.BusinessRun, node domain.BusinessNode) int64 {
 	return node.Assignee
 }
 
+func (h *businessWorkflowHandlers) workInbox(c *gin.Context) {
+	space, ok := h.space(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+	items := []gin.H{}
+	actor := workActor(c).ID
+	platform := h.isPlatformAdmin(c.Request)
+	if workState(space) != "active" || (!platform && !workDesign(workSpaceRole(space, actor))) {
+		c.JSON(200, items)
+		return
+	}
+	runs, err := h.repo.BusinessApprovalRuns(space.ID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	people := make(map[int64]workPerson)
+	releases := make(map[string]domain.BusinessRelease)
+	for _, run := range runs {
+		release, found := releases[run.ReleaseID]
+		if !found {
+			release, err = h.repo.BusinessRelease(run.ReleaseID)
+			if err != nil {
+				continue
+			}
+			releases[run.ReleaseID] = release
+		}
+		if release.Number == 0 && run.OwnerID != actor && !h.managesRun(space, release, actor, platform) {
+			continue
+		}
+		item := h.runDetail(run, release, actor, false)
+		if item["canReview"] != true {
+			continue
+		}
+		originator, found := people[run.OwnerID]
+		if !found {
+			originator = h.workPerson(run.OwnerID)
+			people[run.OwnerID] = originator
+		}
+		item["originator"] = originator
+		items = append(items, item)
+	}
+	c.JSON(200, items)
+}
+
 func (h *businessWorkflowHandlers) spaceApprovals(c *gin.Context) {
 	space, ok := h.managedSpace(c, c.Param("id"))
 	if !ok {

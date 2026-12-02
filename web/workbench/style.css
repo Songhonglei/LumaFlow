@@ -478,6 +478,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 }
 
 .notification-button { position:relative; flex:none; }
+.notification-dot[hidden] { display:none; }
 .notification-dot { position:absolute; inset-block-start:4px; inset-inline-end:4px; width:7px; height:7px; border-radius:50%; background:var(--primary); }
 .notification-list,.document-list { list-style:none; padding:0; margin:0; }
 .notification-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 20px; }
@@ -500,3 +501,62 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .account-settings dd { margin:0; overflow-wrap:anywhere; }
 .flow-settings { margin-block-end:14px; }
 .flow-owner { margin-block-start:10px; }
+
+/* Business workbench list controls and responsive table details. */
+.admin-nav > summary { display:none; }
+.admin-nav .nav-section { margin-block-start:8px; }
+.list-filters {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));
+  gap:10px 12px; align-items:end; padding:14px 18px; border-block-end:1px solid var(--line);
+}
+.list-filters.compact { grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),max-content)); }
+.list-filters > fieldset { display:contents; }
+.list-filters .field { margin:0; }
+.list-filters .field > label { font-size:.88rem; color:var(--sub); }
+.list-filters :is(input,select) { min-block-size:36px; }
+.list-filter-actions,.pagination { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.pagination { justify-content:flex-end; padding:12px 18px; border-block-start:1px solid var(--line); }
+.pagination span { margin-inline-end:auto; }
+.list-message { padding:18px; }
+.list-message .empty { border:0; padding:8px 0; }
+.panel > .member-list { border:0; border-radius:0 0 var(--radius) var(--radius); }
+.governance-table td > small { display:block; }
+.governance-table th time { white-space:nowrap; font-weight:550; }
+.governance-table td details p { margin-block-start:8px; white-space:pre-wrap; max-inline-size:32ch; }
+.mobile-details { display:none; }
+.mobile-details dl,.review-details { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 10px; }
+.mobile-details dl { margin-block:6px 0; font-size:.85rem; }
+.mobile-details dd,.review-details dd { margin:0; overflow-wrap:anywhere; }
+.mobile-details dt,.review-details dt { color:var(--sub); font-weight:500; }
+.row-more summary,.resource-detail summary,.mobile-details summary { color:var(--accent); font-weight:550; cursor:pointer; }
+.row-more[open] .row { margin-block:4px; }
+.resource-detail { margin-block-start:5px; font-size:.86rem; }
+.resource-studio { margin-block:12px; }
+.governance-heading { padding:14px 18px 0; }
+#space-handover { margin-block-start:16px; }
+.run-current { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; padding:13px 18px; margin-block-end:12px; }
+.run-current h2 { font-size:1rem; }
+.run-current .row { margin-inline-start:auto; }
+.flow-issues { padding-inline-start:22px; }
+.flow-issues button { white-space:normal; text-align:start; }
+#flow-canvas > .row { justify-content:space-between; }
+.field-operations { gap:4px; }
+.avatar-preview .avatar { --topbar-control-size:48px; }
+.password-reveal { justify-self:start; margin-block-start:4px; }
+
+@media (max-width:690px) {
+  .admin-nav > summary { display:list-item; min-block-size:44px; padding:10px 8px; cursor:pointer; }
+  .list-filters,.list-filters.compact { grid-template-columns:repeat(2,minmax(0,1fr)); padding:12px; }
+  .list-filters .list-filter-actions { grid-column:1/-1; }
+  .list-filters :is(input,select),.list-filter-actions button,.pagination button { min-block-size:44px; }
+  .mobile-details { display:block; margin-block-start:4px; font-size:.85rem; font-weight:400; }
+  :is(.governance-table,.webhook-table,.flow-table,.list table) [data-secondary] { display:none; }
+  :is(.governance-table,.webhook-table,.flow-table) { min-inline-size:0; }
+  :is(.governance-table,.webhook-table,.flow-table) :is(td,th) { padding:8px 7px; white-space:normal; min-inline-size:0; }
+  :is(.governance-table,.webhook-table,.flow-table) :is(td,th):first-child { min-inline-size:0; }
+  .governance-table th time { white-space:normal; overflow-wrap:normal; }
+  .webhook-table td:last-child { inline-size:auto; }
+  :is(.governance-table,.webhook-table,.flow-table) .row { gap:3px; }
+  :is(.governance-table,.webhook-table,.flow-table) .button { white-space:normal; text-align:left; }
+  .run-current .row { margin-inline-start:0; }
+}

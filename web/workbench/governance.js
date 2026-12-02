@@ -1,10 +1,11 @@
 import { button, e, field, opt, path, request, time } from "./components.js";
+import { localFilterBar, matchesFilter, filterEmpty, mobileDetails } from "./lists.js";
 
 export const spaceRoles = {
   owner:"空间负责人", space_admin:"空间管理员", maintainer:"成员", member:"成员", viewer:"只读成员",
 };
 const spaceStates = {active:"使用中", frozen:"已冻结", archived:"已归档"};
-const auditActions = {
+export const auditActions = {
   "user.create":"创建账号", "user.profile":"更新资料", "user.password":"更新密码", "user.role":"调整平台角色",
   "user.status":"调整账号状态", "space.create":"创建空间", "space.member":"调整成员", "space.owner":"移交空间",
   "space.settings":"修改空间设置", "space.join":"加入空间", "space.freeze":"冻结空间", "space.unfreeze":"恢复使用", "space.archive":"归档空间", "space.restore":"恢复空间",
@@ -21,45 +22,71 @@ export function userAvatar(user) {
 const identity = user => `<div class="user-identity">${userAvatar(user)}<span><strong>${e(user.displayName || user.name)}</strong>
   ${user.displayName !== user.name ? `<small class="muted">${e(user.name)}</small>` : ""}</span></div>`;
 
-function table(label, columns, rows) {
+function table(label, columns, rows, secondary = [], emptyLabel = "暂无记录") {
   return `<section class="panel member-list" role="region" aria-label="${label}" tabindex="0">
-    <table class="governance-table"><thead><tr>${columns.map(text => `<th scope="col">${e(text)}</th>`).join("")}</tr></thead>
-      <tbody>${rows || `<tr><td colspan="${columns.length}" class="muted">暂无记录</td></tr>`}</tbody>
+    <table class="governance-table"><thead><tr>${columns.map(text => `<th scope="col" ${secondary.includes(text) ? "data-secondary" : ""}>${e(text)}</th>`).join("")}</tr></thead>
+      <tbody>${rows || `<tr><td colspan="${columns.length}" class="muted">${e(emptyLabel)}</td></tr>`}</tbody>
     </table></section>`;
 }
 
-export function membersView(members, space, heading, platformAdmin) {
+const memberStatus = [["active","使用中"],["disabled","已停用"]];
+const platformRoles = {super:"超级管理员",admin:"平台管理员",member:"普通成员"};
+const platformRole = user => user.superAdmin ? "super" : user.admin ? "admin" : "member";
+const accountStatus = user => user.disabled ? "disabled" : "active";
+const accountLabel = user => user.disabled ? "已停用" : "使用中";
+const accountMatch = (user, role, filters) => matchesFilter(filters,[user.name,user.displayName,user.email],{role,status:accountStatus(user)});
+
+function membersTable(label, users, roleName, operations, filters) {
+  const rows = users.map(user => {
+    const email = user.email || "—";
+    const role = roleName(user);
+    return `<tr><th scope="row">${identity(user)}${mobileDetails([["邮箱",email],["角色",role]])}</th>
+      <td data-secondary>${e(email)}</td><td data-secondary>${e(role)}</td>
+      <td>${accountLabel(user)}</td>${operations ? `<td><div class="row">${operations(user)}</div></td>` : ""}</tr>`;
+  }).join("");
+  return table(label,["名称","邮箱","角色","状态",...(operations ? ["操作"] : [])],rows,["邮箱","角色"],filterEmpty(filters,"暂无成员"));
+}
+
+export function membersView(members, space, heading, platformAdmin, filters) {
   const manages = space.manage && space.state === "active";
-  const canChange = member => manages && member.role !== "owner" &&
+  const canChange = member => member.role !== "owner" &&
     (platformAdmin || space.role === "owner" || member.role !== "space_admin");
-  const rows = members.map(user => `<tr><th scope="row">${identity(user)}</th><td>${e(user.email || "—")}</td>
-    <td>${e(spaceRoles[user.role])}</td><td>${user.disabled ? "已停用" : "使用中"}</td>
-    ${manages ? `<td><div class="row">${canChange(user) ? textButton("调整角色","edit-member",user.id) +
-        textButton("移除","remove-member",user.id) : ""}</div></td>` : ""}</tr>`).join("");
+  const roles = Object.entries(spaceRoles).filter(([id]) => id !== "maintainer");
+  const items = members.filter(user => accountMatch(user,user.role === "maintainer" ? "member" : user.role,filters));
+  const operations = manages ? user => canChange(user) ? textButton("调整角色","edit-member",user.id) +
+    textButton("移除","remove-member",user.id) : "" : null;
   return heading("成员","",manages ? button("添加","add-member",{kind:"primary",glyph:"plus"}) : "") +
-    table("空间成员",["名称","邮箱","角色","状态",...(manages ? ["操作"] : [])],rows);
+    `<section class="panel">${localFilterBar("members",filters,"搜索账号、名称或邮箱",[
+      ["role","角色",roles,"全部角色"],["status","状态",memberStatus,"全部状态"],
+    ])}${membersTable("空间成员",items,user => spaceRoles[user.role],operations,filters)}</section>`;
 }
 
-export function platformUsersView(users, current, heading) {
-  const rows = users.map(user => `<tr><th scope="row">${identity(user)}</th><td>${e(user.email || "—")}</td>
-    <td>${user.superAdmin ? "超级管理员" : user.admin ? "平台管理员" : "普通成员"}</td><td>${user.disabled ? "已停用" : "使用中"}</td>
-    <td><div class="row">${!user.superAdmin && user.id !== current.id ? textButton("编辑资料","platform-user-profile",user.id) : ""}
-      ${current.superAdmin && user.id !== current.id && !user.pinned ? textButton("调整角色","platform-user-role",user.id) : ""}
-      ${user.id !== current.id && !user.pinned ? textButton(user.disabled ? "启用" : "停用","platform-user-status",user.id) : ""}
-      ${user.id !== current.id && !user.superAdmin && user.hasPassword ? textButton("重置密码","platform-user-password",user.id) : ""}</div></td></tr>`).join("");
+export function platformUsersView(users, current, heading, filters) {
+  const items = users.filter(user => accountMatch(user,platformRole(user),filters));
+  const operations = user => (!user.superAdmin && user.id !== current.id ? textButton("编辑资料","platform-user-profile",user.id) : "") +
+    (current.superAdmin && user.id !== current.id && !user.pinned ? textButton("调整角色","platform-user-role",user.id) : "") +
+    (user.id !== current.id && !user.pinned ? textButton(user.disabled ? "启用" : "停用","platform-user-status",user.id) : "") +
+    (user.id !== current.id && !user.superAdmin && user.hasPassword ? textButton("重置密码","platform-user-password",user.id) : "");
   return heading("平台成员","",button("新建账号","platform-user-create",{kind:"primary",glyph:"plus"})) +
-    table("平台成员",["名称","邮箱","平台角色","状态","操作"],rows);
+    `<section class="panel">${localFilterBar("platform-users",filters,"搜索账号、名称或邮箱",[
+      ["role","角色",Object.entries(platformRoles),"全部角色"],["status","状态",memberStatus,"全部状态"],
+    ])}${membersTable("平台成员",items,user => platformRoles[platformRole(user)],operations,filters)}</section>`;
 }
 
-export function platformSpacesView(spaces, heading) {
-  const rows = spaces.map(space => `<tr><th scope="row">${e(space.name)}</th><td>${e(space.owner || "待分配")}</td>
-    <td>${e(spaceStates[space.state])}</td><td><div class="row">${space.state === "archived"
-      ? textButton("恢复","platform-space-restore",space.id)
-      : textButton("进入空间","enter-space",space.id) + textButton(space.state === "frozen" ? "解除冻结" : "冻结",space.state === "frozen" ? "platform-space-unfreeze" : "platform-space-freeze",space.id)
-      + textButton("归档","platform-space-archive",space.id)
-      + (space.state === "active" && !space.ownerId ? textButton("指定负责人","platform-space-owner",space.id) : "")}</div></td></tr>`).join("");
+export function platformSpacesView(spaces, heading, filters) {
+  const rows = spaces.filter(space => matchesFilter(filters,[space.name,space.owner],{status:space.state})).map(space => {
+    const owner = space.owner || "待分配";
+    return `<tr><th scope="row">${e(space.name)}${mobileDetails([["空间负责人",owner]])}</th><td data-secondary>${e(owner)}</td>
+      <td>${e(spaceStates[space.state])}</td><td><div class="row">${space.state === "archived"
+        ? textButton("恢复","platform-space-restore",space.id)
+        : textButton("进入空间","enter-space",space.id) + textButton(space.state === "frozen" ? "解除冻结" : "冻结",space.state === "frozen" ? "platform-space-unfreeze" : "platform-space-freeze",space.id)
+        + textButton("归档","platform-space-archive",space.id)
+        + (space.state === "active" && !space.ownerId ? textButton("指定负责人","platform-space-owner",space.id) : "")}</div></td></tr>`;
+  }).join("");
   return heading("空间","",button("新建空间","new-space",{kind:"primary",glyph:"plus"})) +
-    table("平台空间",["名称","空间负责人","状态","操作"],rows);
+    `<section class="panel">${localFilterBar("platform-spaces",filters,"搜索名称或负责人",[
+      ["status","状态",Object.entries(spaceStates),"全部状态"],
+    ])}${table("平台空间",["名称","空间负责人","状态","操作"],rows,["空间负责人"],filterEmpty(filters,"暂无空间"))}</section>`;
 }
 
 export function profileView(user, heading) {
@@ -73,28 +100,40 @@ export function profileView(user, heading) {
   </section>`;
 }
 
-export function auditView(events, heading, navigate) {
-  const last = events.at(-1);
-  const rows = events.map(event => `<tr><th scope="row">${e(auditActions[event.action] || event.action)}</th>
-    <td>${e(time(event.createdAt))}</td><td>${e(event.actorId)}</td><td>${e(event.target)}</td><td>${e(event.detail || "—")}</td></tr>`).join("");
-  return heading("审计","",last && events.length >= 100 ? button("更早记录",navigate,{id:String(last.id)}) : "") +
-    table("治理审计",["操作","时间","操作者编号","对象","说明"],rows);
+export function auditTable(events, spaces = null) {
+  const rows = events.map(event => {
+    const actor = event.actor?.name || event.actor?.account || event.actorId;
+    const space = spaces ? spaces.get(event.projectId) || event.projectId || "平台" : "";
+    const description = event.detail || "—";
+    const note = description.length > 45 ? `<details><summary>查看说明</summary><p>${e(description)}</p></details>` : e(description);
+    return `<tr><th scope="row"><time datetime="${e(event.createdAt)}">${e(time(event.createdAt,true))}</time>
+      ${mobileDetails([...(spaces ? [["空间",space]] : []),["对象",event.target],["说明",description]])}</th>
+      <td>${e(auditActions[event.action] || event.action)}</td>
+      <td>${e(actor)}${event.actor?.name && event.actor.account && event.actor.account !== actor ? `<small class="muted">${e(event.actor.account)}</small>` : ""}</td>
+      ${spaces ? `<td data-secondary>${e(space)}</td>` : ""}
+      <td data-secondary>${e(event.target)}</td><td data-secondary>${note}</td></tr>`;
+  }).join("");
+  return table("治理审计",["时间","操作","操作者",...(spaces ? ["空间"] : []),"对象","说明"],rows,["空间","对象","说明"]);
 }
 
-export function spaceSettingsView(space, approvals, heading) {
+export function spaceSettingsView(space, approvals, heading, filters) {
   const active = space.state === "active";
-  const rows = approvals.map((item,i) => `<tr><th scope="row">${e(item.name)}</th><td>${e(item.nodeName)}</td>
-    <td>${e(item.originator || "—")}</td><td>${e(item.assignee || "—")}</td>
-    ${active ? `<td>${textButton("转派","reassign-approval",i)}</td>` : ""}</tr>`).join("");
+  const assignees = [...new Map(approvals.filter(item => item.assigneeId).map(item => [String(item.assigneeId),item.assignee || String(item.assigneeId)]))];
+  const rows = approvals.map((item,i) => matchesFilter(filters,[item.name,item.nodeName,item.originator,item.assignee],{assignee:item.assigneeId}) ? `
+    <tr><th scope="row">${e(item.name)}${mobileDetails([["节点",item.nodeName],["发起人",item.originator || "—"]])}</th><td data-secondary>${e(item.nodeName)}</td>
+    <td data-secondary>${e(item.originator || "—")}</td><td>${e(item.assignee || "—")}</td>
+    <td><div class="row">${textButton("查看任务","view-run",item.id)}
+      ${active ? textButton("转派","reassign-approval",i) : ""}</div></td></tr>` : "").join("");
   return heading("空间设置","",`<div class="row">
     ${active ? button("编辑","edit-space-settings") : ""}
     ${active && space.role === "owner" ? button("移交空间","own-space-owner") : ""}
     ${button(active ? "冻结" : "解除冻结",active ? "own-space-freeze" : "own-space-unfreeze")}
-    ${button("归档","own-space-archive")}
-    ${button("审计","navigate",{id:"space-audit"})}</div>`)
-    + `<section class="panel account-settings"><h2>${e(space.name)}</h2><p class="muted">${e(spaceStates[space.state])} · ${space.joinOpen ? "开放加入" : "由管理员添加"}</p></section>`
-    + `<h2 class="governance-heading">待办交接</h2>`
-    + table("待交接审批",["流程","节点","发起人","审批人",...(active ? ["操作"] : [])],rows);
+    ${button("归档","own-space-archive")}</div>`)
+    + `<section class="panel account-settings"><h2>${e(space.name)}</h2><p class="muted">${e(spaceStates[space.state])} · ${space.joinOpen ? "开放加入" : "由管理员添加"}</p>
+      <div class="row">${button("成员","navigate",{id:"members"})}${button("审计","navigate",{id:"space-audit"})}${button("待办交接","space-handover")}</div></section>`
+    + `<section id="space-handover" class="panel"><h2 class="governance-heading">待办交接</h2>
+      ${localFilterBar("space-settings",filters,"搜索待交接任务",[["assignee","审批人",assignees,"全部审批人"]])}
+      ${table("待交接审批",["流程","节点","发起人","审批人","操作"],rows,["节点","发起人"],filterEmpty(filters,"暂无待交接审批"))}</section>`;
 }
 
 export function governanceActions({state,dialog,render,notice,refreshSpaces,login,saveDraft}) {
@@ -102,7 +141,8 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
   const lookup = (items,id) => items.find(item => String(item.id) === id);
   const get = form => Object.fromEntries(new FormData(form));
   const passwordField = (id,label) => field(id,label,{type:"password",required:true,
-    extra:`autocomplete="${id === "currentPassword" ? "current-password" : "new-password"}" ${id === "currentPassword" ? "" : 'minlength="10"'} maxlength="72"`});
+    extra:`autocomplete="${id === "currentPassword" ? "current-password" : "new-password"}" ${id === "currentPassword" ? "" : 'minlength="10"'} maxlength="72"`}) +
+    button("显示密码","reveal-password",{kind:"text password-reveal",extra:`aria-controls="${id}" aria-pressed="false"`});
   const actionOpts = {blockDismissWhileSubmitting:true};
   const platform = async () => { state.platformUsers = await request("/platform/users"); render(); };
   const members = async () => { state.members = await request(base() + "/members"); render(); };
@@ -115,12 +155,31 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
     .map(([id,label]) => opt(id,label,selected)).join("")});
 
   function editMember(user) {
-    const formFields = field("login","成员账号",{required:true,value:user?.name,extra:user ? "readonly" : 'autocomplete="off"'});
-    dialog(user ? "调整成员角色" : "添加成员",formFields + roleFields(state.space,user?.role),"保存",async form => {
+    const formFields = field("login","成员账号",{required:true,value:user?.name,extra:user ? "readonly" : 'autocomplete="off" list="member-candidate-list"'});
+    const item = dialog(user ? "调整成员角色" : "添加成员",formFields + (user ? "" : '<datalist id="member-candidate-list"></datalist>') + roleFields(state.space,user?.role),"保存",async form => {
       await request(base() + "/member","PUT",get(form));
       await members();
       notice("成员已保存");
     },actionOpts);
+    if (user) return;
+    const input = item.querySelector("#login");
+    const choices = item.querySelector("datalist");
+    const endpoint = base() + "/member-candidates?q=";
+    let timer;
+    input.addEventListener("input",() => {
+      clearTimeout(timer);
+      const query = input.value.trim();
+      choices.replaceChildren();
+      if ([...query].length < 2) return;
+      timer = setTimeout(async () => {
+        try {
+          const matches = await request(endpoint + path(query));
+          if (!item.open || input.value.trim() !== query) return;
+          for (const person of matches) choices.append(new Option(person.name || person.account,person.account));
+        } catch { /* The account field still accepts an exact name. */ }
+      },250);
+    });
+    item.addEventListener("close",() => clearTimeout(timer),{once:true});
   }
 
   function spaceAction(space, action, source) {
@@ -149,6 +208,7 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
 
   function editProfile(user, save) {
     const item = dialog("编辑资料",
+      `<div class="avatar-preview" aria-label="头像预览">${userAvatar(user)}</div>` +
       field("displayName","名称",{required:true,value:user.displayName,extra:'maxlength="100" autocomplete="name"'})
       + field("email","邮箱",{type:"email",value:user.email,extra:'maxlength="254" autocomplete="email"'})
       + field("avatar","头像",{type:"file",help:"支持 PNG、JPEG，最大 128 KiB，长宽各不超过 512 像素。",extra:'accept="image/png,image/jpeg"'})
@@ -166,6 +226,20 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
         await save({displayName:values.displayName,email:values.email,avatar});
         notice("资料已保存");
       },actionOpts);
+    const filePicker = item.querySelector("#avatar");
+    const preview = item.querySelector(".avatar-preview");
+    const remove = item.querySelector("[name=removeAvatar]");
+    let imageURL;
+    const update = () => {
+      if (imageURL) URL.revokeObjectURL(imageURL);
+      const file = filePicker.files[0];
+      imageURL = file && ["image/png","image/jpeg"].includes(file.type) ? URL.createObjectURL(file) : null;
+      preview.innerHTML = imageURL ? `<span class="avatar"><img src="${e(imageURL)}" alt="新头像"></span>` :
+        userAvatar(remove?.checked ? {...user,avatar:""} : user);
+    };
+    filePicker.addEventListener("change",() => { if (remove) remove.checked = false; update(); });
+    remove?.addEventListener("change",() => { if (remove.checked) filePicker.value = ""; update(); });
+    item.addEventListener("close",() => { if (imageURL) URL.revokeObjectURL(imageURL); },{once:true});
     item.querySelector("#displayName").focus();
   }
 

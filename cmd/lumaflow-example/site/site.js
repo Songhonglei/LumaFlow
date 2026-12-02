@@ -32,6 +32,7 @@ async function showApps() {
   activeApp = "";
   tabs.hidden = panel.hidden = emptyApps.hidden = true;
   details.replaceChildren();
+  document.querySelector("#task-detail").hidden = true;
   taskList.replaceChildren();
   const apps = space ? await api(prefix + "/apps?projectId=" + encodeURIComponent(space)) : [];
   if (revision !== spaceRevision) return;
@@ -62,6 +63,7 @@ async function selectApp(tab) {
   }
   panel.setAttribute("aria-labelledby",tab.id);
   details.replaceChildren();
+  document.querySelector("#task-detail").hidden = true;
   taskList.replaceChildren();
   schema = [];
   options(submit.elements.flow,[]);
@@ -139,6 +141,7 @@ async function showDetails(id) {
     return row;
   });
   details.replaceChildren(title,state,...actions,...evidence);
+  document.querySelector("#task-detail").hidden = false;
 }
 
 const showError = error => { message.textContent = error.message; };
@@ -147,6 +150,7 @@ async function boot() {
   try { await api(prefix + "/session"); }
   catch (error) { if (error.status !== 401) throw error; signIn.hidden = false; return; }
   signIn.hidden = true;
+  document.querySelector("#refresh").hidden = false;
   submit.hidden = results.hidden = false;
   options(submit.elements.space,await api(prefix + "/spaces"));
   await showApps();
