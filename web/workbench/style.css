@@ -505,6 +505,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 /* Business workbench list controls and responsive table details. */
 .admin-nav > summary { display:none; }
 .admin-nav .nav-section { margin-block-start:8px; }
+.review-filters > summary,.inbox-meta { display:none; }
 .list-filters {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));
   gap:10px 12px; align-items:end; padding:14px 18px; border-block-end:1px solid var(--line);
@@ -514,6 +515,8 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .list-filters .field { margin:0; }
 .list-filters .field > label { font-size:.88rem; color:var(--sub); }
 .list-filters :is(input,select) { min-block-size:36px; }
+.list-filter-error { grid-column:1/-1; color:var(--bad); }
+.list-filters [aria-invalid="true"] { border-color:var(--bad); }
 .list-filter-actions,.pagination { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .pagination { justify-content:flex-end; padding:12px 18px; border-block-start:1px solid var(--line); }
 .pagination span { margin-inline-end:auto; }
@@ -537,6 +540,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .run-current { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; padding:13px 18px; margin-block-end:12px; }
 .run-current h2 { font-size:1rem; }
 .run-current .row { margin-inline-start:auto; }
+.decision-context { color:var(--sub); margin-block-end:12px; overflow-wrap:anywhere; }
 .flow-issues { padding-inline-start:22px; }
 .flow-issues button { white-space:normal; text-align:start; }
 #flow-canvas > .row { justify-content:space-between; }
@@ -546,10 +550,18 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 
 @media (max-width:690px) {
   .admin-nav > summary { display:list-item; min-block-size:44px; padding:10px 8px; cursor:pointer; }
+  .content-tabs button { min-block-size:44px; }
+  .review-filters > summary {
+    display:list-item; min-block-size:44px; padding:11px 14px; cursor:pointer;
+    border-block-end:1px solid var(--line); font-weight:610;
+  }
+  .review-filters > summary span { font-size:.88rem; font-weight:400; }
+  .review-results { scroll-margin-block-start:12px; }
   .list-filters,.list-filters.compact { grid-template-columns:repeat(2,minmax(0,1fr)); padding:12px; }
   .list-filters .list-filter-actions { grid-column:1/-1; }
   .list-filters :is(input,select),.list-filter-actions button,.pagination button { min-block-size:44px; }
   .mobile-details { display:block; margin-block-start:4px; font-size:.85rem; font-weight:400; }
+  .mobile-details summary { min-block-size:44px; padding-block:10px; }
   :is(.governance-table,.webhook-table,.flow-table,.list table) [data-secondary] { display:none; }
   :is(.governance-table,.webhook-table,.flow-table) { min-inline-size:0; }
   :is(.governance-table,.webhook-table,.flow-table) :is(td,th) { padding:8px 7px; white-space:normal; min-inline-size:0; }
@@ -558,5 +570,25 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
   .webhook-table td:last-child { inline-size:auto; }
   :is(.governance-table,.webhook-table,.flow-table) .row { gap:3px; }
   :is(.governance-table,.webhook-table,.flow-table) .button { white-space:normal; text-align:left; }
+  .review-results .list,.run-list { max-block-size:none; }
+  .run-list { overflow:visible; }
+  .run-list :is(table,tbody) { display:block; }
+  .run-list thead { display:none; }
+  .run-list tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 8px;
+    padding:10px 14px; border-block-end:1px solid var(--line);
+  }
+  .run-list tbody tr:last-child { border-block-end:0; }
+  .run-list tbody :is(th,td) { position:static; border:0; padding:0 !important; }
+  .run-list tbody th { grid-column:1/-1; }
+  .run-list td[data-label="状态"]::before { content:none; }
+  .inbox-meta { display:flex; flex-wrap:wrap; gap:2px 12px; margin-block-start:4px; color:var(--sub); font-size:.85rem; font-weight:400; }
+  .run-current > div:first-child { min-inline-size:0; overflow-wrap:anywhere; }
   .run-current .row { margin-inline-start:0; }
+  .run-current .row:has([data-action="approve"]) { flex-basis:100%; }
+  .run-current .row:has([data-action="approve"]) > .button { flex:1; min-block-size:44px; }
+  .detail .events li { flex-direction:column; gap:4px; }
+  .detail .events li > span { overflow-wrap:anywhere; }
+  .submission-actions { position:static; }
+  .submission-actions > .button { min-block-size:48px; }
 }

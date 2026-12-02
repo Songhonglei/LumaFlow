@@ -171,10 +171,14 @@ export function bindSubmission(form, view, submitRun) {
   const status = form.querySelector("[data-required-progress]");
   let active = view.releases[0], pending = false;
   const fields = () => panels.get(active.id);
+  const focusError = (control, context = control) => {
+    control.focus({preventScroll:true});
+    context.scrollIntoView({block:"center",inline:"nearest"});
+  };
   const showAlert = message => {
     alert.textContent = message;
     alert.hidden = !message;
-    if (message) alert.focus();
+    if (message) focusError(alert);
   };
 
   function progress() {
@@ -231,6 +235,7 @@ export function bindSubmission(form, view, submitRun) {
     const input = row.querySelector("input");
     input.value = "";
     input.dataset.existing = "";
+    view.dirty = true;
     updateAttachment(input);
     setFieldProblem(row,"");
     progress();
@@ -269,7 +274,7 @@ export function bindSubmission(form, view, submitRun) {
       if (problem && !firstInvalid) firstInvalid = row.querySelector("input,select");
     }
     if (firstInvalid) {
-      firstInvalid.focus();
+      focusError(firstInvalid,firstInvalid.closest("[data-field]"));
       return;
     }
     pending = button.disabled = true;
@@ -293,7 +298,7 @@ export function bindSubmission(form, view, submitRun) {
       if (picker) picker.disabled = Boolean(view.accepted);
       button.textContent = view.accepted ? "查看任务" : view.submitLabel;
       const invalidFile = form.querySelector('input[type="file"][aria-invalid="true"]');
-      if (invalidFile && alert.hidden) invalidFile.focus();
+      if (invalidFile && alert.hidden) focusError(invalidFile,invalidFile.closest("[data-field]"));
     }
   });
   showFields(active);

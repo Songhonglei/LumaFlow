@@ -78,10 +78,11 @@ async function loadReview(view = state.view) {
 
 function reviewList(view, body, emptyTitle) {
   const page = listState(view);
-  return listPage(page.result,body,emptyTitle,{
+  const content = listPage(page.result,body,emptyTitle,{
     filtered:filterActive(page.filters), page:page.cursors.length, previous:page.cursors.length > 1,
     loading:page.loading, error:page.error,
   });
+  return `<div class="review-results" role="region" aria-label="列表结果" tabindex="-1">${content}</div>`;
 }
 
 function flowFilters() {
@@ -98,7 +99,7 @@ function auditPage(platform) {
   const spaces = platform ? new Map((state.platformSpaces || state.spaces).map(space => [space.id,space.name])) : null;
   const page = listState(view);
   return heading(platform ? "平台审计" : "空间审计","",copyLinkButton()) +
-    `<section class="panel">${listForm(view,page.filters,{actions:auditActions,spaces:spaces ? [...spaces] : [],loading:page.loading})}
+    `<section class="panel">${listForm(view,page.filters,{actions:auditActions,spaces:spaces ? [...spaces] : [],loading:page.loading,compact:compactViewport.matches})}
     ${reviewList(view,auditTable(page.result?.items || [],spaces),"暂无审计记录")}</section>`;
 }
 
@@ -289,6 +290,7 @@ function render() {
       state.results = {id:state.run.id,cache:new Map(),historyOpen:false};
     }
     layout(detailPage());
+    placeRunDetails();
     requestAnimationFrame(drawConnections);
     loadVisibleResults();
     return;
@@ -305,7 +307,7 @@ function render() {
     workbenchTabs(listPanel("待审批", inboxRuns(), "暂无待审批任务",{pending:true})));
   if (state.view === "runs") {
     const page = listState();
-    const list = listForm("runs",page.filters,{flows:flowFilters(),loading:page.loading}) +
+    const list = listForm("runs",page.filters,{flows:flowFilters(),loading:page.loading,compact:compactViewport.matches}) +
       reviewList("runs",runTable(page.result?.items || [],"暂无任务","任务列表",{history:true}),"暂无任务");
     return layout(heading("任务", "", startButton()) +
       workbenchTabs(`<section class="panel" aria-label="任务列表">${list}</section>`));
@@ -356,9 +358,10 @@ function runTable(runs, emptyTitle, tableName, {history = false, pending = false
           id === "updatedAt" ? time(run.updatedAt || run.createdAt) :
           id === "version" ? run.version ? "v" + run.version : "试跑" : run.summary?.[id.slice(6)] ?? "—",
       ]);
-      if (pending) values.unshift(["发起人",personName(run.originator,run.ownerId)],["已等待",waitTime(run.pendingSince)]);
       if (history) values.unshift(["来源",sourceLabels[runSource(run)]]);
-      return `<th scope="row">${e(run.name)}${run.version === 0 && !history ? " · 试跑" : ""}${mobileDetails(values)}</th>`;
+      const meta = pending ? `<p class="inbox-meta"><span>发起人 ${e(personName(run.originator,run.ownerId))}</span>
+        <span>已等待 ${e(waitTime(run.pendingSince))}</span></p>` : "";
+      return `<th scope="row">${e(run.name)}${run.version === 0 && !history ? " · 试跑" : ""}${meta}${mobileDetails(values)}</th>`;
     }
     let content = "";
     if (key === "status") content = status(run.status);
@@ -372,7 +375,7 @@ function runTable(runs, emptyTitle, tableName, {history = false, pending = false
     if (key === "actions") content = button(run.canReview && canStart() ? "处理" : "查看","view-run",{id:run.id,kind:"text",glyph:"right"});
     return `<td ${key === "actions" ? 'class="actions"' : `data-label="${e(header[key])}" ${key === "status" ? "" : 'data-secondary'}`}>${content}</td>`;
   };
-  return `<div tabindex="0" role="region" aria-label="${e(tableName)}" class="list"><table>
+  return `<div tabindex="0" role="region" aria-label="${e(tableName)}" class="list run-list"><table>
     <thead><tr>${columns.map(key => `<th scope="col" ${["name","status","actions"].includes(key) ? "" : "data-secondary"}>${e(header[key])}</th>`).join("")}</tr></thead>
     <tbody>${runs.map(run => `<tr>${columns.map(key => cells(run,key)).join("")}</tr>`).join("")}</tbody>
   </table></div>`;
@@ -879,18 +882,30 @@ function detailPage() {
   const bench = state.apps.find(item => item.id === run.appId)?.name;
   const reassignment = writable && run.canManage && run.assignments?.some(item => item.nodeId === selected?.id) ? button("转派审批","reassign-run",{kind:"text"}) : "";
   const caption = run.version ? [bench,sourceLabels[runSource(run)],`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
+  const canDecide = nextNode?.canDecide && writable;
   return heading(run.name, caption,`<div class="row">${status(run.status)}${actions}${copyLinkButton()}${button("返回","back-run")}</div>`)
     + (run.launchError ? `<p class="notice error">${e(run.launchError)}</p>` : "")
     + (nextNode && ["waiting_approval","running","failed","pending_input"].includes(nextNode.status)
       ? `<section class="panel run-current" aria-label="当前节点">
         <div><h2>${e(nextNode.name)}</h2>${nextNode.assignee?.name || nextNode.assignee?.account
           ? `<p class="muted">${e(personName(nextNode.assignee))}</p>` : ""}</div>${status(nextNode.status)}
-        <div class="row">${nextNode.canDecide && writable ? button("批准","approve",{id:nextNode.id,kind:"primary"}) +
+        <div class="row">${canDecide ? button("批准","approve",{id:nextNode.id,kind:"primary"}) +
           button("退回","return",{id:nextNode.id}) : button("定位节点","locate-run-node",{id:nextNode.id,kind:"text"})}</div>
       </section>` : "") +
     `<section class="panel run-flow">${panelHead("流程进度",reassignment)}${runGraph(nodes,activeNode,nextNode?.canDecide ? nextNode.id : "")}</section>
     ${businessResults(run,state.results)}
     ${detailTabs(info,decisions)}`;
+}
+
+function placeRunDetails() {
+  if (state.view !== "detail") return;
+  const flow = app.querySelector(".run-flow");
+  const detail = app.querySelector(".detail");
+  if (!flow || !detail) return;
+  const focus = detail.contains(document.activeElement) ? document.activeElement : null;
+  if (compactViewport.matches) flow.before(detail);
+  else if (detail.nextElementSibling === flow) flow.parentElement.append(detail);
+  focus?.focus({preventScroll:true});
 }
 
 function loadVisibleResults() {
@@ -923,7 +938,7 @@ app.addEventListener("toggle",event => {
   if (details.open) loadVisibleResults();
 },true);
 
-function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blockDismissWhileSubmitting = false} = {}) {
+function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blockDismissWhileSubmitting = false, pendingLabel} = {}) {
   const previous = document.activeElement;
   const item = document.createElement("dialog");
   item.className = resourceForm ? "dialog resource-dialog" : "dialog";
@@ -946,6 +961,7 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blo
   form.addEventListener("submit", async event => {
     event.preventDefault();
     submit.disabled = true;
+    if (pendingLabel) submit.textContent = pendingLabel;
     if (blockDismissWhileSubmitting) closeButtons.forEach(button => { button.disabled = true; });
     form.querySelector(".dialog-error").textContent = "";
     try {
@@ -956,6 +972,7 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blo
       spot.textContent = error.message;
     } finally {
       submit.disabled = false;
+      if (pendingLabel) submit.textContent = submitLabel;
       if (blockDismissWhileSubmitting) closeButtons.forEach(button => { button.disabled = false; });
     }
   });
@@ -1101,14 +1118,15 @@ async function showRun(id, source = state.view, submission = null) {
   const run = await request("/runs/" + path(id));
   if (submission && (state.view !== "submission" || state.submission !== submission)) return;
   if (source !== "detail") state.runBack = source;
-  if (source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "application";
+  if (submission || source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "application";
   if (state.run?.id !== run.id || state.run?.attempt !== run.attempt) state.runNode = "";
   state.run = run;
   state.submission = null;
   if (source !== "detail") {
     frame("detail",{from:state.draft?.id || source !== "editor" ? source : "",push:true});
+  } else if (submission) {
+    frame("detail",{push:false});
   } else render();
-  if (submission) document.querySelector("#content")?.focus();
 }
 
 function drawConnections() {
@@ -1119,6 +1137,9 @@ window.addEventListener("resize",drawConnections);
 compactViewport.addEventListener("change",() => {
   const nav = app.querySelector(".admin-nav");
   if (nav) nav.open = !compactViewport.matches || Boolean(state.mobileNav);
+  const filters = app.querySelector(".review-filters");
+  if (filters) filters.open = !compactViewport.matches || filters.contains(document.activeElement);
+  placeRunDetails();
 });
 
 const routes = new Set(["home","inbox","runs","flows","editor","detail","apps","webhooks","resources","members",
@@ -1536,14 +1557,15 @@ function stepDecision(action, nodeId) {
   const run = state.run;
   const node = run.nodes.find(item => item.id === nodeId);
   dialog(action === "approve" ? "批准任务" : "退回任务",
-    field("decision-note",action === "return" ? "退回原因" : "审批意见",{type:"textarea",required:action === "return",extra:'maxlength="1000"'}),
+    `<p class="decision-context">${e(run.name)} · ${e(node.name)}</p>` +
+    field("decision-note",action === "return" ? "退回原因（必填）" : "审批意见（选填）",{type:"textarea",required:action === "return",extra:'maxlength="1000"'}),
     action === "approve" ? "批准" : "退回", async form => {
       await request("/runs/" + path(run.id) + "/decision","POST",{
         nodeId, action, note:new FormData(form).get("decision-note"), attempt:run.attempt, nodeAttempt:node.attempt,
       });
       await showRun(run.id);
       setNotice(action === "approve" ? "已记录批准决定" : "已记录退回原因");
-    });
+    },{blockDismissWhileSubmitting:true,pendingLabel:action === "approve" ? "正在批准…" : "正在退回…"});
 }
 
 async function refreshGovernanceSpaces(source) {
@@ -1631,11 +1653,17 @@ async function copyText(value, label) {
   }
 }
 
-async function changeReview(update) {
-  const page = listState();
+async function changeReview(update, reveal = false) {
+  const view = state.view;
+  const page = listState(view);
   update(page);
   writeRoute(true);
-  await loadReview();
+  await loadReview(view);
+  if (reveal && compactViewport.matches && state.view === view && listState(view) === page) {
+    const results = app.querySelector(".review-results");
+    results?.focus({preventScroll:true});
+    results?.scrollIntoView({block:"start"});
+  }
 }
 
 const actions = {
@@ -1649,10 +1677,10 @@ const actions = {
     element.setAttribute("aria-pressed",String(visible));
   },
   "copy-page": () => copyText(location.href,"链接"),
-  "clear-review": () => changeReview(page => { page.filters = {pageSize:page.filters.pageSize}; page.cursors = [""]; }),
+  "clear-review": () => changeReview(page => { page.filters = {pageSize:page.filters.pageSize}; page.cursors = [""]; }, true),
   "reload-review": () => loadReview(),
-  "review-previous": () => changeReview(page => { if (page.cursors.length > 1) page.cursors.pop(); }),
-  "review-next": () => changeReview(page => { if (page.result?.next) page.cursors.push(page.result.next); }),
+  "review-previous": () => changeReview(page => { if (page.cursors.length > 1) page.cursors.pop(); }, true),
+  "review-next": () => changeReview(page => { if (page.result?.next) page.cursors.push(page.result.next); }, true),
   "clear-local": id => { delete state.localFilters[id]; writeRoute(true); render(); },
   "toggle-login": () => { frame(state.view === "register" ? "login" : "register"); },
   "toggle-theme": () => {
@@ -1985,10 +2013,21 @@ app.addEventListener("submit", async event => {
   if (form.matches("[data-review-filter]")) {
     event.preventDefault();
     const filters = Object.fromEntries(new FormData(form));
-    if (filters.start && filters.end && filters.start > filters.end) return setNotice("","结束日期不能早于开始日期。");
+    const invalidDate = [form.elements.start, form.elements.end].find(input => input?.validity.badInput);
+    const reversed = filters.start && filters.end && filters.start > filters.end;
+    if (invalidDate || reversed) {
+      const control = invalidDate || form.elements.end;
+      const error = form.querySelector(".list-filter-error");
+      error.hidden = false;
+      error.textContent = invalidDate ? "请填写有效的日期。" : "结束日期不能早于开始日期。";
+      control.setAttribute("aria-invalid","true");
+      control.setAttribute("aria-describedby",error.id);
+      control.focus();
+      return;
+    }
     setNotice("");
-    await changeReview(page => { page.filters = filters; page.cursors = [""]; });
-    document.querySelector("[data-review-filter] [type=submit]")?.focus({preventScroll:true});
+    await changeReview(page => { page.filters = filters; page.cursors = [""]; },true);
+    if (!compactViewport.matches) app.querySelector("[data-review-filter] [type=submit]")?.focus({preventScroll:true});
     return;
   }
   if (form.dataset.localFilter) {
@@ -2014,6 +2053,15 @@ app.addEventListener("submit", async event => {
 const nodeProps = {"node-name":"name","node-config":"config","node-assignee":"assignee","node-prompt":"prompt","node-field":"field","node-equals":"equals","node-route":"route"};
 app.addEventListener("input", event => {
   const element = event.target;
+  if (element.matches('[data-review-filter] input[type="date"]')) {
+    const error = element.form.querySelector(".list-filter-error");
+    error.hidden = true;
+    error.textContent = "";
+    for (const date of element.form.querySelectorAll('input[type="date"]')) {
+      date.setAttribute("aria-invalid","false");
+      date.removeAttribute("aria-describedby");
+    }
+  }
   if (state.view === "submission" && element.closest("#submission-fields")) state.submission.dirty = true;
   if (!state.draft || state.view !== "editor") return;
   if (state.error && (element.id === "flow-name" || element.dataset.fieldIndex !== undefined || nodeProps[element.id])) {

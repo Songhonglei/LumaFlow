@@ -2739,8 +2739,8 @@ func TestApprovalBadgeRefreshesOutsideApprovals(t *testing.T) {
 		}
 		return string(data)
 	}
-	if !strings.Contains(read("app.js"), "switchView(view);\n  settleBootLoader();\n  if(!['approvals','issues','runs','sops'].includes(state.currentView))preloadApprovalBadge();") {
-		t.Fatal("boot must preload the approval badge when the first view does not fetch runs")
+	if !strings.Contains(read("app.js"), "switchView(view);\n  settleBootLoader();\n  if(!studio){\n    if(!['approvals','issues','runs','sops'].includes(state.currentView))preloadApprovalBadge();") {
+		t.Fatal("console boot must preload the approval badge when the first view does not fetch runs, and Studio must skip this preload")
 	}
 	if !strings.Contains(read("app/approvals.js"), "async function preloadApprovalBadge(){try{const runs=await api('/api/runs',{silent:true});") {
 		t.Fatal("preloadApprovalBadge must fetch /api/runs silently")

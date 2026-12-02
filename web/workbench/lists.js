@@ -45,7 +45,7 @@ export function listQuery(filters, before) {
   return params;
 }
 
-export function listForm(view, filters, {flows = [], actions = {}, spaces = [], loading = false} = {}) {
+export function listForm(view, filters, {flows = [], actions = {}, spaces = [], loading = false, compact = false} = {}) {
   let inputs;
   if (view === "runs") {
     inputs = search("q","搜索任务",filters.q) +
@@ -60,10 +60,15 @@ export function listForm(view, filters, {flows = [], actions = {}, spaces = [], 
       search("actor","操作者",filters.actor) + search("target","对象关键词",filters.target) +
       (view === "platform-audit" ? picker("spaceId","空间",spaces,filters.spaceId,"全部空间") : "");
   }
-  return `<form class="list-filters" data-review-filter aria-busy="${loading}"><fieldset ${loading ? "disabled" : ""}>
+  const form = `<form class="list-filters" data-review-filter aria-busy="${loading}" novalidate><fieldset ${loading ? "disabled" : ""}>
     <legend class="sr-only">筛选条件</legend>${inputs}${picker("pageSize","每页条数",pageSizes,filters.pageSize)}
+    <p id="list-filter-error" class="list-filter-error" role="alert" hidden></p>
     <div class="list-filter-actions"><button class="button primary" type="submit">筛选</button>
     ${button("清空","clear-review",{kind:"ghost"})}</div></fieldset></form>`;
+  if (view === "notifications") return form;
+  const count = listFields[view].filter(key => key !== "pageSize" && filters[key]).length;
+  return `<details class="review-filters" ${compact ? "" : "open"}>
+    <summary>筛选条件${count ? ` <span class="muted">· 已选 ${count} 项</span>` : ""}</summary>${form}</details>`;
 }
 
 export function listPage(result, content, emptyText, {filtered = false, page = 1, previous = false, loading = false, error = ""} = {}) {
