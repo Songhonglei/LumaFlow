@@ -14,10 +14,13 @@ export const waitTime = stamp => {
 
 const pageSizes = [[20,"20 条 / 页"],[50,"50 条 / 页"],[100,"100 条 / 页"]];
 const choices = (items, selected, first) => opt("",first,selected) + items.map(([id,label]) => opt(id,label,selected)).join("");
-const picker = (key,label,items,value,first) => field(key,label,{
+const inControl = {hideLabel:true};
+const picker = (key,label,items,value,first,options = {}) => field(key,label,{
+  ...options,
   options:first ? choices(items,value,first) : items.map(([id,text]) => opt(id,text,value)).join(""),
 });
-const search = (key,label,value) => field(key,label,{type:"search",value,extra:'maxlength="160"'});
+const search = (key,label,value) => field(key,label,{type:"search",value,hideLabel:true,
+  extra:`maxlength="160" placeholder="${e(label)}"`});
 const dateFields = filters => field("start","开始日期",{type:"date",value:filters.start}) +
   field("end","结束日期",{type:"date",value:filters.end});
 
@@ -46,25 +49,36 @@ export function listQuery(filters, before) {
 }
 
 export function listForm(view, filters, {flows = [], actions = {}, spaces = [], loading = false, compact = false} = {}) {
-  let inputs;
+  const size = picker("pageSize","每页条数",pageSizes,filters.pageSize, "",inControl);
+  let quick, advanced = "", advancedKeys = [];
   if (view === "runs") {
-    inputs = search("q","搜索任务",filters.q) +
-      picker("mine","发起人",[["true","我发起的"]],filters.mine,"全部发起人") +
-      picker("status","状态",Object.entries(statusLabels).filter(([key]) => !["pending","skipped","disabled","waiting_approval"].includes(key)),filters.status,"全部状态") +
-      picker("flowId","流程",flows,filters.flowId,"全部流程") +
+    quick = search("q","搜索任务",filters.q) +
+      picker("mine","任务范围",[["true","我发起的"]],filters.mine,"全部可见任务",inControl) +
+      picker("status","状态",Object.entries(statusLabels).filter(([key]) => !["pending","skipped","disabled","waiting_approval"].includes(key)),filters.status,"全部状态",inControl);
+    advanced = picker("flowId","流程",flows,filters.flowId,"全部流程") +
       picker("source","来源",Object.entries(sourceLabels),filters.source,"全部来源") + dateFields(filters);
+    advancedKeys = ["flowId","source","start","end"];
   } else if (view === "notifications") {
-    inputs = picker("unread","阅读状态",[["true","未读"]],filters.unread,"全部通知");
+    quick = picker("unread","阅读状态",[["true","未读"]],filters.unread,"全部通知",inControl) + size;
   } else {
-    inputs = dateFields(filters) + picker("action","操作类型",Object.entries(actions),filters.action,"全部操作") +
-      search("actor","操作者",filters.actor) + search("target","对象关键词",filters.target) +
+    quick = picker("action","操作类型",Object.entries(actions),filters.action,"全部操作",inControl) +
+      search("actor","操作者",filters.actor) + search("target","对象关键词",filters.target);
+    advanced = dateFields(filters) +
       (view === "platform-audit" ? picker("spaceId","空间",spaces,filters.spaceId,"全部空间") : "");
+    advancedKeys = ["start","end","spaceId"];
   }
-  const form = `<form class="list-filters" data-review-filter aria-busy="${loading}" novalidate><fieldset ${loading ? "disabled" : ""}>
-    <legend class="sr-only">筛选条件</legend>${inputs}${picker("pageSize","每页条数",pageSizes,filters.pageSize)}
+  const advancedCount = advancedKeys.filter(key => filters[key]).length;
+  const more = advanced ? button(`更多筛选${advancedCount ? ` · ${advancedCount}` : ""}`,"toggle-review-advanced",{
+    kind:"ghost review-more",glyph:"down",extra:'aria-expanded="false" aria-controls="review-advanced"',
+  }) : "";
+  const form = `<form class="list-filters review-filter-form" data-review-filter aria-busy="${loading}" novalidate><fieldset ${loading ? "disabled" : ""}>
+    <legend class="sr-only">筛选条件</legend>
+    <div class="review-quick">${quick}</div>
+    ${advanced ? `<div class="review-advanced" id="review-advanced">${advanced}
+      ${picker("pageSize","每页条数",pageSizes,filters.pageSize)}</div>` : ""}
     <p id="list-filter-error" class="list-filter-error" role="alert" hidden></p>
-    <div class="list-filter-actions"><button class="button primary" type="submit">筛选</button>
-    ${button("清空","clear-review",{kind:"ghost"})}</div></fieldset></form>`;
+    <div class="list-filter-actions">${more}<button class="button secondary" type="submit">筛选</button>
+      ${button("清空","clear-review",{kind:"ghost"})}</div></fieldset></form>`;
   if (view === "notifications") return form;
   const count = listFields[view].filter(key => key !== "pageSize" && filters[key]).length;
   return `<details class="review-filters" ${compact ? "" : "open"}>
@@ -84,7 +98,7 @@ export function listPage(result, content, emptyText, {filtered = false, page = 1
 
 export function localFilterBar(key, filters, searchLabel, facets = []) {
   return `<form class="list-filters compact" data-local-filter="${e(key)}">
-    ${search("q",searchLabel,filters.q)}${facets.map(([id,label,values,first]) => picker(id,label,values,filters[id],first)).join("")}
+    ${search("q",searchLabel,filters.q)}${facets.map(([id,label,values,first]) => picker(id,label,values,filters[id],first,inControl)).join("")}
     <div class="list-filter-actions"><button type="submit" class="button secondary">筛选</button>${button("清空","clear-local",{id:key,kind:"ghost"})}</div></form>`;
 }
 

@@ -1142,7 +1142,12 @@ compactViewport.addEventListener("change",() => {
   const nav = app.querySelector(".admin-nav");
   if (nav) nav.open = !compactViewport.matches || Boolean(state.mobileNav);
   const filters = app.querySelector(".review-filters");
-  if (filters) filters.open = !compactViewport.matches || filters.contains(document.activeElement);
+  if (filters) {
+    filters.open = !compactViewport.matches || filters.contains(document.activeElement);
+    if (!compactViewport.matches && document.activeElement?.closest(".review-advanced")) {
+      filters.querySelector(".review-more")?.setAttribute("aria-expanded","true");
+    }
+  }
   placeRunDetails();
 });
 
@@ -1300,7 +1305,9 @@ function appDialog(existing = {}) {
     field("app-name","工作台名称",{value:existing.name,required:true}) +
     field("app-description","说明",{value:existing.description, extra:'maxlength="200"'}) +
     `<fieldset><legend>可发起的流程</legend>${flows.map(flow => `<label class="check"><input type="checkbox" name="flow" value="${e(flow.id)}" ${existing.flows?.includes(flow.id) ? "checked" : ""}>${e(flow.publishedName || flow.name)}</label>`).join("") || '<p class="muted">先发布流程。</p>'}</fieldset>
-    <fieldset><legend>任务列表附加列</legend><div data-app-columns></div><p class="field-help" data-column-limit role="status"></p>
+    <fieldset><legend>任务列表附加列</legend>
+      <p class="field-help">在「任务」中选中此工作台后显示。可选系统字段和已选流程的表单字段。</p>
+      <div data-app-columns></div><p class="field-help" data-column-limit role="status"></p>
       <p class="muted" data-column-preview></p></fieldset>`,
     "保存", async form => {
       const data = new FormData(form);
@@ -1683,6 +1690,11 @@ const actions = {
     element.setAttribute("aria-pressed",String(visible));
   },
   "copy-run-link": () => copyText(location.href,"链接"),
+  "toggle-review-advanced": (_,control) => {
+    const open = control.getAttribute("aria-expanded") !== "true";
+    control.setAttribute("aria-expanded",String(open));
+    if (open) app.querySelector(".review-advanced :is(input,select)")?.focus({preventScroll:true});
+  },
   "clear-review": () => changeReview(page => { page.filters = {pageSize:page.filters.pageSize}; page.cursors = [""]; }, true),
   "reload-review": () => loadReview(),
   "review-previous": () => changeReview(page => { if (page.cursors.length > 1) page.cursors.pop(); }, true),
@@ -2019,6 +2031,7 @@ app.addEventListener("submit", async event => {
     if (invalidDate || reversed) {
       const control = invalidDate || form.elements.end;
       const error = form.querySelector(".list-filter-error");
+      form.querySelector(".review-more")?.setAttribute("aria-expanded","true");
       error.hidden = false;
       error.textContent = invalidDate ? "请填写有效的日期。" : "结束日期不能早于开始日期。";
       control.setAttribute("aria-invalid","true");
