@@ -16,7 +16,7 @@
   --grid: #ced6e4;
   --accent: #245ad0;
   --brand-ink: #174bcd;
-  --brand-gradient: linear-gradient(135deg,#174bcd,#1264ef);
+  --brand-gradient: linear-gradient(90deg,#142f88,#1650dc 46%,#006bb4);
   --accent-muted: #45608e;
   --primary: #245fd2;
   --on-accent: #fff;
@@ -64,7 +64,7 @@
   --grid: #363f50;
   --accent: #8ab7ff;
   --brand-ink: #d9f1ff;
-  --brand-gradient: linear-gradient(135deg,#d9f1ff,#7ad5ff);
+  --brand-gradient: linear-gradient(90deg,#c6ceff,#7ca6ff 46%,#49d9ee);
   --accent-muted: #98b3e1;
   --primary: #83b4ff;
   --on-accent: #121c30;

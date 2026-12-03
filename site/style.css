@@ -40,7 +40,7 @@ main:focus { outline: none; }
 .nav .brand-name { translate: 0 .0625em; }
 @supports ((background-clip: text) or (-webkit-background-clip: text)) {
   .brand-name > span {
-    background: linear-gradient(135deg, #174bcd, #1264ef); -webkit-background-clip: text; background-clip: text;
+    background: linear-gradient(90deg, #142f88, #1650dc 46%, #006bb4); -webkit-background-clip: text; background-clip: text;
     color: transparent; -webkit-text-fill-color: transparent;
   }
 }
