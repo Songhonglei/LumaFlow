@@ -3286,7 +3286,3 @@ html[data-theme="dark"] #runnersView .runner-runtime-icon:is(.codex,.claude-code
 @media(max-width:1100px){#projectsView .project-admin-layout>aside>:is(.project-admin-caption,.project-admin-list){position:static}}
 /* The profile card owns the theme switcher on desktop; the node stays because assistant.js inserts its button before it. */
 @media(min-width:1001px){.topbar #themeToggle{display:none!important}}
-
-/* Luma Flow Studio exposes only its permitted asset configuration pages. */
-body[data-work-studio] .nav[hidden],
-body[data-work-studio] :is(#commandPaletteTrigger,#runButton,#saveState) { display:none!important; }

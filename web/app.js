@@ -897,19 +897,6 @@ function shouldAutoSSORedirect({isGuest, hostname, bypassAutoAuth, authErr, logi
   return !!(isGuest && isOAHost(hostname) && !bypassAutoAuth && !authErr && loginUrl);
 }
 
-const workStudioViews = new Set(['agents','mcp','rules','skills','sandboxes']);
-function isWorkStudio(){
-  return globalThis.location?.pathname === '/studio';
-}
-async function loadWorkStudio(){
-  const assets = {
-    projects:'/api/projects', agents:'/api/agents', rules:'/api/rules', skills:'/api/skills',
-    mcpServers:'/api/mcp-servers', executors:'/api/executors', sandboxes:'/api/sandboxes',
-  };
-  return Object.fromEntries(await Promise.all(Object.entries(assets).map(async ([key,url])=>
-    [key,await api(url,{silent:true})])));
-}
-
 async function boot(){
   state.data = {runs:[],issues:[],tasks:[],workflowMetrics:[],syncLogs:[],agents:[],workflows:[],projects:[],repositories:[],users:[],rules:[],skills:[],mcpServers:[],executors:[],sandboxes:[]};
   bind(); renderProjectSwitcher(); updateApprovalBadge();
@@ -976,15 +963,9 @@ async function boot(){
   if(isGuest&&state.authRequired){location.replace('/login.html');return}
   renderUserBadge();
 
-  const studio = isWorkStudio();
-  if(studio){
-    document.body.setAttribute('data-work-studio','');
-    $('#luma-workbench-return').hidden=false;
-    $$('.nav[data-view]').forEach(button=>{
-      if(!workStudioViews.has(button.dataset.view))button.hidden=true;
-    });
-  }
-  const shell = studio ? await loadWorkStudio() : await api('/api/bootstrap', {silent: restoredView()==='runs'});
+  // /studio is the full native LoopForge workbench. It shares the same
+  // bootstrap, navigation and permission-aware views as the root app.
+  const shell = await api('/api/bootstrap', {silent: restoredView()==='runs'});
   state.data = Object.assign(state.data, shell);
   const savedProject=urlParams.get('projectId')||localStorage.getItem('agentflow.activeProject');
   state.projectFilter=(state.data.projects||[]).some(p=>p.id===savedProject)?savedProject:defaultProjectId(state.data.projects,state.currentUser?.id);
@@ -993,10 +974,8 @@ async function boot(){
   state.workflowDirty = false;
   if(state.workflow?.id)localStorage.setItem('agentflow.activeWorkflow',state.workflow.id);
   renderProjectSwitcher(); updateApprovalBadge();
-  if(!studio){
-    ensureMCPMarketCatalog().then(()=>{if(activeViewName()==='sops')renderSOPCatalog()});
-    listenForGongfengOAuth();
-  }
+  ensureMCPMarketCatalog().then(()=>{if(activeViewName()==='sops')renderSOPCatalog()});
+  listenForGongfengOAuth();
   window.addEventListener('hashchange',async()=>{
     const name=restoredView();
     const assetDetailHash=state.selectedAsset&&isProjectSharedAsset(activeViewName())?assetViewHash(state.assetType,state.selectedAsset):'';
@@ -1033,10 +1012,8 @@ async function boot(){
   if(view==='settings'&&routePart(1)==='executors')gotoCredential('executors');
   else switchView(view);
   settleBootLoader();
-  if(!studio){
-    if(!['approvals','issues','runs','sops'].includes(state.currentView))preloadApprovalBadge();
-    restoreRequirementComposer();
-  }
+  if(!['approvals','issues','runs','sops'].includes(state.currentView))preloadApprovalBadge();
+  restoreRequirementComposer();
 }
 const BOOT_LOADER_CHAT_TIMEOUT_MS=8000;
 let nativeChatReady=false,bootLoaderTimer=0;
@@ -2045,7 +2022,6 @@ function persistView(name,push=false){
   else history.replaceState(null,'',next);
 }
 function switchView(name){
-  if(isWorkStudio()&&!workStudioViews.has(name))name='agents';
   $$('details.collab-settings').forEach(menu=>menu.open=false);
   const titles=viewTitles();
   if(name==='dashboard')name='collaboration';
@@ -2100,7 +2076,7 @@ function switchView(name){
   const noSidebarViews = ['issues', 'approvals', 'observability'];
   document.body.classList.toggle('no-sidebar', noSidebarViews.includes(name));
   document.body.classList.toggle('chat-next-active', name==='collaboration');
-  if(!isWorkStudio()&&(name==='collaboration'||isPureManagement))mountNativeChat();
+  if(name==='collaboration'||isPureManagement)mountNativeChat();
   showDirectRunButton(name==='flow');
   closeIssueDrawer();
   if(name!=='sops'&&typeof hideSOPCardMenu==='function')hideSOPCardMenu();

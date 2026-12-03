@@ -28,7 +28,7 @@
 
 ## 可选集成
 
-- **流程资源。** 业务 API、外部 Agent、MCP、模型 API 和模型账号凭据由部署方按流程提供。底座 Agent 使用所选执行器和该执行器支持的模型或登录。 [流程资源配置](lumaflow-alpha.md#接入业务系统)
+- **流程资源。** 业务 API、Agent、MCP、模型 API 和模型账号凭据由部署方按流程提供。底座 Agent 使用所选执行器和该执行器支持的模型或登录。 [流程资源配置](lumaflow-alpha.md#接入业务系统)
 - **底座 CLI 和 IM。** 默认源码镜像随运行环境安装 Codex、DeepSeek Harness 和 WeCom CLI，CodeBuddy 由构建参数选择。其他执行器由对应功能按需安装或由运行机器提供。飞书、钉钉等 SDK 用于各自的 Bot 适配器。上述服务各自使用运营方配置的账号与网络权限。 [镜像安装清单](../Dockerfile) · [执行器声明](../THIRD_PARTY_NOTICES.md#executor-cli-packages)
 - **研发与验证。** Playwright、Vitest、jsdom、c8 等分别用于业务浏览器验收和底座前端测试。 [浏览器验收](../e2e/README.md) · [控制台测试](../webtest/package.json)
 - **公开主页。** GitHub Pages 从仓库中的 [site](../site/) 发布静态文件。构建和发布所用 Actions 见 [工作流](../.github/workflows/lumaflow-pages.yml)。站点运行时无需 CDN 字体、第三方统计或 JavaScript 库。

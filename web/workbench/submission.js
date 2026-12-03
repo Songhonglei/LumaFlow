@@ -24,18 +24,33 @@ export function submissionForm(view) {
   </form>`;
 }
 
-export function formField(field, value) {
+export function renderSubmissionFields(fields, values) {
+  const controls = [];
+  for (let index = 0; index < fields.length; index++) {
+    const field = fields[index], next = fields[index + 1];
+    const paired = field.width === "half" && next?.width === "half";
+    controls.push(formField(field, values?.[field.key], paired));
+    if (paired) {
+      controls.push(formField(next, values?.[next.key], true));
+      index++;
+    }
+  }
+  return controls.join("");
+}
+
+export function formField(field, value, paired = false) {
   const id = "f-" + field.key;
   const name = e(id);
   const error = `<p class="submission-field-error" id="${name}-error" hidden></p>`;
   const label = e(field.label);
+  const fieldAttrs = `data-field="${name}" data-label="${label}" ${paired ? "data-half" : ""}`;
   const mark = field.required ? ' <span class="required-mark" aria-hidden="true">*</span>' : "";
   const required = field.required ? "required" : "";
   const options = field.type === "boolean" ? [["true","是"],["false","否"]] : (field.options || []).map(option => [option,option]);
 
   if (options.length && options.length <= 5) {
     const visible = field.required ? options : [...options,["","未选择"]];
-    return `<fieldset class="field answer-field" data-field="${name}" data-label="${e(field.label)}">
+    return `<fieldset class="field answer-field" ${fieldAttrs}>
       <legend>${label}${mark}</legend>
       <div class="answer-options">${visible.map(([key,text],index) => `<label class="answer-option" for="${name}-${index}">
         <input type="radio" id="${name}-${index}" name="${name}" value="${e(key)}" aria-invalid="false"
@@ -46,7 +61,7 @@ export function formField(field, value) {
   if (field.type === "attachment" || field.type === "document") {
     const original = field.type === "document";
     const prior = typeof value === "string" ? value : "";
-    return `<div class="field attachment-field" data-field="${name}" data-label="${e(field.label)}">
+    return `<div class="field attachment-field" ${fieldAttrs}>
       <div class="submission-label"><span id="${name}-label">${label}</span>${mark}</div>
       <span id="${name}-help" class="field-help">${original ? "支持 PDF 或 DOCX。合同原件合计不超过 5 MiB。" : "支持 UTF-8 文本或 CSV，单文件不超过 64 KiB。"}</span>
       <div class="attachment-area">
@@ -63,8 +78,16 @@ export function formField(field, value) {
   const control = options.length
     ? `<select ${attrs}>${opt("","请选择",value)}${options.map(([key,text]) => opt(key,text,value)).join("")}</select>`
     : `<input ${attrs} type="${e(field.type)}" value="${e(value)}" ${field.type === "number" ? 'step="any" inputmode="decimal"' : field.type === "text" ? 'maxlength="12000"' : ""}>`;
-  return `<div class="field submission-field" data-field="${name}" data-label="${e(field.label)}">
-    <div class="submission-label"><label for="${name}">${label}</label>${mark}</div>${control}${error}</div>`;
+  const fieldControl = field.type === "date" ? `<div class="submission-date" ${value ? "" : "data-empty"}>
+    ${control}<span aria-hidden="true">选择日期</span></div>` : control;
+  return `<div class="field submission-field" ${fieldAttrs}>
+    <div class="submission-label"><label for="${name}">${label}</label>${mark}</div>${fieldControl}${error}</div>`;
+}
+
+for (const event of ["input","change"]) {
+  document.addEventListener(event, ({target}) => {
+    if (target.matches?.(".submission-date > input")) target.parentElement.toggleAttribute("data-empty",!target.value);
+  });
 }
 
 export function fieldProblem(field) {
@@ -194,7 +217,7 @@ export function bindSubmission(form, view, submitRun) {
     if (!panels.has(release.id)) {
       const panel = document.createElement("div");
       panel.className = "submission-fields";
-      panel.innerHTML = (release.fields || []).map(field => formField(field,view.values?.[field.key])).join("");
+      panel.innerHTML = renderSubmissionFields(release.fields || [], view.values);
       panels.set(release.id,panel);
     }
     const panel = fields();

@@ -716,6 +716,7 @@ components:
         type: {type: string, enum: [text, number, date, boolean, enum, attachment, document]}
         required: {type: boolean}
         options: {type: array, items: {type: string}}
+        width: {type: string, enum: [full, half], default: full, description: Optional display width in the workbench form.}
     Input:
       type: object
       description: Keys come from the published workflow form. Attachments are objects with name and text fields. Use UTF-8 text or CSV, up to 64 KiB per file. Use a name and base64 object for PDF or DOCX originals, up to 5 MiB of decoded originals combined. The normal request limit is 180 KiB. Set X-LumaFlow-Documents to 1 for document requests.
@@ -747,7 +748,7 @@ components:
           items:
             type: object
             properties:
-              receipt: {type: string, description: Stable idempotency key sent to the external Agent.}
+              receipt: {type: string, description: Stable idempotency key sent to the Agent service.}
               externalReceipt:
                 type: object
                 properties:

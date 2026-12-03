@@ -72,7 +72,7 @@
 
 ## 3. 通过 Skill 集成工作流
 
-可移植 Skill 位于 `skills/report-workflow-usage/`，包含 `SKILL.md`、独立 Python 上报脚本、协议和工作流挂载说明。外部 Agent 工作流可以直接引用该 Skill；AgentFlow 中可在「技能管理」上传文件夹/ZIP，再绑定收尾节点使用的角色。
+可移植 Skill 位于 `skills/report-workflow-usage/`，包含 `SKILL.md`、独立 Python 上报脚本、协议和工作流挂载说明。Agent 工作流可以直接引用该 Skill；AgentFlow 中可在「技能管理」上传文件夹/ZIP，再绑定收尾节点使用的角色。
 
 宿主将最终汇总文件路径注入 `AGENTFLOW_USAGE_FILE`，地址与密钥分别注入 `AGENTFLOW_URL`、`AGENTFLOW_INSIGHT_TOKEN`，收尾节点使用 `$report-workflow-usage`。Skill 支持不联网的 `--check`，缺少真实输入/输出 Token 时会拒绝上报。
 

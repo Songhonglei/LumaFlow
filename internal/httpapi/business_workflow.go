@@ -88,7 +88,6 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces/:id/webhooks/:hookId/key", h.changeWebhookKey)
 	group.POST("/spaces/:id/webhooks/:hookId/disable", h.disableWebhook)
 	g.POST(workWebhookRoute, h.deliverWebhook)
-	group.POST("/spaces/:id/resources/agents", h.saveResourceAgent)
 	group.POST("/spaces/:id/resources/connections", h.saveResourceConnection)
 	group.POST("/spaces/:id/resources/lifecycle", h.changeResourceState)
 	group.PUT("/spaces/:id/member", h.addMember)
@@ -327,7 +326,7 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	users, workspaceMembers, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}, []gin.H{}
+	users, workspaceMembers, connections := []gin.H{}, []gin.H{}, []gin.H{}
 	ids := []int64{p.OwnerID}
 	for _, member := range p.Members {
 		ids = append(ids, member.UserID)
@@ -344,11 +343,6 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		}
 		if access.WritableMember(role) && !profiles[u.ID].Disabled {
 			users = append(users, gin.H{"id": u.ID, "name": u.LoginName})
-		}
-	}
-	for _, agent := range h.repo.Agents() {
-		if businessAgentVisible(agent, p.ID, scope) && states[repo.BusinessResourceKey{Type: "agent", ID: agent.ID}] == "" {
-			agents = append(agents, gin.H{"id": agent.ID, "name": agent.Name})
 		}
 	}
 	available, err := h.workspaceConnections(p.ID)
@@ -370,13 +364,9 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		if row.Disabled || !row.Allows(p.ID) || states[sharedResourceKey(row)] != repo.BusinessResourceEnabled {
 			continue
 		}
-		if row.Kind == "agent" {
-			agents = append(agents, gin.H{"id": row.ID, "name": row.Name})
-		} else {
-			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
-		}
+		connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
 	}
-	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
+	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "connections": connections, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
 }
 
 func (h *businessWorkflowHandlers) flows(c *gin.Context) {
@@ -463,12 +453,7 @@ func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.Bu
 		return business.Catalog{}, err
 	}
 	return business.Catalog{Connections: connections, SandboxID: h.sandboxID, Shared: shared,
-		CanApprove: func(id int64) bool { return p.HasWritableMember(id) && resources.BusinessApproverEnabled(id) },
-		CanRunAgent: func(id string) bool {
-			asset, ok := h.repo.Agent(id)
-			return ok && businessAgentVisible(asset, p.ID, flow.ID)
-		},
-	}, nil
+		CanApprove: func(id int64) bool { return p.HasWritableMember(id) && resources.BusinessApproverEnabled(id) }}, nil
 }
 
 func (h *businessWorkflowHandlers) publishFlow(c *gin.Context) {

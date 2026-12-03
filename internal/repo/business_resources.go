@@ -35,7 +35,7 @@ func (r *BusinessWorkflowRepo) WithBusinessResources(projectID string, work func
 
 func businessResource(node domain.BusinessNode) BusinessResourceKey {
 	switch node.Type {
-	case "agent":
+	case "agent": // Legacy published role nodes still enforce their resource grants.
 		return BusinessResourceKey{"agent", node.Config}
 	case "api", "external_agent", "llm", "mcp":
 		return BusinessResourceKey{"connection", node.Config}

@@ -4,7 +4,7 @@ from pathlib import Path
 import uuid
 
 from browser import API, PASSWORD, button, create_app, decide_ui, dialog, expect, get, measure
-from browser import nav_button, open_inbox, sign_up, sync_playwright, wait_run
+from browser import nav_button, open_inbox, open_submission, sign_up, sync_playwright, wait_run
 from webhooks import verify_webhook
 
 
@@ -73,9 +73,7 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
     create_app(owner, base, project, "月结工作台", [flow])
 
     nav_button(owner, "工作台").click()
-    owner.get_by_role("tab", name="月结工作台").click()
-    button(owner, "发起任务").click()
-    form = owner.get_by_role("form", name="发起任务")
+    form = open_submission(owner, name)
     monthly_input(form, original)
     run = submit(owner, form)
     pending = wait_run(owner, base, run, {"waiting"})
@@ -86,7 +84,8 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
     decide_ui(reviewer, "退回", "请更新科目余额")
     wait_run(owner, base, run, {"needs_input"})
 
-    nav_button(owner, "任务").click()
+    nav_button(owner, "工作台").click()
+    owner.get_by_role("tab", name="我发起的").click()
     owner.get_by_role("row").filter(has_text=name).get_by_role("button", name="查看").click()
     button(owner, "补充材料").click()
     supplement = owner.get_by_role("form", name="补充材料")

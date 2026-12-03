@@ -2,7 +2,7 @@ import { e, field, button, opt, icon, empty } from "./components.js";
 
 const nodeTypes = {
   script:["脚本", "code"], approval:["人工审批", "check"], condition:["条件", "branch"], api:["业务 API", "link"],
-  agent:["Agent 角色", "agent"], external_agent:["外部 Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
+  external_agent:["Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
 };
 export const types = nodeTypes;
 const fieldTypes = { text:"文本", number:"数字", date:"日期", boolean:"是／否", enum:"下拉选项", attachment:"文本附件", document:"合同原件" };
@@ -88,14 +88,11 @@ function inspector(draft, node, catalog) {
     config = field("node-config", "脚本模板", { options:opt("summary", "汇总字段", node.config) + opt("negative_balances", "负余额检查（示例）", node.config) });
   } else if (node.type === "approval") {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
-  } else if (node.type === "agent") {
-    config = field("node-config", "Agent 角色", { options:resourceOptions(catalog.agents, node.config, "选择已配置角色") });
-    config += `<div class="row end">${button(catalog.agents.length ? "管理 Agent 角色" : "注册 Agent 角色", "node-resources", { id:node.type, kind:"text", glyph:"right" })}</div>`;
   } else if (node.type !== "condition") {
     config = field("node-config", node.type === "mcp" ? "MCP 工具" : "连接", { options:resourceOptions(catalog.connections.filter(item => item.kind === node.type), node.config, "选择已授权连接") });
     config += `<div class="row end">${button(node.type === "mcp" ? "查看 MCP 工具" : "查看连接", "node-resources", { id:node.type, kind:"text", glyph:"right" })}</div>`;
   }
-  if (["llm","approval","agent"].includes(node.type)) {
+  if (["llm","approval"].includes(node.type)) {
     config += field("node-prompt", node.type === "approval" ? "审批说明" : "任务说明", { type:"textarea", value:node.prompt });
   }
   if (node.type === "condition") {
@@ -147,7 +144,6 @@ export function flowProblems(draft, catalog) {
       add("选择可用的审批人","node-assignee");
     }
     if (node.type === "condition" && !node.field) add("选择比较字段","node-field");
-    if (node.type === "agent" && !catalog.agents.some(agent => agent.id === node.config)) add("选择可用的 Agent 角色","node-config");
     if (["api","llm","mcp","external_agent"].includes(node.type) &&
         !catalog.connections.some(connection => connection.kind === node.type && connection.id === node.config)) {
       add("选择可用的连接","node-config");
@@ -161,14 +157,15 @@ export function flowProblems(draft, catalog) {
 
 export function editorBody(draft, selected, tab, catalog) {
   if (tab === "form") {
-    return `<div class="panel editor-fields"><div class="row"><h2>发起表单</h2>${button("预览表单","preview-form",{kind:"text"})}${button("添加字段", "add-field", { glyph:"plus", kind:"text" })}</div>
+    return `<div class="panel editor-fields">
       ${draft.fields.length ? draft.fields.map((item, i) => `<fieldset>
         <legend class="sr-only">字段 ${i + 1}</legend>
         ${field(`field-label-${i}`, "字段名称", { value:item.label, extra:`data-field-index="${i}" data-key="label"` })}
         ${field(`field-key-${i}`, "字段标识", { value:item.key, extra:`data-field-index="${i}" data-key="key" pattern="[a-z][a-z0-9_]{0,39}"` })}
         ${field(`field-type-${i}`, "类型", { extra:`data-field-index="${i}" data-key="type"`, options:Object.entries(fieldTypes).map(([value,label]) => opt(value,label,item.type)).join("") })}
-        <label class="check"><input type="checkbox" data-field-index="${i}" data-key="required" ${item.required ? "checked" : ""}>必填</label>
+        ${field(`field-width-${i}`, "字段宽度", { extra:`data-field-index="${i}" data-key="width"`, options:opt("full","整行（默认）",item.width || "full") + opt("half","半行",item.width) })}
         <div class="row field-operations">
+          <label class="check"><input type="checkbox" data-field-index="${i}" data-key="required" ${item.required ? "checked" : ""}>必填</label>
           ${button("上移","move-field",{id:String(i),kind:"text",extra:i === 0 ? 'disabled data-step="-1"' : 'data-step="-1"'})}
           ${button("下移","move-field",{id:String(i),kind:"text",extra:i + 1 === draft.fields.length ? 'disabled data-step="1"' : 'data-step="1"'})}
           ${button("移除", "remove-field", { id:String(i), kind:"text error" })}</div>

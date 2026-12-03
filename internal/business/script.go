@@ -21,7 +21,7 @@ const ConnectionFailureMarker = "luma-connection-failed"
 const ConnectionUncertainMarker = "luma-connection-uncertain"
 const ConnectionJobPrefix = "luma-connection-job:"
 const ConnectionReceiptPrefix = "luma-connection-receipt:"
-const ConnectionFailureNote = "外部 Agent 已报告处理失败"
+const ConnectionFailureNote = "Agent 已报告处理失败"
 const ConnectionUncertainNote = "连接结果待核对，请使用外部请求编号查询业务系统"
 const ConnectionAcceptedNote = "外部服务已受理，结果待核对。请到业务系统确认处理结果"
 
@@ -42,7 +42,7 @@ const configuredAcceptedResponse = `            if response.status == 202 and no
                 pending_connection()
 `
 
-// ExternalAgentScript upgrades the transport of generated external Agent nodes
+// ExternalAgentScript upgrades the transport of generated Agent connector nodes
 // while keeping the release's encoded connection, credentials and mappings.
 func ExternalAgentScript(script string) (string, string, bool) {
 	header, _, _ := strings.Cut(script, "\n")

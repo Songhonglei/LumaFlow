@@ -225,17 +225,7 @@ def main():
         assert result["type"] == "平台新版"
         assert finished(maintainer,base,app_a,flow_a,2)[1]["type"] == "平台默认"
 
-        # Dedicated registration and space-only lifecycle.
-        dedicated = "财务专用角色-" + suffix
-        show_resources(maintainer,"agent")
-        button(maintainer,"注册 Agent 角色").click()
-        panel = dialog(maintainer)
-        panel.get_by_label("角色名称").fill(dedicated)
-        panel.get_by_label("执行器").select_option("codex")
-        panel.get_by_label("工作指令").fill("仅用于财务空间的合成验收。")
-        button(panel,"保存").click()
-        expect(resource_row(maintainer,dedicated).get_by_text("Codex · 空间专用",exact=True)).to_be_visible()
-        assert all(item["name"] != dedicated for item in latest(maintainer,base,f"/spaces/{b}/catalog")["agents"])
+        # Dedicated connection registration and space-only lifecycle.
         switch_space(admin,a)
         show_resources(admin,"api")
         button(admin,"注册 业务 API").click()

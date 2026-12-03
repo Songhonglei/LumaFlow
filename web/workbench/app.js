@@ -1,12 +1,13 @@
-import { request, e, path, button, icon, wordmark, status, time, empty, opt, field, selectContentTab } from "./components.js";
+import { request, e, path, button, icon, brandName, wordmark, status, time, empty, opt, field, revealContentTab, selectContentTab } from "./components.js";
 import { blankFlow, addNode, editorBody, connectCanvas, types, flowProblems } from "./editor.js";
 import { flowTemplates } from "./flow-templates.js";
 import { currentRunNode, runGraph } from "./run-graph.js";
 import { businessResults, resultBody } from "./run-results.js";
-import { bindSubmission, submissionForm, formField, readFields, fieldProblem, setFieldProblem, updateAttachment } from "./submission.js";
+import { bindSubmission, submissionForm, renderSubmissionFields, formField, readFields, fieldProblem, setFieldProblem, updateAttachment } from "./submission.js";
 import { bindOverrides, bindPlatformResourceForm, overrideFields, parameterFields, readOverrides, readPlatformParameters, scopeFields } from "./resource-forms.js";
-import { agentFields, connectionFields, resourceKinds, resourcePanels, showConnectionFields } from "./resources.js";
+import { connectionFields, resourceKinds, resourcePanels, showConnectionFields } from "./resources.js";
 import { createToast } from "./toast.js";
+import { mountSidebar, sidebarToggle } from "./sidebar.js";
 import { userAvatar, membersView, platformUsersView, platformSpacesView,
   profileView, auditActions, auditTable, spaceSettingsView, spaceHandoverView, governanceActions } from "./governance.js";
 
@@ -23,13 +24,14 @@ const compactViewport = matchMedia("(max-width: 690px)");
 const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
 const state = { user:null, setup:null, spaces:[], space:null, view:"home", homeTab:"todo", appId:"", recentFlows:[], review:{}, localFilters:{}, unread:0, flows:[], apps:[], webhooks:[], schedules:[], triggerTab:"webhook", notifications:[],
-  catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
+  catalog:{ members:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"external_agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"]];
 const queryNav = [["inbox","待办查询","inbox"],["runs","任务查询","files"]];
 const platformNav = [["platform-users","平台成员","users"],["platform-spaces","空间","apps"],
-  ["platform-resources","共享资源","link"],["studio","执行资产","apps","/studio#agents"],["platform-audit","平台审计","files"]];
+  ["platform-resources","共享资源","link"],["platform-audit","平台审计","files"]];
 const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台配置","apps"],["resources","流程资源","link"],
   ["members","成员","users"],["space-handover","待办交接","inbox"],["space-audit","空间审计","files"],["space-settings","空间设置","apps"]];
+let workSidebar, headerMarkup;
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
 const reviewViews = Object.keys(listFields);
@@ -166,22 +168,39 @@ const heading = (title, caption = "", action = "") => `<header class="page-head"
 const panelHead = (title, right = "") => `<div class="panel-head"><h2>${e(title)}</h2>${right}</div>`;
 
 function loginView() {
+  workSidebar?.dispose();
+  workSidebar = null;
   const setup = state.setup?.needsSetup;
   const signup = state.view === "register" || setup;
+  const title = setup ? "创建管理员账号" : signup ? "创建账号" : "登录工作台";
+  document.title = `${title} · ${brandName}`;
   app.innerHTML = `<div class="login-shell">
     <header class="topbar">${wordmark("/work/")}${themeButton()}</header>
     <main id="content" class="login"><section class="panel" aria-labelledby="login-heading">
-      <h1 id="login-heading">${setup ? "创建管理员账号" : signup ? "创建账号" : "登录工作台"}</h1>
+      <h1 id="login-heading">${title}</h1>
       <div id="notices">${notices()}</div>
       <form id="login" method="post" data-register="${Boolean(signup)}">
         ${field("login-name", "账号", { required:true, extra:'autocomplete="username" maxlength="64"' })}
-        ${field("login-password", "密码", { required:true, type:"password", extra:`autocomplete="${signup ? "new-password" : "current-password"}" ${signup ? 'minlength="10" maxlength="72"' : ""}` })}
-        ${button("显示密码","reveal-password",{kind:"text password-reveal",extra:'aria-controls="login-password" aria-pressed="false"'})}
+        ${field("login-password", "密码", {
+          required:true, type:"password",
+          extra:`autocomplete="${signup ? "new-password" : "current-password"}" autocapitalize="none" autocorrect="off" spellcheck="false" ${signup ? 'minlength="10" maxlength="72"' : ""}`,
+          trailingAction:`<button type="button" class="button ghost password-visibility" aria-controls="login-password" aria-label="显示密码" title="显示密码">${icon("eye")}</button>`,
+        })}
         <button class="button primary" type="submit">${signup ? "创建账号" : "登录"}</button>
       </form>
-      ${state.setup?.signupEnabled && !setup ? button(signup ? "返回登录" : "创建账号", "toggle-login", { kind:"text" }) : ""}
+      ${state.setup?.signupEnabled && !setup ? button(signup ? "返回登录" : "创建账号", "toggle-login", { kind:"text login-switch" }) : ""}
     </section></main>
   </div>`;
+  const password = app.querySelector("#login-password");
+  const visibility = app.querySelector(".password-visibility");
+  visibility.addEventListener("click", () => {
+    const show = password.type === "password";
+    password.type = show ? "text" : "password";
+    const label = show ? "隐藏密码" : "显示密码";
+    visibility.setAttribute("aria-label", label);
+    visibility.title = label;
+    visibility.innerHTML = icon(show ? "eye-off" : "eye");
+  });
 }
 
 function themeButton() {
@@ -201,7 +220,7 @@ function topbar() {
     ${button("退出登录","logout",{glyph:"exit",kind:"ghost account-logout"})}
   </div>`;
   return `<header class="topbar">
-    ${wordmark()}
+    <div class="topbar-brand">${sidebarToggle()}${wordmark()}</div>
     <div class="topbar-controls">
       <div class="space-control"><label for="space" class="sr-only">工作空间</label>
         <select id="space" title="${e(state.space?.name || "工作空间")}">${opt("", "选择空间", state.space?.id)}${state.spaces.map(item => opt(item.id,item.name,state.space?.id)).join("")}${state.user.canCreateSpace ? '<option value="new">新建工作空间</option>' : ""}<option value="join">加入空间</option></select>
@@ -246,34 +265,36 @@ if (!supportsPopover) {
   });
 }
 
-function sidebar() {
-  const navButtons = items => items.map(([id,label,glyph,href]) => {
-    if (href) return `<a href="${href}">${icon(glyph)}${label}</a>`;
-    const active = state.view === id || (state.view === "editor" && id === "flows");
-    return `<button type="button" data-action="navigate" data-id="${id}" ${active ? 'aria-current="page"' : ""}>${icon(glyph)}${label}</button>`;
-  }).join("");
+function syncSidebar() {
   const settings = state.space ? settingsNav.filter(([id]) => id === "flows" ? canDesign() : managesSpace()) : [];
-  const group = (id,label,items) => items.length ? `<div class="nav-section">
-    <div class="sidebar-title" id="${id}">${label}</div><div class="nav-group" role="group" aria-labelledby="${id}">${navButtons(items)}</div></div>` : "";
-  const admin = state.user.platformAdmin ? platformNav : [];
-  return `<aside class="sidebar">
-      <nav class="nav" aria-label="工作台导航">
-        <div class="nav-group" role="group" aria-label="日常">${navButtons(dailyNav)}</div>
-        ${group("query-label","综合查询",queryNav)}
-        ${settings.length || admin.length ? `<details class="admin-nav" ${!compactViewport.matches || state.mobileNav ? "open" : ""}><summary>配置与管理</summary>
-          ${group("settings-label","配置",settings)}${group("platform-label","平台管理",admin)}</details>` : ""}
-      </nav>
-    </aside>`;
+  const view = state.view === "submission" ? state.submission?.from : state.view;
+  const parent = view === "detail" ? state.runBack || "runs" : view;
+  workSidebar?.update(dailyNav,[
+    ["query","综合查询","search",queryNav],
+    ["settings","配置","settings",settings],
+    ["platform","平台管理","shield",state.user.platformAdmin ? platformNav : []],
+  ],parent === "editor" ? "flows" : parent || "home");
 }
 
 function layout(content) {
-  app.innerHTML = `<div class="app-shell">
-    ${topbar()}
-    ${sidebar()}
-    <main id="content" class="page" tabindex="-1"><div id="notices">${notices()}</div>
-      ${state.space?.state === "frozen" && !state.view.startsWith("platform-") && state.view !== "profile"
-        ? '<p class="notice">当前空间已冻结。可以查看记录，配置和任务操作已暂停。</p>' : ""}${content}</main>
-  </div>`;
+  const header = topbar();
+  const main = `<main id="content" class="page" tabindex="-1"><div id="notices">${notices()}</div>
+    ${state.space?.state === "frozen" && !state.view.startsWith("platform-") && state.view !== "profile"
+      ? '<p class="notice">当前空间已冻结。可以查看记录，配置和任务操作已暂停。</p>' : ""}${content}</main>`;
+  const shell = app.querySelector(".app-shell");
+  if (shell) {
+    if (header !== headerMarkup) shell.querySelector(".topbar").outerHTML = header;
+    shell.querySelector("main").outerHTML = main;
+  } else {
+    app.innerHTML = `<div class="app-shell">${header}${main}</div>`;
+    workSidebar = mountSidebar(app.firstElementChild,compactViewport,drawConnections);
+  }
+  headerMarkup = header;
+  const title = app.querySelector("#content h1")?.textContent.trim();
+  document.title = title ? `${title} · ${brandName}` : brandName;
+  syncSidebar();
+  const resourceTab = app.querySelector('.resource-tabs [aria-selected="true"]');
+  if (resourceTab) revealContentTab(resourceTab);
 }
 
 function render() {
@@ -286,9 +307,8 @@ function render() {
   if (state.view === "platform-resources" && state.user.platformAdmin && state.platformResources) {
     const items = state.platformResources.items || [];
     return layout(heading("共享资源") + resourcePanels({
-      agents:items.filter(item => item.kind === "agent").map(item => ({...item,voided:item.disabled})),
-      connections:items.filter(item => item.kind !== "agent").map(item => ({...item,voided:item.disabled})),
-      executors:state.platformResources.executors, canManageConnections:true, canManageAgents:true,
+      connections:items.map(item => ({...item,voided:item.disabled})),
+      canManageConnections:true,
     },state.resourceTab,true,localFilters("platform-resources")));
   }
   if (!state.space) return layout(heading("工作空间", "", button("加入空间","join-space") + (state.user.canCreateSpace ? button("新建工作空间","new-space",{glyph:"plus",kind:"primary"}) : "")) +
@@ -296,7 +316,7 @@ function render() {
   if (state.view === "submission" && state.submission) {
     const view = state.submission;
     layout(`<div class="submission-page">
-      <header class="page-head"><div><h1 id="submission-title">${e(view.title)}</h1><p>${e(view.caption)}</p></div>${button("返回","back-submission")}</header>
+      <header class="page-head"><div><h1 id="submission-title">${e(view.title)}</h1><p>${e(view.caption)}</p></div>${button("返回","back-submission",{kind:"ghost"})}</header>
       ${view.note ? `<div class="note submission-note" id="submission-return-note"><strong>退回原因</strong><p>${e(view.note)}</p></div>` : ""}
       ${submissionForm(view)}
     </div>`);
@@ -426,13 +446,19 @@ function homePage() {
     ${field("workbench-picker","工作台",{hideLabel:true,options:opt("","全部工作台",state.appId) +
       state.apps.map(app => opt(app.id,app.name,state.appId)).join("")})}</div>` : "";
   const flows = canStart() ? launchFlows() : [];
-  const entries = flows.slice(0,6).map(flow => `<li class="start-item">
-    <span class="tile-icon">${icon("flow")}</span><h3>${e(flow.name)}</h3>
-    ${button("发起","start-quick",{id:flow.id,kind:"text",glyph:"right"})}</li>`).join("");
-  const entryPanel = canStart() ? `<section class="panel home-apps">${panelHead("业务入口")}
-    ${entries ? `<ul class="start-list">${entries}</ul>` : empty("暂无可发起流程")}</section>` : "";
-  return heading("工作台","",startButton()) + `<div class="workgrid${entryPanel ? "" : " single"}">
-    <div class="home-tasks">${picker}<div class="content-tabs home-tabs" role="tablist" aria-label="个人任务">${tabs}</div>
+  const entries = flows.slice(0,6).map(flow => `<li>
+    <button type="button" class="shortcut" data-action="start-quick" data-id="${e(flow.id)}" aria-label="发起 ${e(flow.name)}">
+      ${icon("flow")}<span class="shortcut-name" title="${e(flow.name)}">${e(flow.name)}</span>${icon("right")}
+    </button></li>`).join("");
+  const entryPanel = canStart() ? `<section class="panel home-shortcuts" aria-label="快捷入口">${panelHead("快捷入口")}
+    ${entries ? `<ul class="shortcut-list">${entries}</ul>` : empty("暂无可发起流程")}</section>` : "";
+  return `<header class="page-head home-title"><h1>工作台</h1>${picker}</header>
+  <div class="workgrid${entryPanel ? "" : " single"}">
+    <div class="home-tasks">
+      <div class="home-list-head">
+        <div class="content-tabs home-tabs" role="tablist" aria-label="个人任务">${tabs}</div>
+        ${startButton()}
+      </div>
       <div id="home-task-panel" role="tabpanel" aria-labelledby="home-tab-${state.homeTab}">
         ${taskList(currentReview(),title,{pending,history:!pending,workbench:currentApp()})}</div>
     </div>${entryPanel}</div>`;
@@ -645,19 +671,21 @@ function webhookPanel() {
 function webhooksPage() {
   const published = state.flows.some(flow => flow.version > 0);
   const tabs = [
-    {id:"webhook",label:"Webhook",content:webhookPanel()},
-    {id:"schedule",label:"定时触发",content:schedulePanel()},
+    {id:"webhook",label:"Webhook",createLabel:"新建 Webhook",content:webhookPanel()},
+    {id:"schedule",label:"定时触发",createLabel:"新建定时触发",content:schedulePanel()},
   ];
-  return heading("触发器") + `<section class="panel trigger-panels">
+  return heading("触发器") + `<section class="panel tabbed-panel trigger-panels">
     <div class="content-tabs trigger-tabs" role="tablist" aria-label="触发方式">
       ${tabs.map(({id,label}) => `<button type="button" role="tab" id="trigger-tab-${id}" data-id="${id}"
         aria-selected="${state.triggerTab === id}" tabindex="${state.triggerTab === id ? 0 : -1}">${label}</button>`).join("")}
     </div>
-    ${tabs.map(({id,label,content}) => `<section class="trigger-panel" role="tabpanel" aria-labelledby="trigger-tab-${id}"${state.triggerTab === id ? "" : " hidden"}>
-      ${activeSpace() ? `<div class="resource-tools trigger-tools">
-        ${published ? button(id === "webhook" ? "新建 Webhook" : "新建定时触发","new-" + id,{kind:"primary",glyph:"plus"}) :
-          `<p class="muted">当前空间还没有已发布的流程。</p>${button("去发布流程","navigate",{id:"flows",kind:"primary"})}`}
+    ${activeSpace() ? published ? tabs.map(({id,createLabel}) => `
+      <div class="tab-actions" data-tab-actions="trigger-tab-${id}"${state.triggerTab === id ? "" : " hidden"}>
+        ${button(createLabel,"new-" + id,{kind:"primary",glyph:"plus"})}
+      </div>`).join("") : `<div class="tab-actions">
+        ${button("去发布流程","navigate",{id:"flows",kind:"primary",extra:'title="当前空间还没有已发布的流程。"'})}
       </div>` : ""}
+    ${tabs.map(({id,content}) => `<section class="trigger-panel" role="tabpanel" aria-labelledby="trigger-tab-${id}"${state.triggerTab === id ? "" : " hidden"}>
       ${content}
     </section>`).join("")}
   </section>`;
@@ -812,7 +840,12 @@ function editorPage() {
     `<div class="panel form-pad flow-settings">${field("flow-name","流程名称",{value:draft.name,required:true,extra:'maxlength="100"'})}
       ${draft.id ? `<div class="row flow-owner"><span>流程负责人</span><strong>${e(draft.ownerName || (draft.ownerId === state.user.id ? state.user.displayName : "待分配"))}</strong>
         ${managesSpace() && activeSpace() ? button("调整","edit-flow-owner",{kind:"text"}) : ""}${activeSpace() ? button("流程管理员","edit-flow-admins",{kind:"text"}) : ""}</div>` : ""}</div>
-    <div class="pilltabs" aria-label="流程配置">${button("节点画布","tab",{id:"nodes",kind:"ghost",extra:`aria-pressed="${state.tab === "nodes"}"`})}${button("发起表单","tab",{id:"form",kind:"ghost",extra:`aria-pressed="${state.tab === "form"}"`})}</div>
+    <div class="editor-tab-row">
+      <div class="pilltabs" aria-label="流程配置">${button("节点画布","tab",{id:"nodes",kind:"ghost",extra:`aria-pressed="${state.tab === "nodes"}"`})}${button("发起表单","tab",{id:"form",kind:"ghost",extra:`aria-pressed="${state.tab === "form"}"`})}</div>
+      ${state.tab === "form" ? `<div class="editor-form-actions">
+        ${button("预览表单","preview-form",{kind:"text"})}${button("添加字段","add-field",{kind:"text",glyph:"plus"})}
+      </div>` : ""}
+    </div>
     ${editorBody(draft,state.selected,state.tab,state.catalog)}`;
 }
 
@@ -968,7 +1001,6 @@ async function loadResult(url) {
 }
 
 app.addEventListener("toggle",event => {
-  if (compactViewport.matches && event.target.matches(".admin-nav") && event.target.isConnected) state.mobileNav = event.target.open;
   const details = event.target;
   if (details.id !== "result-history" || state.view !== "detail" || !details.isConnected) return;
   state.results.historyOpen = details.open;
@@ -1020,7 +1052,7 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blo
 async function loadSpace(id) {
   const space = state.spaces.find(item => item.id === id) || state.spaces[0] || null;
   const q = "?projectId=" + path(space?.id || "");
-  const emptyCatalog = {members:[],agents:[],connections:[]};
+  const emptyCatalog = {members:[],connections:[]};
   const [apps, flows, catalog, recent, notices] = space ? await Promise.all([
     request("/apps" + q), space.design ? request("/flows" + q) : [],
     space.design ? request("/spaces/" + path(space.id) + "/catalog") : emptyCatalog,
@@ -1118,8 +1150,7 @@ function refreshSession() {
           return;
         }
       } else if (visibleSpace) state.space = visibleSpace;
-      const navigation = app.querySelector(".sidebar");
-      if (navigation) navigation.outerHTML = sidebar();
+      syncSidebar();
       const picker = app.querySelector("#space");
       if (picker && document.activeElement !== picker) picker.replaceWith(
         document.createRange().createContextualFragment(topbar()).querySelector("#space"));
@@ -1172,8 +1203,6 @@ function drawConnections() {
 }
 window.addEventListener("resize",drawConnections);
 compactViewport.addEventListener("change",() => {
-  const nav = app.querySelector(".admin-nav");
-  if (nav) nav.open = !compactViewport.matches || Boolean(state.mobileNav);
   const filters = app.querySelector(".review-filters");
   if (filters) {
     filters.open = !compactViewport.matches || filters.contains(document.activeElement);
@@ -1210,7 +1239,7 @@ function writeRoute(replace = false, from = "") {
     if (value) params.set("list-" + key,value);
   }
   if (state.view === "webhooks" && state.triggerTab !== "webhook") params.set("tab",state.triggerTab);
-  if (["resources","platform-resources"].includes(state.view) && state.resourceTab !== "agent") params.set("tab",state.resourceTab);
+  if (["resources","platform-resources"].includes(state.view) && state.resourceTab !== Object.keys(resourceKinds)[0]) params.set("tab",state.resourceTab);
   const page = reviewViews.includes(currentReview()) ? listState() : null;
   if (page) {
     for (const [key,value] of Object.entries(page.filters)) if (value) params.set(key,value);
@@ -1285,7 +1314,7 @@ function frame(view, {from = "", push = true} = {}) {
   state.view = view;
   state.error = "";
   state.retryNavigation = "";
-  if (compactViewport.matches) state.mobileNav = false;
+  workSidebar?.closeOverlay();
   writeRoute(!push,from);
   render();
   document.querySelector("#content")?.focus();
@@ -1350,7 +1379,7 @@ function appDialog(existing = {}) {
     field("app-description","说明",{value:existing.description, extra:'maxlength="200"'}) +
     `<fieldset><legend>可发起的流程</legend>${flows.map(flow => `<label class="check"><input type="checkbox" name="flow" value="${e(flow.id)}" ${existing.flows?.includes(flow.id) ? "checked" : ""}>${e(flow.publishedName || flow.name)}</label>`).join("") || '<p class="muted">先发布流程。</p>'}</fieldset>
     <fieldset><legend>任务列表附加列</legend>
-      <p class="field-help">在「任务」中选中此工作台后显示。可选系统字段和已选流程的表单字段。</p>
+      <p class="field-help">切换到此工作台后显示。可选系统字段和已选流程的表单字段。</p>
       <div data-app-columns></div><p class="field-help" data-column-limit role="status"></p>
       <p class="muted" data-column-preview></p></fieldset>`,
     "保存", async form => {
@@ -1442,7 +1471,7 @@ function launchDialog() {
   const flows = launchFlows();
   let choices = flows, chosen;
   const item = dialog("发起任务",field("workflow-search","搜索流程",{type:"search",hideLabel:true,
-    extra:'placeholder="搜索流程名称" maxlength="160" autofocus"'}) +
+    extra:'placeholder="搜索流程名称" maxlength="160" autofocus'}) +
     '<ul class="launch-choices" aria-label="可发起的流程"></ul>',
   "继续",() => (chosen || choices.length === 1) ? startSubmission(chosen || choices[0]) : false,
   {blockDismissWhileSubmitting:true});
@@ -1484,15 +1513,14 @@ async function refreshResources(base) {
 async function openResources(kind = "") {
   state.resourceKind = state.view === "editor" && kind ? kind : "";
   if (!await refreshResources(resourcePath())) return;
-  state.resourceTab = kind || "agent";
+  state.resourceTab = kind || Object.keys(resourceKinds)[0];
   frame("resources");
 }
 
 function platformResourceDialog(kind, existing = {}) {
-  const agent = kind === "agent";
-  const config = {...(agent ? existing.agent : existing.connection),kind,name:existing.name};
+  const config = {...existing.connection,kind,name:existing.name};
   const item = dialog((existing.id ? "编辑 " : "注册 ") + resourceKinds[kind],
-    (agent ? agentFields(config,state.platformResources.executors) : connectionFields(config)) +
+    connectionFields(config) +
       scopeFields(existing,state.spaces) + parameterFields(existing.defaults),
     "保存",async form => {
       const formData = new FormData(form);
@@ -1505,8 +1533,7 @@ function platformResourceDialog(kind, existing = {}) {
         disabled:existing.disabled || false, scope:formData.get("scope"), projects:formData.getAll("projects"),
         defaults:readPlatformParameters(form),
       };
-      if (agent) next.agent = Object.fromEntries(["executorId","model","prompt"].map(key => [key,formData.get(key)]));
-      else next.connection = Object.fromEntries(["endpoint","method","operation","model","secretEnv","statusEndpoint"]
+      next.connection = Object.fromEntries(["endpoint","method","operation","model","secretEnv","statusEndpoint"]
         .filter(key => formData.has(key)).map(key => [key,formData.get(key)]));
       await request("/platform/resources","POST",next);
       state.platformResources = await request("/platform/resources");
@@ -1514,12 +1541,12 @@ function platformResourceDialog(kind, existing = {}) {
       setNotice("共享资源已保存");
     },{resourceForm:true});
   const form = item.querySelector("form");
-  if (!agent) showConnectionFields(form);
+  showConnectionFields(form);
   bindPlatformResourceForm(form);
 }
 
 function managedResource(id) {
-  return [...state.resources.agents,...state.resources.connections].find(item => item.id === id);
+  return state.resources.connections.find(item => item.id === id);
 }
 
 function selectAddedResource(item, confirmation) {
@@ -1590,10 +1617,9 @@ function togglePlatformResource(id) {
 }
 
 function resourceDialog(type, existing = {}) {
-  const agent = type === "agents";
-  const title = (existing.id ? "编辑 " : "注册 ") + resourceKinds[agent ? "agent" : existing.kind];
+  const title = (existing.id ? "编辑 " : "注册 ") + resourceKinds[existing.kind];
   const base = resourcePath();
-  const item = dialog(title, agent ? agentFields(existing,state.resources.executors) : connectionFields(existing,state.user.platformAdmin),
+  const item = dialog(title, connectionFields(existing,state.user.platformAdmin),
     "保存", async form => {
       const saved = await request(base + "/resources/" + type + resourceScope(),"POST",{ ...Object.fromEntries(new FormData(form)), id:existing.id || "" });
       if (!await refreshResources(base)) return;
@@ -1604,12 +1630,11 @@ function resourceDialog(type, existing = {}) {
         setNotice("资源已保存");
       }
     });
-  if (!agent) showConnectionFields(item.querySelector("form"));
+  showConnectionFields(item.querySelector("form"));
 }
 
 function resourceLifecycle(type, id, action) {
-  const items = type === "agent" ? state.resources.agents : state.resources.connections;
-  const item = items.find(resource => resource.id === id);
+  const item = state.resources.connections.find(resource => resource.id === id);
   if (!item) return;
   const deleting = action === "delete";
   const label = deleting ? "删除" : "作废";
@@ -1689,11 +1714,11 @@ async function navigateTo(id) {
     if (id === "resources") {
       [next.resources,next.catalog] = await Promise.all([request(base + "/resources"),request(base + "/catalog")]);
       next.resourceKind = "";
-      next.resourceTab = "agent";
+      next.resourceTab = Object.keys(resourceKinds)[0];
     }
     if (id === "platform-resources") {
       next.platformResources = await request("/platform/resources");
-      next.resourceTab = "agent";
+      next.resourceTab = Object.keys(resourceKinds)[0];
     }
     if (id === "platform-users") next.platformUsers = await request("/platform/users");
     if (id === "platform-spaces" || id === "platform-audit") next.platformSpaces = await request("/platform/spaces");
@@ -1852,12 +1877,8 @@ const actions = {
   "shared-configure": configureSharedResource,
   "shared-enable": id => toggleSharedResource(id,true),
   "shared-disable": id => toggleSharedResource(id,false),
-  "new-agent": () => resourceDialog("agents"),
-  "edit-agent": id => resourceDialog("agents",state.resources.agents.find(item => item.id === id)),
   "new-connection": kind => resourceDialog("connections",{kind}),
   "edit-connection": id => resourceDialog("connections",state.resources.connections.find(item => item.id === id)),
-  "void-agent": id => resourceLifecycle("agent",id,"void"),
-  "delete-agent": id => resourceLifecycle("agent",id,"delete"),
   "void-connection": id => resourceLifecycle("connection",id,"void"),
   "delete-connection": id => resourceLifecycle("connection",id,"delete"),
   "locate-run-node": id => {
@@ -1981,9 +2002,16 @@ const actions = {
     node?.focus({preventScroll:true});
   },
   "preview-form": () => {
-    const content = state.draft.fields.length ? state.draft.fields.map(field => formField(field)).join("") :
+    const content = state.draft.fields.length ? `<fieldset class="form-preview-modes">
+      <legend class="sr-only">预览尺寸</legend>
+      <label><input type="radio" name="preview-size" value="desktop" checked>桌面</label>
+      <label><input type="radio" name="preview-size" value="mobile">手机</label>
+    </fieldset>
+    <div class="form-preview-body"><div class="submission-fields">${renderSubmissionFields(state.draft.fields)}</div></div>` :
       empty("此流程无需填写内容");
     const item = dialog("发起表单预览",content,"关闭",() => {});
+    item.classList.add("form-preview");
+    item.querySelector("[data-close]").remove();
     item.querySelector('button[type="submit"]').formNoValidate = true;
   },
   "move-field": (id,element) => {

@@ -2,7 +2,7 @@ import { button, e, empty, field, icon, opt } from "./components.js";
 import { localFilterBar, matchesFilter, filterEmpty } from "./lists.js";
 
 export const resourceKinds = {
-  agent:"Agent 角色", external_agent:"外部 Agent", mcp:"MCP 工具", api:"业务 API", llm:"模型 API",
+  external_agent:"Agent", mcp:"MCP 工具", api:"业务 API", llm:"模型 API",
 };
 
 const scopeOf = item => item.managed || item.shared ? "shared" : item.flowScoped ? "flow" : item.preset ? "preset" : "space";
@@ -36,12 +36,20 @@ function list(items, glyph, describe, type, emptyLabel, platform) {
 }
 
 export function resourcePanels(resources, selected, platform = false, filters = {}) {
-  const tabs = Object.entries(resourceKinds).map(([kind,label]) => ({
-    kind, label, items:kind === "agent" ? resources.agents : resources.connections.filter(item => item.kind === kind),
-  }));
+  const tabs = Object.entries(resourceKinds).map(([kind,label]) => {
+    const type = "connection";
+    const items = resources.connections.filter(item => item.kind === kind);
+    const register = resources.canManageConnections;
+    const addShared = !platform && resources.sharedAvailable?.some(item => item.kind === kind);
+    const actions = (addShared ? button("添加共享资源","shared-add",{id:kind,glyph:"plus"}) : "") +
+      (register ? button("注册",platform ? "platform-new" : "new-" + type,{
+        id:kind,glyph:"plus",kind:"primary",extra:`aria-label="注册 ${e(label)}"`,
+      }) : "");
+    return {kind,label,items,type,actions};
+  });
   const scope = platform ? [["all","所有空间"],["projects","指定空间"]] : Object.entries(scopeLabels);
   const filterKey = platform ? "platform-resources" : "resources";
-  return `<section class="panel resource-panels">
+  return `<section class="panel tabbed-panel resource-panels">
     ${localFilterBar(filterKey,filters,"搜索资源",[["scope","作用范围",scope,"全部范围"],
       ["status","状态",[["active","有效"],["inactive","已停用或作废"]],"全部状态"]])}
     <div class="content-tabs resource-tabs" role="tablist" aria-label="资源类型">
@@ -53,34 +61,19 @@ export function resourcePanels(resources, selected, platform = false, filters = 
         </button>`;
       }).join("")}
     </div>
-    ${tabs.map(({kind,label,items}) => {
-      const agent = kind === "agent";
-      const type = agent ? "agent" : "connection";
-      const register = agent ? resources.canManageAgents : resources.canManageConnections;
-      const describe = agent
-        ? item => [resources.executors.find(executor => executor.id === item.executorId)?.name || item.executorId, item.model, item.managed ? "共享" : item.shared ? "共享角色" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ")
-        : item => [item.operation || item.model, item.managed ? "共享" : item.preset ? "部署预设" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ");
+    ${tabs.filter(tab => tab.actions).map(({kind,actions}) => `<div class="tab-actions" data-tab-actions="resource-tab-${kind}"${selected === kind ? "" : " hidden"}>${actions}</div>`).join("")}
+    ${tabs.map(({kind,items,type,actions}) => {
+      const describe = item => [item.operation || item.model, item.managed ? "共享" : item.preset ? "部署预设" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ");
       const metadata = platform ? item => item.scope === "all" ? "所有空间" : `指定空间 · ${item.projects?.length || 0} 个` : describe;
       const filtered = items.filter(item => matchesFilter(filters,[item.name,metadata(item)],{
         scope:platform ? item.scope === "all" ? "all" : "projects" : scopeOf(item),status:stateOf(item),
       }));
-      const addShared = !platform && resources.sharedAvailable?.some(item => item.kind === kind);
       return `<section class="resource-panel" role="tabpanel" aria-labelledby="resource-tab-${kind}" tabindex="0"${selected === kind ? "" : " hidden"}>
-        ${register || addShared ? `<div class="resource-tools">
-          ${addShared ? button("添加共享资源","shared-add",{id:kind,glyph:"plus"}) : ""}
-          ${register ? button("注册 " + label,platform ? "platform-new" : "new-" + type,{id:kind,glyph:"plus",kind:"primary"}) : ""}
-        </div>` : '<p class="resource-note muted">请联系管理员配置资源。</p>'}
-        ${list(filtered,agent ? "agent" : "link",metadata,type,filterEmpty(filters,"还没有资源"),platform)}
+        ${actions ? "" : '<p class="resource-note muted">请联系管理员配置资源。</p>'}
+        ${list(filtered,"link",metadata,type,filterEmpty(filters,"还没有资源"),platform)}
       </section>`;
     }).join("")}
   </section>`;
-}
-
-export function agentFields(agent, executors) {
-  return field("name","角色名称",{value:agent.name,required:true,extra:'maxlength="100"'}) +
-    field("executorId","执行器",{required:true,options:opt("","选择执行器",agent.executorId) + executors.map(item => opt(item.id,item.name,agent.executorId)).join("")}) +
-    field("model","模型标识",{value:agent.model,help:"留空时使用执行器的默认模型。",extra:'maxlength="160"'}) +
-    field("prompt","工作指令",{value:agent.prompt,type:"textarea",required:true,extra:'maxlength="10000"'});
 }
 
 export function connectionFields(connection, canConfigureCredential = true) {

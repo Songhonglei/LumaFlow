@@ -15,8 +15,17 @@ def button(page, name):
     return page.get_by_role("button", name=name, exact=True)
 
 
-def nav_button(page, name, group="日常", exact=True):
-    return page.get_by_role("navigation",name="工作台导航").get_by_role("group",name=group).get_by_role("button",name=name,exact=exact)
+def nav_button(page, name, group=None, exact=True):
+    drawer = button(page, "打开导航")
+    if drawer.is_visible():
+        drawer.click()
+    nav = page.get_by_role("navigation", name="工作台导航")
+    if group:
+        trigger = button(nav, group)
+        if trigger.count() and trigger.get_attribute("aria-expanded") == "false":
+            trigger.click()
+        nav = nav.get_by_role("group", name=group)
+    return nav.get_by_role("button", name=name, exact=exact)
 
 
 def dialog(page):
@@ -130,10 +139,18 @@ def open_inbox(page, project, name):
         page.reload()
         page.wait_for_load_state("networkidle")
     page.get_by_label("工作空间", exact=True).select_option(project)
-    nav_button(page, "待办", exact=False).click()
+    nav_button(page, "待办查询", "综合查询").click()
     row = page.get_by_role("row").filter(has_text=name)
     expect(row).to_be_visible(timeout=15000)
     row.get_by_role("button", name="处理").click()
+
+
+def open_submission(page, flow_name):
+    button(page, "发起任务").click()
+    picker = dialog(page)
+    picker.get_by_role("searchbox", name="搜索流程").fill(flow_name)
+    button(picker, flow_name).click()
+    return page.get_by_role("form", name="发起任务")
 
 
 def decide_ui(page, action, note):
@@ -187,72 +204,23 @@ def main():
         panel.get_by_role("button",name="保存",exact=True).click()
         expect(owner.get_by_text(reviewer_name,exact=True)).to_be_visible()
 
-        nav_button(owner, "流程", "配置").click()
-        button(owner, "新建").click()
-        owner.get_by_label("流程名称").fill("Agent 配置验收")
-        button(owner, "Agent 角色").click()
-        button(owner, "注册 Agent 角色").click()
-        button(owner, "注册 Agent 角色").click()
-        panel = dialog(owner)
-        panel.get_by_label("角色名称").fill("发票复核样例")
-        panel.get_by_label("执行器").select_option("codex")
-        panel.get_by_label("工作指令").fill("汇总发票字段，标出待人工核实的内容。")
-        panel.get_by_role("button",name="保存",exact=True).click()
-        expect(owner.get_by_label("流程名称")).to_have_value("Agent 配置验收")
-        expect(owner.get_by_role("option",name="发票复核样例")).to_have_count(1)
-        assert owner.locator("#node-config").input_value().startswith("luma-agent-")
-        button(owner, "发布").click()
-        expect(owner.get_by_role("status").get_by_text("已发布 v1")).to_be_visible()
         nav_button(owner, "流程资源", "配置").click()
         resource_tabs = owner.get_by_role("tablist", name="资源类型")
-        expect(resource_tabs.get_by_role("tab")).to_have_count(5)
-        agent_tab = resource_tabs.locator("#resource-tab-agent")
+        expect(resource_tabs.get_by_role("tab")).to_have_count(4)
+        agent_tab = resource_tabs.locator("#resource-tab-external_agent")
         mcp_tab = resource_tabs.locator("#resource-tab-mcp")
         expect(agent_tab).to_have_attribute("aria-selected", "true")
-        prior_count = int(agent_tab.locator(".resource-count").inner_text())
         agent_tab.press("ArrowRight")
-        expect(resource_tabs.locator("#resource-tab-external_agent")).to_be_focused()
-        owner.keyboard.press("ArrowRight")
-        expect(mcp_tab).to_have_attribute("aria-selected", "true")
-        expect(owner.get_by_role("tabpanel").get_by_text("请联系平台管理员注册连接。")).to_be_visible()
+        expect(mcp_tab).to_be_focused()
+        expect(owner.get_by_role("tabpanel").get_by_text("请联系管理员配置资源。")).to_be_visible()
         mcp_tab.press("Home")
         expect(agent_tab).to_be_focused()
         resources = get(owner,base,API + "/spaces/" + project + "/resources")
-        assert not resources["canManageConnections"]
+        assert "agents" not in resources and not resources["canManageConnections"]
         assert all("endpoint" not in item and "secretEnv" not in item for item in resources["connections"])
         assert reviewer.request.get(base + API + "/spaces/" + project + "/resources").status == 403
         assert owner.request.post(base + API + "/spaces/" + project + "/resources/connections",
                                   data={}, headers={"Origin":base}).status == 403
-        base_resources = API + "/spaces/" + project + "/resources"
-        bound = next(item for item in resources["agents"] if item["name"] == "发票复核样例")
-        bound_row = owner.get_by_role("listitem").filter(has_text=bound["name"])
-        expect(bound_row.get_by_role("button",name="删除",exact=True)).to_have_count(0)
-        refused = owner.request.post(base + base_resources + "/lifecycle",
-            data={"type":"agent","id":bound["id"],"action":"delete"}, headers={"Origin":base})
-        assert refused.status == 409 and "只能作废" in refused.json()["error"]
-        forbidden = reviewer.request.post(base + base_resources + "/lifecycle",
-            data={"type":"agent","id":bound["id"],"action":"void"}, headers={"Origin":base})
-        assert forbidden.status == 403
-
-        disposable = post(owner,base,base_resources + "/agents",{
-            "name":"临时复核角色","executorId":"codex","prompt":"仅用于删除验收",
-        })
-        nav_button(owner, "流程资源", "配置").click()
-        expect(agent_tab.locator(".resource-count")).to_have_text(str(prior_count + 1))
-        temporary_row = owner.get_by_role("listitem").filter(has_text=disposable["name"])
-        button(temporary_row,"删除").click()
-        button(dialog(owner),"取消").click()
-        expect(temporary_row).to_be_visible()
-        button(temporary_row,"删除").click()
-        button(dialog(owner),"删除").click()
-        expect(temporary_row).to_have_count(0)
-        expect(agent_tab.locator(".resource-count")).to_have_text(str(prior_count))
-
-        button(bound_row,"作废").click()
-        button(dialog(owner),"作废").click()
-        expect(bound_row.get_by_text("已作废",exact=True)).to_be_visible()
-        expect(agent_tab.locator(".resource-count")).to_have_text(str(prior_count - 1))
-        expect(agent_tab).to_be_focused()
         owner.screenshot(path=out / "LumaFlow流程资源-PC.png",full_page=True,animations="disabled")
         owner.set_viewport_size({"width":390,"height":844})
         agent_tab.press("End")
@@ -264,10 +232,9 @@ def main():
         owner.reload()
         expect(owner.get_by_label("工作空间",exact=True)).to_have_value(project)
         nav_button(owner, "流程资源", "配置").click()
-        expect(bound_row.get_by_text("已作废",exact=True)).to_be_visible()
         catalog = get(owner,base,API + "/spaces/" + project + "/catalog")
-        assert all(item["id"] not in (bound["id"],disposable["id"]) for item in catalog["agents"])
-        checks.append("分类标签及键盘切换、有效数量、Agent 注册和引用保护、作废及删除、刷新保留、空间资源权限")
+        assert "agents" not in catalog
+        checks.append("Agent、MCP、API 和模型 API 资源标签、键盘切换及空间资源权限")
 
         monthly = create_flow(owner,base,project,"月结异常检查",[
             ("账期","period","date"),("主体","entity","text"),("科目余额","file","attachment")
@@ -277,8 +244,7 @@ def main():
         ],out)
         monthly_app = create_app(owner,base,project,"月结工作台",[monthly],["账期","主体"])
         nav_button(owner,"工作台").click()
-        button(owner,"发起任务").click()
-        panel = owner.get_by_role("form",name="发起任务")
+        panel = open_submission(owner, monthly["name"])
         expect(panel.get_by_label("账期",exact=True)).to_have_attribute("aria-invalid","false")
         expect(panel.get_by_label("流程",exact=True)).to_have_count(0)
         panel.get_by_role("button",name="提交",exact=True).click()
@@ -356,37 +322,30 @@ def main():
         decide_ui(reviewer,"批准","抽查样例证据一致")
         monthly_run = wait_run(owner,base,start["id"],{"succeeded"})
         assert monthly_run["decisions"][0]["actorId"] == review_id
-        button(owner,"任务").click()
-        owner.get_by_role("tab",name="月结工作台").click()
+        nav_button(owner,"工作台").click()
+        owner.get_by_role("tab",name="我发起的").click()
+        workbench_picker = owner.get_by_role("combobox",name="工作台",exact=True)
+        workbench_picker.select_option(monthly_app["id"])
         expect(owner.get_by_role("columnheader",name="账期")).to_be_visible()
         expect(owner.get_by_role("cell",name="SYNTHETIC-A")).to_be_visible()
-        owner.get_by_role("tab",name="月结工作台").press("Home")
-        expect(owner.get_by_role("tab",name="全部工作台")).to_have_attribute("aria-selected","true")
+        workbench_picker.select_option("")
+        expect(workbench_picker).to_have_value("")
         checks.extend(["alpha.1 从空白搭建、发布、工作台配置、表单校验和上传", "alpha.1 真实脚本、角色分离、审批与合成月结对账"])
 
         material = create_flow(owner,base,project,"通用材料审核",[("材料类型","kind","enum",["补件","已补齐"]),("证明材料","proof","attachment")],[
             {"label":"业务 API","name":"查材料清单","config":"materials","mapping":[("kind","input.kind")]},
             {"label":"条件","name":"补件分流","field":"input.kind","equals":"补件"},
             {"label":"脚本","name":"首轮材料摘要","config":"summary","parents":[2],"route":"true","mapping":[("kind","input.kind")]},
-            {"label":"外部 Agent","name":"外部审核","config":"remote_review","parents":[2],"route":"false","mapping":[("kind","input.kind")]},
+            {"label":"Agent","name":"Agent 审核","config":"remote_review","parents":[2],"route":"false","mapping":[("kind","input.kind")]},
             {"label":"MCP 工具","name":"证据核验","config":"review_tool","parents":[3,4],"mapping":[("kind","input.kind")]},
             {"label":"模型 API","name":"生成说明","config":"review_model","mapping":[("evidence","step_5.text")]},
             {"label":"人工审批","name":"材料复核","assignee":review_id},
         ])
         material_app = create_app(owner,base,project,"材料审核工作台",[material,monthly])
         nav_button(owner,"工作台").click()
-        owner.get_by_role("tab",name="材料审核工作台").click()
-        button(owner,"发起任务").click()
-        multi = owner.get_by_role("form",name="发起任务")
-        picker = multi.get_by_label("流程")
-        picker.select_option(label="月结异常检查 · v1")
-        multi.get_by_label("主体",exact=True).fill("保留的输入")
-        picker.select_option(label="通用材料审核 · v1")
-        multi.get_by_role("radio",name="已补齐",exact=True).check()
-        picker.select_option(label="月结异常检查 · v1")
-        expect(multi.get_by_label("主体",exact=True)).to_have_value("保留的输入")
-        picker.select_option(label="通用材料审核 · v1")
-        expect(multi.get_by_role("radio",name="已补齐",exact=True)).to_be_checked()
+        workbench_picker.select_option(monthly_app["id"])
+        material_form = open_submission(owner, material["name"])
+        expect(material_form.get_by_role("radio",name="已补齐",exact=True)).to_be_visible()
         button(owner,"返回").click()
         external.goto(args.example + "/")
         external.wait_for_load_state("networkidle")
@@ -409,7 +368,7 @@ def main():
         run_id = submitted_run["id"]
         first = wait_run(owner,base,run_id,{"waiting"})
         states = {node["name"]:node["status"] for node in first["nodes"]}
-        assert states["首轮材料摘要"] == "succeeded" and states["外部审核"] == "skipped", states
+        assert states["首轮材料摘要"] == "succeeded" and states["Agent 审核"] == "skipped", states
         assert first["nodes"][4]["after"] == ["step_3","step_4"]
         assert first["nodes"][3]["route"] == "false"
         open_inbox(reviewer,project,"通用材料审核")
@@ -425,7 +384,7 @@ def main():
         graph = reviewer.get_by_role("region",name="任务流程图")
         expect(graph.locator(".canvas-links > path")).to_have_count(7)
         expect(graph.locator(".canvas-links > path[data-route=false]")).to_have_count(1)
-        skipped = graph.get_by_role("button",name="外部审核",exact=False)
+        skipped = graph.get_by_role("button",name="Agent 审核",exact=False)
         expect(skipped).to_contain_text("已跳过")
         skipped.click()
         expect(skipped).to_have_attribute("aria-pressed","true")
@@ -443,7 +402,7 @@ def main():
         reviewer.set_viewport_size({"width":1440,"height":900})
         decide_ui(reviewer,"退回","请补交证明材料")
         wait_run(owner,base,run_id,{"needs_input"})
-        nav_button(owner,"任务").click()
+        nav_button(owner,"任务查询","综合查询").click()
         owner.get_by_role("row").filter(has_text="通用材料审核").get_by_role("button",name="查看").click()
         button(owner,"补充材料").click()
         supplement = owner.get_by_role("form",name="补充材料")
@@ -458,7 +417,7 @@ def main():
         assert submitted_again.value.request.post_data_json["keepAttachments"] == ["proof"]
         second = wait_run(owner,base,run_id,{"waiting"})
         states = {node["name"]:node["status"] for node in second["nodes"]}
-        assert states["首轮材料摘要"] == "skipped" and states["外部审核"] == "succeeded", states
+        assert states["首轮材料摘要"] == "skipped" and states["Agent 审核"] == "succeeded", states
         assert second["attempt"] == 2 and len(second["decisions"]) == 1
         assert {i["attempt"] for i in second["evidence"]} == {1,2}
         open_inbox(reviewer,project,"通用材料审核")
@@ -473,7 +432,7 @@ def main():
         archived = history.get_by_role("table",name="第 1 次运行结果")
         expect(archived.locator(":scope > tbody > tr > th")).to_have_text(current_order)
         expect(result_table.locator(":scope > tbody > tr > th")).to_have_text(
-            ["查材料清单","补件分流","外部审核","证据核验","生成说明"]
+            ["查材料清单","补件分流","Agent 审核","证据核验","生成说明"]
         )
         summary_result = archived.get_by_role("row").filter(has=reviewer.get_by_role("rowheader",name="首轮材料摘要",exact=True))
         expect(summary_result.get_by_text("补件",exact=True)).to_be_visible()
@@ -487,13 +446,13 @@ def main():
         expect(external.locator("#details")).to_contain_text(run_id)
         expect(external.locator("#details")).to_contain_text("已批准 · 补充材料已核对")
         external.screenshot(path=out / "LumaFlow自定义前台-PC.png",full_page=True,animations="disabled")
-        checks.extend(["alpha.2 从空白配置 API、条件、外部 Agent、MCP、模型 API 和人工审批",
+        checks.extend(["alpha.2 从空白配置 API、条件、Agent、MCP、模型 API 和人工审批",
                        "alpha.2 真实协议调用合成连接，命中和默认路线及汇合",
                        "alpha.2 自定义前台提交，默认工作台退回与审批，跨前台查同一运行和证据",
                        "任务流程图显示真实分支、汇合与跳过状态，移动端画布可独立滚动"])
 
         nav_button(owner,"工作台").click()
-        tabs = owner.get_by_role("tablist",name="工作台")
+        tabs = owner.get_by_role("tablist",name="个人任务")
         topbar = owner.get_by_role("banner")
         expect(topbar.get_by_role("link",name="Luma Flow")).to_be_visible()
         expect(topbar.get_by_text("工作台",exact=True)).to_have_count(0)
@@ -526,14 +485,11 @@ def main():
         account.click()
         owner.get_by_role("heading",name="工作台",exact=True).click()
         expect(account_panel).to_be_hidden()
-        expect(tabs.get_by_role("tab")).to_have_count(3)
-        tabs.get_by_role("tab",name="全部工作台").press("ArrowRight")
-        selected = tabs.locator('[aria-selected="true"]')
-        first_name = selected.inner_text()
-        assert first_name in ("月结工作台","材料审核工作台")
-        expect(owner.get_by_role("tabpanel").get_by_role("heading",name=first_name)).to_be_visible()
-        tabs.get_by_role("tab",name=first_name).press("Home")
-        expect(tabs.get_by_role("tab",name="全部工作台")).to_have_attribute("aria-selected","true")
+        expect(tabs.get_by_role("tab")).to_have_count(2)
+        tabs.get_by_role("tab",name="待我处理").press("ArrowRight")
+        expect(tabs.get_by_role("tab",name="我发起的")).to_have_attribute("aria-selected","true")
+        tabs.get_by_role("tab",name="我发起的").press("Home")
+        expect(tabs.get_by_role("tab",name="待我处理")).to_have_attribute("aria-selected","true")
         assert "linear-gradient" in owner.locator(".sidebar").evaluate("(element) => getComputedStyle(element).backgroundImage")
         checks.append("蓝色渐变侧栏、内容标签和键盘切换、对应工作台内容")
         measure(owner)
@@ -548,10 +504,10 @@ def main():
         theme = topbar.get_by_role("button",name="深色主题")
         expect(theme).to_have_attribute("aria-pressed","false")
         assert workspace.evaluate("(element) => getComputedStyle(element).colorScheme") == "light"
-        tabs.get_by_role("tab",name="材料审核工作台").click()
+        workbench_picker.select_option(material_app["id"])
         theme.press("Enter")
         expect(theme).to_have_attribute("aria-pressed","true")
-        expect(tabs.get_by_role("tab",name="材料审核工作台")).to_have_attribute("aria-selected","true")
+        expect(workbench_picker).to_have_value(material_app["id"])
         assert workspace.evaluate("(element) => getComputedStyle(element).colorScheme") == "dark"
         owner.set_viewport_size({"width":1440,"height":900})
         owner.screenshot(path=out / "LumaFlow工作台-深色.png",full_page=True,animations="disabled")
@@ -579,7 +535,7 @@ def main():
         expect(workspace).to_have_attribute("title","财务与共享服务")
         owner.set_viewport_size({"width":320,"height":740})
         measure(owner)
-        assert topbar.bounding_box()["y"] < owner.locator(".sidebar").bounding_box()["y"]
+        expect(button(owner,"打开导航")).to_be_visible()
         account.click()
         expect(logout).to_be_visible()
         narrow_panel = account_panel.bounding_box()
@@ -590,7 +546,7 @@ def main():
         checks.extend(["通栏品牌、去掉重复页名、缩小标题、两个工作台入口按分组区分",
                        "运行结果固定两列，按流程图排序，历史各次沿用相同顺序，加载失败可重试",
                        "申请详情默认显示、审批记录居右、键盘切换及审批更新后保留标签",
-                       "发起表单：定位必填项、附件大小校验、拖入与移除、失败保留、切换流程保留输入、补交沿用附件",
+                       "发起表单：按名称搜索流程、定位必填项、附件大小校验、拖入与移除、失败保留、补交沿用附件",
                        "紧凑空间选择，长名称可完整读取；头像打开账户弹层，支持键盘、外部点击关闭和退出登录",
                        "浅色默认、键盘切换深色、原生控件主题同步、刷新保留、跨标签同步",
                        "PC 1440、1024 与移动端 390、320 无页面横向溢出，无 JavaScript 异常"])

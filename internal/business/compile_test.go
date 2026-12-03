@@ -45,6 +45,23 @@ func TestBusinessFlowCompileRoutesAndTrustedConnections(t *testing.T) {
 	}
 }
 
+func TestBusinessDraftFieldWidth(t *testing.T) {
+	for _, tc := range []struct {
+		width string
+		valid bool
+	}{
+		{"", true}, {"full", true}, {"half", true}, {"quarter", false},
+	} {
+		flow := domain.BusinessFlow{
+			Name:   "Material",
+			Fields: []domain.BusinessField{{Key: "topic", Label: "Topic", Type: "text", Width: tc.width}},
+		}
+		if err := ValidateDraft(flow); (err == nil) != tc.valid {
+			t.Errorf("width %q: valid = %t, got %v", tc.width, tc.valid, err)
+		}
+	}
+}
+
 func TestBusinessInputTypesAndAttachmentSize(t *testing.T) {
 	flow := domain.BusinessFlow{Fields: []domain.BusinessField{
 		{Key: "day", Label: "Date", Type: "date", Required: true},
