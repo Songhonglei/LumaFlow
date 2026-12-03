@@ -43,7 +43,7 @@ def verify_webhook(owner, reviewer, base, project, output):
     expect(trigger).to_be_focused()
     row = owner.get_by_role("row").filter(has_text="月末批次")
     expect(row).to_contain_text("已启用")
-    expect(row).to_contain_text(masked)
+    expect(row).to_contain_text(token[:9] + "…" + token[-4:])
     row.get_by_role("button", name="接入配置").click()
     expect(dialog(owner).get_by_label("接入地址")).to_have_value(url)
     sample = dialog(owner).get_by_label("请求示例").input_value()
@@ -104,13 +104,13 @@ def verify_webhook(owner, reviewer, base, project, output):
     evidence = get(owner, base, run["evidence"][0]["url"])
     assert evidence["exceptions"] == [{"subject": "A", "account": "1001", "balance": "-2.50", "line": 2}]
 
-    row.locator("summary").click()
+    row.locator(".row-more > summary").click()
     row.get_by_role("button", name="作废密钥").click()
     expect(dialog(owner)).to_contain_text("现有密钥会立即失效")
     dialog(owner).get_by_role("button", name="作废密钥", exact=True).click()
     expect(row).to_contain_text("待生成密钥")
     deliver(values, code=401)
-    row.locator("summary").click()
+    row.locator(".row-more > summary").click()
     row.get_by_role("button", name="生成密钥").click()
     with owner.expect_response(lambda response: response.url == manage + "/" + hook_id + "/key") as response:
         dialog(owner).get_by_role("button", name="生成密钥", exact=True).click()
@@ -121,18 +121,18 @@ def verify_webhook(owner, reviewer, base, project, output):
     expect(dialog(owner).locator(".webhook-key-row code")).to_have_text(new_masked)
     assert new_token != token and new_token not in owner.content()
     dialog(owner).get_by_role("button", name="完成", exact=True).click()
-    expect(row).to_contain_text(new_masked)
+    expect(row).to_contain_text(new_token[:9] + "…" + new_token[-4:])
     deliver(values, code=401)
     assert deliver(values, credential=new_token)["id"] == run_id
 
-    row.locator("summary").click()
+    row.locator(".row-more > summary").click()
     row.get_by_role("button", name="停用").click()
     expect(dialog(owner)).to_contain_text("已发起的任务会继续运行")
     dialog(owner).get_by_role("button", name="停用", exact=True).click()
     expect(row).to_contain_text("已停用")
     deliver(values, code=410, key=str(uuid.uuid4()), credential=new_token)
     open_inbox(reviewer, project, flow_name)
-    expect(reviewer.get_by_text("Webhook 发起", exact=False)).to_be_visible()
+    expect(reviewer.get_by_text("Webhook · 流程版本 v1", exact=False)).to_be_visible()
     decide_ui(reviewer, "批准", "Webhook 月末批次已复核")
     result = wait_run(owner, base, run_id, {"succeeded"})
     assert result["decisions"][0]["note"] == "Webhook 月末批次已复核"

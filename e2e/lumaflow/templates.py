@@ -50,7 +50,10 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
     name = "月结异常检查"
     open_template(owner, name)
     button(owner, "发布").click()
-    expect(owner.get_by_role("alert")).to_contain_text("需要指定工作空间中的审批人")
+    check = owner.get_by_role("dialog", name="发布前检查")
+    check.get_by_role("button", name="选择可用的审批人", exact=False).click()
+    expect(check).not_to_be_visible()
+    expect(owner.get_by_label("审批人")).to_be_focused()
     owner.get_by_label("审批人").select_option(str(reviewer_id))
     expect(owner.get_by_role("alert")).to_have_count(0)
     owner.screenshot(path=output / "月结模板-PC.png", animations="disabled")
@@ -86,7 +89,7 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
 
     nav_button(owner, "工作台").click()
     owner.get_by_role("tab", name="我发起的").click()
-    owner.get_by_role("row").filter(has_text=name).get_by_role("button", name="查看").click()
+    owner.locator(f'button[data-action="view-run"][data-id="{run}"]').click()
     button(owner, "补充材料").click()
     supplement = owner.get_by_role("form", name="补充材料")
     monthly_input(supplement, original.replace("-2.50", "2.50"))
