@@ -34,11 +34,19 @@ main:focus { outline: none; }
 }
 
 .nav, .footer-inner { min-block-size: 4.25rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.brand { display: inline-flex; gap: .65rem; align-items: center; color: var(--ink); font-size: 1.2rem; font-weight: 740; letter-spacing: -.04em; text-decoration: none; white-space: nowrap; }
-.brand-mark { inline-size: 1.85rem; block-size: 1.85rem; position: relative; flex: none; border-radius: .55rem; background: var(--blue); }
-.brand-mark::before, .brand-mark::after { content: ""; position: absolute; inline-size: .82rem; block-size: .49rem; border: 1.6px solid var(--paper); border-radius: .4rem; transform: rotate(-48deg); }
-.brand-mark::before { inset: .42rem auto auto .37rem; }
-.brand-mark::after { inset: .75rem auto auto .61rem; }
+.brand { display: inline-flex; gap: 10px; align-items: center; color: #174bcd; font: 600 17px/1.25 "Avenir Next", "Segoe UI", sans-serif; letter-spacing: -.02em; text-decoration: none; white-space: nowrap; }
+.nav .brand { --brand-size: 32px; font-size: calc(var(--brand-size) * .79); line-height: 1; }
+.brand-mark { inline-size: var(--brand-size); block-size: var(--brand-size); flex: none; }
+.nav .brand-name { translate: 0 .0625em; }
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  .brand-name > span {
+    background: linear-gradient(90deg, #142f88, #1650dc 46%, #006bb4); -webkit-background-clip: text; background-clip: text;
+    color: transparent; -webkit-text-fill-color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .brand-name > span { background: none; color: LinkText; -webkit-text-fill-color: LinkText; }
+}
 .nav-links, .guide-links { display: flex; flex-wrap: wrap; align-items: center; list-style: none; margin: 0; padding: 0; }
 .nav-links { justify-content: flex-end; gap: 0 clamp(.6rem, 2vw, 1.65rem); }
 .nav-links a { display: inline-flex; align-items: center; min-block-size: 2.75rem; text-decoration: none; color: var(--muted); font-size: var(--small); font-weight: 620; }
@@ -122,6 +130,7 @@ h2 { font-size: var(--heading); line-height: 1.35; letter-spacing: -.025em; }
   .wrap { inline-size: calc(100% - 2rem); }
   .nav { min-block-size: 3.65rem; gap: .55rem; }
   .brand { font-size: 1.02rem; gap: .42rem; }
+  .nav .brand { --brand-size: 27px; }
   .preview-head { padding-inline: .8rem; }
   .tab-list button { padding-inline: .5rem; }
   .tab-list button[aria-selected="true"]::after { inset-inline: .5rem; }

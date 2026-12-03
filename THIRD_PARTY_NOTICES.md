@@ -48,6 +48,7 @@ SOFTWARE.
 - `web/vscode-web/`: Code-OSS web distribution from `vscode-web@1.91.1`, based on Microsoft Visual Studio Code. The Code-OSS MIT license and upstream third-party notices are included in that directory. This is not the proprietary Microsoft-branded Visual Studio Code distribution.
 - `web/vendor/echarts/`: Apache ECharts 6.1.0. The directory retains the Apache-2.0 license, NOTICE, D3 license, checksum and source references.
 - `web/app/` and `chatbot/src/`: Harness UI, Grasp and Lobe Icons source and license information is linked from [design.md](design.md#设计参考) and the [provider logos README](chatbot/src/assets/provider-logos/README.md).
+- `web/workbench/` and `site/assets/`: Luma Skill Hub mark and favicon, MIT. See the [workbench license](web/workbench/lumaskill-brand-license.txt) and [site license](site/assets/lumaskill-brand-license.txt).
 - `go.mod` / `go.sum`: Go dependencies; complete original module licenses and notices are bundled in `third_party/go/THIRD_PARTY_NOTICES.txt`. Refresh with `python3 scripts/collect-go-notices.py --write` after reviewing dependency changes. Binary distributions must retain this bundle.
 
 ## Executor CLI packages

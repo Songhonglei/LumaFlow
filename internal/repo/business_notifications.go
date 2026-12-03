@@ -64,6 +64,29 @@ func (r *BusinessWorkflowRepo) BusinessNotifications(projectID string, ownerID i
 	return items, err
 }
 
+func (r *BusinessWorkflowRepo) BusinessNotificationPage(projectID string, ownerID int64, before uint64, unreadOnly bool, size int) ([]domain.BusinessNotification, int64, error) {
+	items := []domain.BusinessNotification{}
+	scope := r.db.Model(&domain.BusinessNotification{}).Where("project_id = ? AND owner_id = ?", projectID, ownerID)
+	var unread int64
+	if err := scope.Session(&gorm.Session{}).Where("read_at IS NULL").Count(&unread).Error; err != nil {
+		return nil, 0, err
+	}
+	if unreadOnly {
+		scope = scope.Where("read_at IS NULL")
+	}
+	if before > 0 {
+		scope = scope.Where("id < ?", before)
+	}
+	err := scope.Order("id DESC").Limit(size).Find(&items).Error
+	return items, unread, err
+}
+
+func (r *BusinessWorkflowRepo) ReadAllBusinessNotifications(projectID string, ownerID int64) error {
+	return r.db.Model(&domain.BusinessNotification{}).
+		Where("project_id = ? AND owner_id = ? AND read_at IS NULL", projectID, ownerID).
+		Update("read_at", time.Now().UTC()).Error
+}
+
 func (r *BusinessWorkflowRepo) ReadBusinessNotification(projectID string, ownerID int64, id uint64) error {
 	q := r.db.Model(&domain.BusinessNotification{}).Where("project_id = ? AND owner_id = ? AND id = ?", projectID, ownerID, id)
 	result := q.Where("read_at IS NULL").Update("read_at", time.Now().UTC())

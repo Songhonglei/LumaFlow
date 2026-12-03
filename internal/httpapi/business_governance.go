@@ -9,6 +9,7 @@ import (
 
 	"agentflow/internal/access"
 	"agentflow/internal/domain"
+	"agentflow/internal/repo"
 	"github.com/gin-gonic/gin"
 )
 
@@ -224,6 +225,31 @@ func (h *businessWorkflowHandlers) changeFlowOwner(c *gin.Context) {
 	c.Status(204)
 }
 
+func (h *businessWorkflowHandlers) memberCandidates(c *gin.Context) {
+	space, ok := h.managedSpace(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	items := []workPerson{}
+	keyword := strings.ToLower(strings.TrimSpace(c.Query("q")))
+	if len([]rune(keyword)) >= 2 && workState(space) == "active" {
+		for id, person := range h.workPeople() {
+			if id == space.OwnerID || domain.ProjectMemberRole(space, id) != "" ||
+				(!strings.Contains(strings.ToLower(person.Account), keyword) && !strings.Contains(strings.ToLower(person.Name), keyword)) {
+				continue
+			}
+			if h.repo.BusinessAccountEnabled(id) {
+				items = append(items, person)
+			}
+		}
+		slices.SortFunc(items, func(a, b workPerson) int { return strings.Compare(a.Account, b.Account) })
+		if len(items) > 20 {
+			items = items[:20]
+		}
+	}
+	c.JSON(200, items)
+}
+
 func (h *businessWorkflowHandlers) audit(c *gin.Context) {
 	project := c.Param("id")
 	if project == "" {
@@ -233,13 +259,68 @@ func (h *businessWorkflowHandlers) audit(c *gin.Context) {
 	} else if _, ok := h.managedSpace(c, project); !ok {
 		return
 	}
-	before, _ := strconv.ParseInt(c.Query("before"), 10, 64)
-	events, err := h.repo.BusinessAudit(project, before)
+	if project == "" {
+		project = c.Query("spaceId")
+	}
+	limit, paged, ok := workPageSize(c, 100)
+	if !ok {
+		return
+	}
+	from, until, ok := workDateRange(c)
+	if !ok {
+		return
+	}
+	before, err := strconv.ParseInt(c.Query("before"), 10, 64)
+	if paged && c.Query("before") != "" && (err != nil || before < 1) {
+		workAbort(c, 400, "分页位置无效")
+		return
+	}
+	filter := repo.BusinessAuditFilter{
+		Project: project, Action: c.Query("action"), Target: c.Query("target"),
+		From: from, Until: until, Before: before, Limit: limit,
+	}
+	var people map[int64]workPerson
+	if paged || c.Query("actor") != "" {
+		people = h.workPeople()
+	}
+	if actor := strings.ToLower(strings.TrimSpace(c.Query("actor"))); actor != "" {
+		filter.Actors = []int64{}
+		for id, person := range people {
+			if strconv.FormatInt(id, 10) == actor || strings.Contains(strings.ToLower(person.Name), actor) ||
+				strings.Contains(strings.ToLower(person.Account), actor) {
+				filter.Actors = append(filter.Actors, id)
+			}
+		}
+		if id, err := strconv.ParseInt(actor, 10, 64); err == nil && id > 0 {
+			filter.Actors = append(filter.Actors, id)
+		}
+	}
+	if paged {
+		filter.Limit++
+	}
+	events, err := h.repo.BusinessAudit(filter)
 	if err != nil {
 		workError(c, err)
 		return
 	}
-	c.JSON(200, events)
+	if !paged {
+		c.JSON(200, events)
+		return
+	}
+	var next string
+	if len(events) > limit {
+		events = events[:limit]
+		next = strconv.FormatInt(events[len(events)-1].ID, 10)
+	}
+	type auditRow struct {
+		domain.BusinessAuditEvent
+		Actor workPerson `json:"actor"`
+	}
+	items := make([]auditRow, 0, len(events))
+	for _, event := range events {
+		items = append(items, auditRow{event, people[event.ActorID]})
+	}
+	c.JSON(200, gin.H{"items": items, "next": next})
 }
 
 type userDependencies struct {

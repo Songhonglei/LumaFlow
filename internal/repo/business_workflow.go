@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"agentflow/internal/domain"
 	"gorm.io/gorm"
@@ -166,29 +167,62 @@ func (r *BusinessWorkflowRepo) SaveBusinessApp(app domain.BusinessApp) (domain.B
 const BusinessRunsPageSize = 200
 
 func (r *BusinessWorkflowRepo) BusinessRuns(projectID string) ([]domain.BusinessRun, error) {
-	return r.BusinessRunsPage(projectID, "", "", nil, nil)
+	return r.BusinessRunsPage(BusinessRunQuery{ProjectIDs: []string{projectID}})
 }
 
-func (r *BusinessWorkflowRepo) BusinessRunsPage(projectID, appID, flowID string, triggeredFlows []string, before *domain.BusinessRun) ([]domain.BusinessRun, error) {
-	q := r.db.Where("project_id = ?", projectID)
-	releases := r.db.Model(&domain.BusinessRelease{}).Select("id").Where("project_id = ?", projectID)
-	if flowID != "" {
-		q = q.Where("release_id IN (?)", releases.Session(&gorm.Session{}).Where("flow_id = ?", flowID))
+type BusinessRunQuery struct {
+	ProjectIDs     []string
+	AppID, FlowID  string
+	TriggeredFlows []string
+	OwnerID        int64
+	Todo           bool
+	Before         *domain.BusinessRun
+	From, Until    time.Time
+}
+
+func (r *BusinessWorkflowRepo) BusinessRunsPage(query BusinessRunQuery) ([]domain.BusinessRun, error) {
+	q := r.db.Where("project_id IN ?", query.ProjectIDs)
+	releases := r.db.Model(&domain.BusinessRelease{}).Select("id").Where("project_id IN ?", query.ProjectIDs)
+	if query.FlowID != "" {
+		q = q.Where("release_id IN (?)", releases.Session(&gorm.Session{}).Where("flow_id = ?", query.FlowID))
 	}
-	if appID != "" {
-		if len(triggeredFlows) == 0 {
-			q = q.Where("app_id = ?", appID)
+	if query.AppID != "" {
+		if len(query.TriggeredFlows) == 0 {
+			q = q.Where("app_id = ?", query.AppID)
 		} else {
 			q = q.Where("(app_id = ? OR (app_id = '' AND (webhook_id <> '' OR schedule_id <> '') AND release_id IN (?)))",
-				appID, releases.Where("number > 0 AND flow_id IN ?", triggeredFlows))
+				query.AppID, releases.Where("number > 0 AND flow_id IN ?", query.TriggeredFlows))
 		}
 	}
-	if before != nil {
+	if query.OwnerID > 0 {
+		q = q.Where("owner_id = ?", query.OwnerID)
+	}
+	if query.Todo {
+		engineID := businessEngineIDSQL(r.db, "business_runs")
+		q = q.Where("(EXISTS (SELECT 1 FROM run_nodes n WHERE n.run_id = "+engineID+" AND n.status = ?) OR "+
+			"EXISTS (SELECT 1 FROM business_decisions d WHERE d.run_id = business_runs.id AND d.attempt = business_runs.attempt AND d.action = ?))",
+			"waiting_approval", "return")
+	}
+	if before := query.Before; before != nil {
 		q = q.Where("(created_at < ? OR (created_at = ? AND id < ?))", before.CreatedAt, before.CreatedAt, before.ID)
+	}
+	if !query.From.IsZero() {
+		q = q.Where("created_at >= ?", query.From)
+	}
+	if !query.Until.IsZero() {
+		q = q.Where("created_at < ?", query.Until)
 	}
 	var runs []domain.BusinessRun
 	err := q.Order("created_at DESC, id DESC").Limit(BusinessRunsPageSize).Find(&runs).Error
 	return runs, err
+}
+
+func (r *BusinessWorkflowRepo) RecentBusinessFlows(project string, owner int64) ([]string, error) {
+	var ids []string
+	err := r.db.Table("business_runs AS b").Joins("JOIN business_releases AS r ON r.id = b.release_id").
+		Where("b.project_id = ? AND b.owner_id = ? AND b.app_id <> '' AND r.number > 0", project, owner).
+		Group("r.flow_id").Order("MAX(b.created_at) DESC, r.flow_id ASC").Pluck("r.flow_id", &ids).Error
+	return ids, err
 }
 
 func (r *BusinessWorkflowRepo) BusinessRun(id string) (domain.BusinessRun, error) {
@@ -291,10 +325,10 @@ func (r *BusinessWorkflowRepo) BusinessRunReviewedBy(id string, actor int64) boo
 		Count(&count).Error == nil && count > 0
 }
 
-func (r *BusinessWorkflowRepo) BusinessReviewedRuns(project string, actor int64) (map[string]bool, error) {
+func (r *BusinessWorkflowRepo) BusinessReviewedRuns(projects []string, actor int64) (map[string]bool, error) {
 	var ids []string
 	err := r.db.Table("business_decisions AS d").Joins("JOIN business_runs AS r ON r.id = d.run_id").
-		Where("r.project_id = ? AND d.actor_id = ? AND d.applied = ?", project, actor, true).Distinct("d.run_id").Pluck("d.run_id", &ids).Error
+		Where("r.project_id IN ? AND d.actor_id = ? AND d.applied = ?", projects, actor, true).Distinct("d.run_id").Pluck("d.run_id", &ids).Error
 	reviewed := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		reviewed[id] = true

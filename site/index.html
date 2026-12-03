@@ -6,6 +6,8 @@
   <meta name="description" content="用 Luma Flow 定义业务工作流，让团队、Agent 和业务系统在同一条流程中协作。">
   <meta name="theme-color" content="#f4f8fd">
   <link rel="canonical" href="https://songhonglei.github.io/LumaFlow/">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="assets/lumaskill-favicon.svg">
   <link rel="stylesheet" href="style.css">
   <script src="preview.js" defer></script>
   <title>Luma Flow · 开源业务工作流</title>
@@ -15,7 +17,7 @@
   <div class="opening">
     <header class="header">
       <nav class="wrap nav" aria-label="主导航">
-        <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Luma Flow</a>
+        <a class="brand" href="./"><img class="brand-mark" src="assets/lumaskill-mark.svg" width="32" height="32" alt=""><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a>
         <ul class="nav-links">
           <li><a href="#screens">流程演示</a></li>
           <li><a href="#start">自托管</a></li>
@@ -27,7 +29,7 @@
     <main id="main" tabindex="-1">
       <section class="hero wrap" aria-labelledby="hero-title">
         <h1 id="hero-title">轻松定义业务工作流，<span class="title-line">让<span class="title-accent">人、Agent、系统</span>更好协作</span></h1>
-        <p>在工作台提交、复核和查看结果。已有系统可通过 Webhook 或 API 接入。</p>
+        <p>在工作台发起任务、处理待办、跟进结果。已有系统可通过 Webhook 或 API 接入。</p>
         <a class="action" href="#start">快速开始</a>
       </section>
 
@@ -69,7 +71,7 @@
             </figure>
             <figure role="group" id="panel-resources" aria-roledescription="幻灯片" aria-label="流程资源配置" hidden>
               <div class="preview-media">
-                <img src="assets/workflow-resources.webp" alt="流程资源配置页，显示 Agent 角色、外部 Agent、MCP 工具、业务 API 和模型 API 的有效数量" width="1600" height="900" loading="lazy">
+                <img src="assets/workflow-resources.webp" alt="流程资源配置页，显示 Agent、MCP 工具、业务 API 和模型 API 的有效数量" width="1600" height="900" loading="lazy">
               </div>
               <figcaption><span>在空间内注册专用资源，也能启用共享资源并配置参数。</span><a href="assets/workflow-resources.webp">查看原图</a></figcaption>
             </figure>
@@ -98,8 +100,8 @@
             <p>新版本上线后，进行中的任务继续按发起时的规则执行。</p>
           </article>
           <article>
-            <h3>一个底座，接入自己的前台</h3>
-            <p>开箱即用业务工作台，也能用 API 或 Webhook 把流程接进已有系统。</p>
+            <h3>待办和进度，在同一个工作台</h3>
+            <p>当前源码支持从「待我处理」和「我发起的」跟进任务，也能在综合查询中按空间、发起人和处理人查找。</p>
           </article>
           <article>
             <h3>资源一次配置，多空间复用</h3>
@@ -113,11 +115,11 @@
         <dl class="roles-list">
           <div>
             <dt>流程负责人</dt>
-            <dd>维护发起表单、流程节点和复核人，发布后把流程放到对应的工作台。</dd>
+            <dd>配置发起表单、流程节点和复核人。当前源码支持整行和半行字段，手机上会自动单列显示。</dd>
           </div>
           <div>
             <dt>经办人和复核人</dt>
-            <dd>经办人提交资料并跟进进度，复核人在待办里处理。</dd>
+            <dd>经办人提交资料并跟进进度，复核人在待办里处理。<a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-workbench.md">工作台使用说明</a></dd>
           </div>
           <div>
             <dt>集成开发者</dt>
@@ -139,6 +141,7 @@
             </ul>
           </div>
           <div class="command">
+            <p class="install-help">下方安装 v0.2.0-alpha.3。试用最新工作台与账号权限，请<a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-alpha.md#开发环境启动">从源码构建</a>。</p>
             <div class="install-card">
               <div class="install-head" hidden>
                 <div class="tab-list install-tabs" role="tablist" aria-label="安装方式">
@@ -176,7 +179,7 @@ bash scripts/lumaflow.sh install</code></pre>
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div><a class="brand" href="./">Luma Flow</a><span class="version">v0.2.0-alpha.3</span></div>
+      <div><a class="brand" href="./"><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a><span class="version">v0.2.0-alpha.3</span></div>
       <p>基于 <a href="https://github.com/Tencent/LoopForge/tree/v0.4.3">Tencent LoopForge</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
     </div>
   </footer>

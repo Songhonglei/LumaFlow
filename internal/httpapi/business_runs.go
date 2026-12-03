@@ -262,51 +262,124 @@ func canReadBusinessRun(run domain.BusinessRun, release domain.BusinessRelease, 
 }
 
 func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
-	p, ok := h.space(c, c.Query("projectId"), false)
+	actor, platform := workActor(c).ID, h.isPlatformAdmin(c.Request)
+	project := c.Query("projectId")
+	spaces := map[string]domain.Project{}
+	var projectIDs []string
+	if c.Query("scope") == "all" && project == "" {
+		for _, space := range h.repo.Projects() {
+			if platform || workSpaceRole(space, actor) != "" {
+				spaces[space.ID] = space
+				projectIDs = append(projectIDs, space.ID)
+			}
+		}
+	} else {
+		space, ok := h.space(c, project, false)
+		if !ok {
+			return
+		}
+		spaces[space.ID] = space
+		projectIDs = append(projectIDs, space.ID)
+	}
+	limit, paged, ok := workPageSize(c, repo.BusinessRunsPageSize)
 	if !ok {
 		return
 	}
-	var before *domain.BusinessRun
+	from, until, ok := workDateRange(c)
+	if !ok {
+		return
+	}
+	respond := func(items []gin.H) {
+		if !paged {
+			c.JSON(200, items)
+			return
+		}
+		var next string
+		if len(items) > limit {
+			items = items[:limit]
+			next, _ = items[len(items)-1]["id"].(string)
+		}
+		c.JSON(200, gin.H{"items": items, "next": next})
+	}
+	out := []gin.H{}
+	if len(projectIDs) == 0 {
+		respond(out)
+		return
+	}
+	maxResults := limit
+	if paged {
+		maxResults++
+	}
+	query := repo.BusinessRunQuery{ProjectIDs: projectIDs, AppID: c.Query("appId"), FlowID: c.Query("flowId"), From: from, Until: until}
+	assigned := c.Query("assigned") == "true"
+	query.Todo = assigned || c.Query("todo") == "true"
+	if c.Query("mine") == "true" {
+		query.OwnerID = actor
+	}
 	if cursor := c.Query("before"); cursor != "" {
 		run, _, allowed := h.visibleRun(c, cursor)
 		if !allowed {
 			return
 		}
-		if run.ProjectID != p.ID {
+		if _, found := spaces[run.ProjectID]; !found {
 			workAbort(c, 404, "未找到任务")
 			return
 		}
-		before = &run
+		query.Before = &run
 	}
-	appID, flowID := c.Query("appId"), c.Query("flowId")
-	var triggered []string
-	if appID != "" && c.Query("includeTriggered") == "true" {
-		app, err := h.repo.BusinessApp(appID)
-		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && app.ProjectID != p.ID) {
-			c.JSON(200, []gin.H{})
+	if query.AppID != "" && c.Query("includeTriggered") == "true" {
+		app, err := h.repo.BusinessApp(query.AppID)
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && spaces[app.ProjectID].ID == "") {
+			respond(out)
 			return
 		}
 		if err != nil {
 			workError(c, err)
 			return
 		}
-		triggered = app.Flows
+		query.TriggeredFlows = app.Flows
 	}
-	actor, platform := workActor(c).ID, h.isPlatformAdmin(c.Request)
 	var reviewed map[string]bool
-	if !platform && !access.ManagesSpace(workSpaceRole(p, actor)) {
+	var restricted []string
+	for _, space := range spaces {
+		if !platform && !access.ManagesSpace(workSpaceRole(space, actor)) {
+			restricted = append(restricted, space.ID)
+		}
+	}
+	if len(restricted) != 0 {
 		var err error
-		reviewed, err = h.repo.BusinessReviewedRuns(p.ID, actor)
+		reviewed, err = h.repo.BusinessReviewedRuns(restricted, actor)
 		if err != nil {
 			workError(c, err)
 			return
 		}
+	}
+	keyword := strings.ToLower(strings.TrimSpace(c.Query("q")))
+	flowName := strings.ToLower(strings.TrimSpace(c.Query("flowName")))
+	originator := strings.ToLower(strings.TrimSpace(c.Query("originator")))
+	handler := strings.ToLower(strings.TrimSpace(c.Query("handler")))
+	status, source := c.Query("status"), c.Query("source")
+	people := map[int64]workPerson{}
+	person := func(id int64) workPerson {
+		if p, found := people[id]; found {
+			return p
+		}
+		p := h.workPerson(id)
+		people[id] = p
+		return p
+	}
+	matchesPerson := func(id int64, keyword string) bool {
+		if keyword == "" {
+			return true
+		}
+		p := person(id)
+		return strings.Contains(strings.ToLower(p.Name), keyword) ||
+			strings.Contains(strings.ToLower(p.Account), keyword) || strconv.FormatInt(id, 10) == keyword
 	}
 	releases := map[string]domain.BusinessRelease{}
 	managed := map[string]bool{}
-	out := []gin.H{}
 	for {
-		runs, err := h.repo.BusinessRunsPage(p.ID, appID, flowID, triggered, before)
+		runs, err := h.repo.BusinessRunsPage(query)
 		if err != nil {
 			workError(c, err)
 			return
@@ -320,26 +393,55 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 				}
 				releases[run.ReleaseID] = release
 			}
+			name := strings.ToLower(release.Definition.Name)
+			if (source != "" && source != workRunSource(run, release)) ||
+				!strings.Contains(name, flowName) ||
+				(!strings.Contains(name, keyword) && !strings.Contains(strings.ToLower(run.ID), keyword)) {
+				continue
+			}
+			space := spaces[run.ProjectID]
 			manager, checked := managed[release.FlowID]
 			if !checked {
-				manager = h.managesRun(p, release, actor, platform)
+				manager = h.managesRun(space, release, actor, platform)
 				managed[release.FlowID] = manager
 			}
-			if manager || reviewed[run.ID] || canReadBusinessRun(run, release, actor) {
-				item := h.runDetail(run, release, actor, false)
-				item["canManage"] = manager
-				out = append(out, item)
+			if !manager && !reviewed[run.ID] && !canReadBusinessRun(run, release, actor) {
+				continue
 			}
-			if len(out) == repo.BusinessRunsPageSize {
+			var pending workRunParticipants
+			item := h.runProjection(run, release, actor, false, &pending)
+			writable := workState(space) == "active" && (platform || workDesign(workSpaceRole(space, actor)))
+			item["canReview"] = writable && item["canReview"] == true
+			if (status != "" && item["status"] != status) ||
+				(query.Todo && len(pending.handlers) == 0) ||
+				(assigned && (!writable ||
+					(item["canReview"] != true && !(item["status"] == "needs_input" && run.OwnerID == actor)))) {
+				continue
+			}
+			if !matchesPerson(run.OwnerID, originator) ||
+				(handler != "" && !slices.ContainsFunc(pending.handlers, func(id int64) bool { return matchesPerson(id, handler) })) {
+				continue
+			}
+			handlers := make([]workPerson, 0, len(pending.handlers))
+			for _, id := range pending.handlers {
+				handlers = append(handlers, person(id))
+			}
+			if !pending.since.IsZero() {
+				item["pendingSince"] = pending.since
+			}
+			item["originator"], item["currentHandlers"] = person(run.OwnerID), handlers
+			item["projectId"], item["projectName"], item["canManage"] = space.ID, space.Name, manager
+			out = append(out, item)
+			if len(out) == maxResults {
 				break
 			}
 		}
-		if len(out) == repo.BusinessRunsPageSize || len(runs) < repo.BusinessRunsPageSize {
+		if len(out) == maxResults || len(runs) < repo.BusinessRunsPageSize {
 			break
 		}
-		before = &runs[len(runs)-1]
+		query.Before = &runs[len(runs)-1]
 	}
-	c.JSON(200, out)
+	respond(out)
 }
 
 func (h *businessWorkflowHandlers) businessRun(c *gin.Context) {
@@ -350,8 +452,25 @@ func (h *businessWorkflowHandlers) businessRun(c *gin.Context) {
 	c.JSON(200, h.runResponse(c, run, release))
 }
 
+func workRunSource(run domain.BusinessRun, release domain.BusinessRelease) string {
+	switch {
+	case release.Number == 0:
+		return "trial"
+	case run.WebhookID != "":
+		return "webhook"
+	case run.ScheduleID != "":
+		return "schedule"
+	default:
+		return "manual"
+	}
+}
+
 func (h *businessWorkflowHandlers) runResponse(c *gin.Context, run domain.BusinessRun, release domain.BusinessRelease) gin.H {
 	out := h.runDetail(run, release, workActor(c).ID, true)
+	out["projectId"] = run.ProjectID
+	if space, found := h.repo.Project(run.ProjectID); found {
+		out["spaceState"] = workState(space)
+	}
 	manager := c.GetBool(workRunManagerKey)
 	out["canManage"] = manager
 	if manager {
@@ -394,6 +513,7 @@ type workNodeView struct {
 	Type            string                       `json:"type"`
 	Status          string                       `json:"status"`
 	Attempt         int                          `json:"attempt"`
+	Assignee        workPerson                   `json:"assignee,omitzero"`
 	CanDecide       bool                         `json:"canDecide"`
 	Note            string                       `json:"note,omitempty"`
 	Receipt         string                       `json:"receipt,omitempty"`
@@ -402,8 +522,18 @@ type workNodeView struct {
 	Route           string                       `json:"route,omitempty"`
 }
 
+type workRunParticipants struct {
+	handlers []int64
+	since    time.Time
+}
+
 func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool) gin.H {
-	execution, exists := h.repo.RunState(run.EngineID())
+	return h.runProjection(run, release, actor, detail, nil)
+}
+
+func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool, pending *workRunParticipants) gin.H {
+	execution, executionErr := h.repo.RunWithNodes(run.EngineID())
+	exists := executionErr == nil && execution.ID != ""
 	status := execution.Status
 	if execution.CancelRequested && !domain.TerminalRunStatus(status) {
 		status = "cancelling"
@@ -423,10 +553,15 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		reserved[decision.NodeID] = true
 		if decision.Action == "return" && execution.Status == "cancelled" {
 			status = "needs_input"
+			if pending != nil && run.OwnerID > 0 {
+				pending.handlers = []int64{run.OwnerID}
+				pending.since = decision.CreatedAt
+			}
 		}
 	}
 	nodes := make([]workNodeView, 0, len(release.Definition.Nodes))
 	canReview := false
+	var pendingSince time.Time
 	for _, node := range release.Definition.Nodes {
 		view := workNodeView{ID: node.ID, Name: node.Name, Type: node.Type, Status: "pending", After: node.After, Route: node.Route}
 		if current := execution.Nodes[node.ID]; current != nil {
@@ -435,8 +570,25 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 			if current.BusinessReceipt != nil {
 				view.Receipt = current.BusinessReceipt.RequestID
 			}
-			if !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && approvalAssignee(run, node) == actor && (run.OwnerID != actor || release.Number == 0) && !reserved[node.ID] {
-				view.CanDecide, canReview = true, true
+			if detail && node.Type == "approval" && current.Status == "waiting_approval" {
+				view.Assignee = h.workPerson(approvalAssignee(run, node))
+			}
+			if !execution.CancelRequested && !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && !reserved[node.ID] {
+				assignee := approvalAssignee(run, node)
+				if pending != nil && assignee > 0 {
+					if !slices.Contains(pending.handlers, assignee) {
+						pending.handlers = append(pending.handlers, assignee)
+					}
+					if !current.StartedAt.IsZero() && (pending.since.IsZero() || current.StartedAt.Before(pending.since)) {
+						pending.since = current.StartedAt
+					}
+				}
+				if assignee == actor && (run.OwnerID != actor || release.Number == 0) {
+					view.CanDecide, canReview = true, true
+					if !current.StartedAt.IsZero() && (pendingSince.IsZero() || current.StartedAt.Before(pendingSince)) {
+						pendingSince = current.StartedAt
+					}
+				}
 			}
 			if current.Status == "failed" {
 				view.Note = "这一步执行失败，请检查输入或联系流程负责人"
@@ -458,7 +610,10 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 		"id": run.ID, "flowId": release.FlowID, "appId": run.AppID, "name": release.Definition.Name, "releaseId": release.ID,
 		"version": release.Number, "ownerId": run.OwnerID, "status": status, "attempt": run.Attempt,
 		"createdAt": run.CreatedAt, "updatedAt": execution.UpdatedAt, "isOwner": actor == run.OwnerID,
-		"canReview": canReview, "launchError": run.LaunchError,
+		"canReview": canReview, "launchError": run.LaunchError, "source": workRunSource(run, release),
+	}
+	if !pendingSince.IsZero() {
+		out["pendingSince"] = pendingSince
 	}
 	if run.ScheduleID != "" {
 		out["scheduleId"] = run.ScheduleID
@@ -481,7 +636,23 @@ func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release dom
 	failed, failedNode := failedBusinessNode(release.Definition, execution)
 	out["canRetry"] = actor == run.OwnerID && status == "failed" &&
 		(!exists || (failedNode != nil && !businessConnectionRequiresReconciliation(failed.Type)))
-	out["nodes"], out["fields"], out["decisions"] = nodes, release.Definition.Fields, decisions
+	out["nodes"], out["fields"] = nodes, release.Definition.Fields
+	out["originator"] = h.workPerson(run.OwnerID)
+	type decisionRow struct {
+		domain.BusinessDecision
+		Actor workPerson `json:"actor"`
+	}
+	people := make(map[int64]workPerson)
+	details := make([]decisionRow, 0, len(decisions))
+	for _, decision := range decisions {
+		person, found := people[decision.ActorID]
+		if !found {
+			person = h.workPerson(decision.ActorID)
+			people[decision.ActorID] = person
+		}
+		details = append(details, decisionRow{decision, person})
+	}
+	out["decisions"] = details
 	input := map[string]any{}
 	for _, field := range release.Definition.Fields {
 		value, ok := run.Input[field.Key]

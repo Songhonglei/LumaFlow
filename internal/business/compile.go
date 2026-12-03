@@ -97,7 +97,7 @@ func ValidateConnection(conn Connection, allowHTTP bool) (Connection, error) {
 		if conn.Kind != "external_agent" || conn.Method != "POST" || len(conn.StatusEndpoint) > 2000 ||
 			err != nil || status.User != nil || status.Fragment != "" || status.RawQuery != "" ||
 			status.Scheme != endpoint.Scheme || !strings.EqualFold(status.Host, endpoint.Host) {
-			return conn, fmt.Errorf("状态查询地址须与外部 Agent 的 POST 地址同源，且不带查询参数")
+			return conn, fmt.Errorf("状态查询地址须与 Agent 的 POST 地址同源，且不带查询参数")
 		}
 	}
 	return conn, nil
@@ -132,6 +132,11 @@ func ValidateDraft(flow domain.BusinessFlow) error {
 		if !identifier.MatchString(field.Key) || field.Key == "input" || keys[field.Key] || strings.TrimSpace(field.Label) == "" {
 			return fmt.Errorf("表单字段 %q 的名称或标识无效", field.Label)
 		}
+		switch field.Width {
+		case "", "full", "half":
+		default:
+			return fmt.Errorf("「%s」的字段宽度请选择整行或半行", field.Label)
+		}
 		switch field.Type {
 		case "text", "number", "date", "boolean", "attachment", "document":
 		case "enum":
@@ -156,7 +161,6 @@ func ValidateDraft(flow domain.BusinessFlow) error {
 type Catalog struct {
 	Connections []Connection
 	CanApprove  func(int64) bool
-	CanRunAgent func(string) bool
 	Shared      map[string]SharedResourceSnapshot
 	SandboxID   string
 }
@@ -164,7 +168,6 @@ type Catalog struct {
 type SharedResourceSnapshot struct {
 	Pin        string
 	Connection Connection
-	Agent      domain.AgentDefinition
 	Parameters map[string]any
 }
 
@@ -238,18 +241,6 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 				return wf, fmt.Errorf("节点 %q 需要指定工作空间中的审批人", node.Name)
 			}
 			spec.Type, spec.TaskPrompt = "approval", node.Prompt
-		case "agent":
-			if !sharedFound && !c.CanRunAgent(node.Config) {
-				return wf, fmt.Errorf("节点 %q 需要选择可用的 Agent 角色", node.Name)
-			}
-			spec.Type, spec.AgentID, spec.TaskPrompt = "agent", node.Config, node.Prompt
-			if sharedFound {
-				if wf.BusinessAgents == nil {
-					wf.BusinessAgents = map[string]domain.AgentDefinition{}
-				}
-				wf.BusinessAgents[node.Config] = shared.Agent
-				spec.BusinessDefaults = shared.Parameters
-			}
 		case "script":
 			if node.Config != "summary" && node.Config != "negative_balances" {
 				return wf, fmt.Errorf("节点 %q 需要选择脚本模板", node.Name)
@@ -273,7 +264,7 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 		default:
 			return wf, fmt.Errorf("节点 %q 的类型无效", node.Name)
 		}
-		if sharedFound && (node.Type == "agent" || conn.Kind == node.Type) {
+		if sharedFound && conn.Kind == node.Type {
 			if wf.BusinessResourcePins == nil {
 				wf.BusinessResourcePins = map[string]string{}
 			}

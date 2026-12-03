@@ -42,3 +42,8 @@ a { color:var(--accent); }
 @media (pointer:coarse) {
   :root { --button-size:44px; }
 }
+
+.task-panels { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:14px; }
+.task-panels:has(> #task-detail[hidden]) { grid-template-columns:minmax(0,1fr); }
+.task-panels article { overflow-wrap:anywhere; }
+@media (max-width:640px) { .task-panels { grid-template-columns:minmax(0,1fr); } }

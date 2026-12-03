@@ -50,6 +50,7 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.GET("/platform/spaces", h.platformSpaces)
 	group.GET("/platform/audit", h.audit)
 	group.GET("/spaces/:id/members", h.members)
+	group.GET("/spaces/:id/member-candidates", h.memberCandidates)
 	group.GET("/spaces/joinable", h.joinableSpaces)
 	group.POST("/spaces/:id/join", h.joinSpace)
 	group.PUT("/spaces/:id/settings", h.saveSpaceSettings)
@@ -59,6 +60,8 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.GET("/platform/users/:id/dependencies", h.platformUserDependencies)
 	group.GET("/spaces/:id/audit", h.audit)
 	group.GET("/spaces/:id/approvals", h.spaceApprovals)
+	group.GET("/spaces/:id/inbox", h.workInbox)
+	group.GET("/spaces/:id/recent-flows", h.recentWorkFlows)
 	group.POST("/runs/:id/assignment", h.reassignApproval)
 	group.POST("/spaces/:id/state/:action", h.changeSpaceState)
 	group.POST("/spaces/:id/owner", h.changeSpaceOwner)
@@ -74,6 +77,7 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.GET("/spaces/:id/resources", h.resources)
 	group.GET("/spaces/:id/notifications", h.listRunNotifications)
 	group.POST("/spaces/:id/notifications/:noticeId/read", h.readRunNotification)
+	group.POST("/spaces/:id/notifications/read-all", h.readAllRunNotifications)
 	group.GET("/spaces/:id/schedules", h.listSchedules)
 	group.POST("/spaces/:id/schedules", h.createSchedule)
 	group.POST("/spaces/:id/schedules/:scheduleId/disable", h.changeScheduleStatus)
@@ -84,7 +88,6 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/spaces/:id/webhooks/:hookId/key", h.changeWebhookKey)
 	group.POST("/spaces/:id/webhooks/:hookId/disable", h.disableWebhook)
 	g.POST(workWebhookRoute, h.deliverWebhook)
-	group.POST("/spaces/:id/resources/agents", h.saveResourceAgent)
 	group.POST("/spaces/:id/resources/connections", h.saveResourceConnection)
 	group.POST("/spaces/:id/resources/lifecycle", h.changeResourceState)
 	group.PUT("/spaces/:id/member", h.addMember)
@@ -323,7 +326,7 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	users, workspaceMembers, agents, connections := []gin.H{}, []gin.H{}, []gin.H{}, []gin.H{}
+	users, workspaceMembers, connections := []gin.H{}, []gin.H{}, []gin.H{}
 	ids := []int64{p.OwnerID}
 	for _, member := range p.Members {
 		ids = append(ids, member.UserID)
@@ -340,11 +343,6 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		}
 		if access.WritableMember(role) && !profiles[u.ID].Disabled {
 			users = append(users, gin.H{"id": u.ID, "name": u.LoginName})
-		}
-	}
-	for _, agent := range h.repo.Agents() {
-		if businessAgentVisible(agent, p.ID, scope) && states[repo.BusinessResourceKey{Type: "agent", ID: agent.ID}] == "" {
-			agents = append(agents, gin.H{"id": agent.ID, "name": agent.Name})
 		}
 	}
 	available, err := h.workspaceConnections(p.ID)
@@ -366,13 +364,9 @@ func (h *businessWorkflowHandlers) catalog(c *gin.Context) {
 		if row.Disabled || !row.Allows(p.ID) || states[sharedResourceKey(row)] != repo.BusinessResourceEnabled {
 			continue
 		}
-		if row.Kind == "agent" {
-			agents = append(agents, gin.H{"id": row.ID, "name": row.Name})
-		} else {
-			connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
-		}
+		connections = append(connections, gin.H{"id": row.ID, "name": row.Name, "kind": row.Kind})
 	}
-	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "agents": agents, "connections": connections, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
+	c.JSON(200, gin.H{"members": users, "workspaceMembers": workspaceMembers, "connections": connections, "canManageMembers": h.isPlatformAdmin(c.Request) || access.ManagesSpace(workSpaceRole(p, workActor(c).ID))})
 }
 
 func (h *businessWorkflowHandlers) flows(c *gin.Context) {
@@ -386,9 +380,33 @@ func (h *businessWorkflowHandlers) flows(c *gin.Context) {
 		return
 	}
 	allowed := h.flowAccess(c)
-	c.JSON(200, slices.DeleteFunc(flows, func(flow repo.BusinessFlowOverview) bool {
+	flows = slices.DeleteFunc(flows, func(flow repo.BusinessFlowOverview) bool {
 		return !allowed(p, flow.BusinessFlow)
-	}))
+	})
+	if c.Query("publishedFields") != "true" {
+		c.JSON(200, flows)
+		return
+	}
+	type publishedOverview struct {
+		repo.BusinessFlowOverview
+		PublishedFields []domain.BusinessField `json:"publishedFields"`
+		PublishedName   string                 `json:"publishedName,omitempty"`
+	}
+	items := make([]publishedOverview, 0, len(flows))
+	for _, flow := range flows {
+		item := publishedOverview{BusinessFlowOverview: flow}
+		if flow.Version > 0 {
+			release, err := h.repo.BusinessRelease(workReleaseID(flow.ID, flow.Version))
+			if err != nil {
+				workError(c, err)
+				return
+			}
+			item.PublishedFields = release.Definition.Fields
+			item.PublishedName = release.Definition.Name
+		}
+		items = append(items, item)
+	}
+	c.JSON(200, items)
 }
 
 func (h *businessWorkflowHandlers) saveFlow(c *gin.Context) {
@@ -435,12 +453,7 @@ func (h *businessWorkflowHandlers) compiler(p domain.Project, resources *repo.Bu
 		return business.Catalog{}, err
 	}
 	return business.Catalog{Connections: connections, SandboxID: h.sandboxID, Shared: shared,
-		CanApprove: func(id int64) bool { return p.HasWritableMember(id) && resources.BusinessApproverEnabled(id) },
-		CanRunAgent: func(id string) bool {
-			asset, ok := h.repo.Agent(id)
-			return ok && businessAgentVisible(asset, p.ID, flow.ID)
-		},
-	}, nil
+		CanApprove: func(id int64) bool { return p.HasWritableMember(id) && resources.BusinessApproverEnabled(id) }}, nil
 }
 
 func (h *businessWorkflowHandlers) publishFlow(c *gin.Context) {
@@ -493,7 +506,45 @@ func (h *businessWorkflowHandlers) apps(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	c.JSON(200, apps)
+	type workApp struct {
+		domain.BusinessApp
+		FlowNames map[string]string `json:"flowNames"`
+	}
+	items := make([]workApp, 0, len(apps))
+	names := map[string]string{}
+	for _, app := range apps {
+		item := workApp{app, map[string]string{}}
+		for _, id := range app.Flows {
+			name, found := names[id]
+			if !found {
+				flow, err := h.repo.BusinessFlow(id)
+				if err == nil && flow.ProjectID == p.ID && flow.Version > 0 {
+					if release, err := h.repo.BusinessRelease(workReleaseID(id, flow.Version)); err == nil {
+						name = release.Definition.Name
+					}
+				}
+				names[id] = name
+			}
+			if name != "" {
+				item.FlowNames[id] = name
+			}
+		}
+		items = append(items, item)
+	}
+	c.JSON(200, items)
+}
+
+func (h *businessWorkflowHandlers) recentWorkFlows(c *gin.Context) {
+	space, ok := h.space(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+	ids, err := h.repo.RecentBusinessFlows(space.ID, workActor(c).ID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	c.JSON(200, append([]string{}, ids...))
 }
 
 func (h *businessWorkflowHandlers) saveApp(c *gin.Context) {
@@ -530,7 +581,7 @@ func (h *businessWorkflowHandlers) saveApp(c *gin.Context) {
 			return
 		}
 		for _, field := range release.Definition.Fields {
-			if field.Type != "attachment" {
+			if field.Type != "attachment" && field.Type != "document" {
 				availableColumns["field:"+field.Key] = true
 			}
 		}

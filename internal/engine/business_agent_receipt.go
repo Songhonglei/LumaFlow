@@ -27,7 +27,7 @@ func (e *Engine) recordBusinessAgentReceipt(runID, nodeID string, generation, at
 		}
 		node.BusinessReceipt = &receipt
 		if job != "" {
-			e.event(run, nodeID, "business.external_agent.receipt", "已记录外部 Agent 回执")
+			e.event(run, nodeID, "business.external_agent.receipt", "已记录 Agent 回执")
 		}
 	})
 }

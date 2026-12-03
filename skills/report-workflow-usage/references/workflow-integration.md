@@ -1,6 +1,6 @@
 # 将 Skill 集成到工作流
 
-## 外部 Agent 工作流
+## Agent 工作流
 
 将整个 `report-workflow-usage` 文件夹放入宿主的 Skill 目录，按宿主已有机制将其挂载到收尾 Agent。工作流配置中给该步骤提供：
 

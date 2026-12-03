@@ -27,6 +27,7 @@ type BusinessField struct {
 	Type     string   `json:"type"`
 	Required bool     `json:"required"`
 	Options  []string `json:"options,omitempty"`
+	Width    string   `json:"width,omitempty"` // Empty means full width for earlier definitions.
 }
 
 type BusinessNode struct {
@@ -158,7 +159,6 @@ type BusinessSharedResource struct {
 	Projects   []string           `json:"projects" gorm:"serializer:json;type:mediumtext"`
 	Disabled   bool               `json:"disabled"`
 	Connection BusinessConnection `json:"connection" gorm:"serializer:json;type:mediumtext"`
-	Agent      AgentDefinition    `json:"agent" gorm:"serializer:json;type:mediumtext"`
 	Defaults   map[string]any     `json:"defaults" gorm:"serializer:json;type:mediumtext"`
 	UpdatedAt  time.Time          `json:"updatedAt"`
 }

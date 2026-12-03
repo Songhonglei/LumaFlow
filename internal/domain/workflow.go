@@ -186,7 +186,8 @@ type WorkflowDefinition struct {
 	SandboxSnapshot *RunnerSandboxSpec `json:"sandboxSnapshot,omitempty"`
 	// Preview is the optional frontend delivery contract. It is frozen into
 	// the run snapshot so later LOOP edits cannot change an in-flight archive.
-	Preview              *PreviewContract           `json:"preview,omitempty"`
+	Preview *PreviewContract `json:"preview,omitempty"`
+	// BusinessAgents preserves pinned roles in older published business workflows.
 	BusinessAgents       map[string]AgentDefinition `json:"businessAgents,omitempty"`
 	BusinessResourcePins map[string]string          `json:"businessResourcePins,omitempty"`
 	Nodes                []WorkflowNode             `json:"nodes"`

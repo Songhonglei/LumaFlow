@@ -1,10 +1,10 @@
 package engine
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
-	"agentflow/internal/business"
 	"agentflow/internal/domain"
 )
 
@@ -29,27 +29,23 @@ func TestRunContextReachesRolesAndNodeTaskPromptDoesNot(t *testing.T) {
 	}
 }
 
-func TestBusinessSharedAgentUsesPublishedRoleAndParameters(t *testing.T) {
+func TestLegacyBusinessSharedAgentUsesPublishedRoleAndParameters(t *testing.T) {
 	t.Parallel()
-	role := domain.AgentDefinition{ID: "shared_test", Name: "审核角色", Prompt: "按当前场景审核"}
-	flow := domain.BusinessFlow{ID: "review", Name: "审核", ProjectID: "finance", Version: 4,
-		Nodes: []domain.BusinessNode{{ID: "review", Name: "审核", Type: "agent", Config: role.ID}}}
-	catalog := business.Catalog{Shared: map[string]business.SharedResourceSnapshot{
-		role.ID: {Pin: "published-pin", Agent: role, Parameters: map[string]any{"region": "财务"}},
-	}}
-	wf, err := catalog.Compile(flow)
-	if err != nil {
+	const snapshot = `{
+		"business": true,
+		"businessAgents": {"shared_test": {"id": "shared_test", "prompt": "按当前场景审核"}},
+		"nodes": [{"id": "review", "type": "agent", "agentId": "shared_test", "businessDefaults": {"region": "财务"}}]
+	}`
+	var wf domain.WorkflowDefinition
+	if err := json.Unmarshal([]byte(snapshot), &wf); err != nil {
 		t.Fatal(err)
 	}
-	if wf.BusinessResourcePins[role.ID] != "published-pin" {
-		t.Fatalf("missing resource pin: %v", wf.BusinessResourcePins)
-	}
-	saved, found := workflowAgent(nil, wf, role.ID)
-	if !found || saved.Prompt != role.Prompt {
+	saved, found := workflowAgent(nil, wf, wf.Nodes[0].AgentID)
+	if !found || saved.Prompt != "按当前场景审核" {
 		t.Fatalf("missing published role: %+v", saved)
 	}
 	prompt := applyPromptPlaceholders(nil, wf, wf.Nodes[0], &saved, domain.Run{})
-	if !strings.Contains(prompt, role.Prompt) || !strings.Contains(prompt, `"region":"财务"`) {
+	if !strings.Contains(prompt, saved.Prompt) || !strings.Contains(prompt, `"region":"财务"`) {
 		t.Fatalf("missing published role or parameters in prompt: %q", prompt)
 	}
 }

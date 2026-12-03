@@ -23,13 +23,18 @@ export const e = escapeHTML;
 export const path = encodeURIComponent;
 
 const paths = {
-  logo:'<path d="M14 5a4 4 0 0 0-6 1L5 12a4 4 0 0 0 6 4l3-4"/><path d="M10 19a4 4 0 0 0 6-1l3-6a4 4 0 0 0-6-4l-3 4"/>',
   home:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/>',
   bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
   inbox:'<path d="M4 5h16l2 10v4H2v-4zM2 15h6l2 2h4l2-2h6"/>',
   files:'<path d="M7 4h10l3 3v13H7zM4 7v13M10 12h7m-7 4h5"/>',
   flow:'<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4H6v4m6-4h6v4"/>',
   apps:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-12 0v11"/>',
+  sidebar:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  chevron:'<path d="m7 10 5 5 5-5"/>',
+  search:'<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
+  settings:'<path d="M5 5v14m7-14v14m7-14v14M3 9h4m3 6h4m3-7h4"/>',
+  shield:'<path d="M12 3 5 6v5c0 4 2.5 7.3 7 10 4.5-2.7 7-6 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
   users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-7a5 5 0 0 1 5 5v2m-5-15a3 3 0 0 1 0 6"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   right:'<path d="M4 12h15m-6-5 6 5-6 5"/>',
@@ -45,11 +50,26 @@ const paths = {
   exit:'<path d="M11 5H5v14h6m-1-7h11m-4-4 4 4-4 4"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  // Eye icons from web/app/harness-motion.js (MIT).
+  eye:'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+  "eye-off":'<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22"/>',
 };
 export const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths[name] || paths.files}</svg>`;
-export const wordmark = (href = "#home") => `<a class="wordmark" href="${e(href)}"><span class="brand-icon">${icon("logo")}</span>Luma Flow</a>`;
+export const brandName = "Luma Flow";
+export const wordmark = (href = "#home") => `<a class="wordmark" href="${e(href)}" aria-label="${brandName}">
+  <img class="brand-mark" src="/work/lumaskill-mark.svg" alt="" width="32" height="32">
+  <span class="brand-name"><span>Luma</span> <span>Flow</span></span>
+</a>`;
 export function button(label, action, { kind = "secondary", id = "", glyph = "", extra = "" } = {}) {
   return `<button type="button" class="button ${kind}" data-action="${action}" ${id ? `data-id="${e(id)}"` : ""} ${extra}>${glyph ? icon(glyph) : ""}${e(label)}</button>`;
+}
+
+export function revealContentTab(tab) {
+  const list = tab.parentElement;
+  const bounds = list.getBoundingClientRect();
+  const {left,right} = tab.getBoundingClientRect();
+  if (right > bounds.right) list.scrollLeft += right - bounds.right;
+  else if (left < bounds.left) list.scrollLeft += left - bounds.left;
 }
 
 export function selectContentTab(tab) {
@@ -61,34 +81,43 @@ export function selectContentTab(tab) {
   for (const panel of list.parentElement.querySelectorAll('[role="tabpanel"]')) {
     panel.hidden = panel.getAttribute("aria-labelledby") !== tab.id;
   }
+  for (const actions of list.parentElement.querySelectorAll("[data-tab-actions]")) {
+    actions.hidden = actions.dataset.tabActions !== tab.id;
+  }
   tab.focus({preventScroll:true});
-  tab.scrollIntoView({block:"nearest",inline:"nearest",container:"nearest"});
+  revealContentTab(tab);
 }
 
-const statuses = {
+export const statusLabels = {
   queued:"待执行", running:"执行中", waiting:"待审批", waiting_approval:"待审批", needs_input:"待补充",
   succeeded:"已完成", failed:"执行失败", cancelled:"已取消", pending:"待执行", skipped:"已跳过",
   pending_input:"等待输入", cancelling:"正在取消",
 };
-export const status = v => `<span class="status" data-status="${e(v)}">${e(statuses[v] || v || "待执行")}</span>`;
-export const time = value => value && !value.startsWith("0001") ? new Intl.DateTimeFormat("zh-CN", {
-  month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
+export const status = v => `<span class="status" data-status="${e(v)}">${e(statusLabels[v] || v || "待执行")}</span>`;
+export const time = (value, full = false) => value && !value.startsWith("0001") ? new Intl.DateTimeFormat("zh-CN", {
+  ...(full ? {year:"numeric",second:"2-digit"} : {}), month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
 }).format(new Date(value)) : "—";
 export const empty = (title, help = "") => `<div class="empty"><strong>${e(title)}</strong>${help ? `<p>${e(help)}</p>` : ""}</div>`;
 export const opt = (value, text, chosen) => `<option value="${e(value)}" ${String(value) === String(chosen) ? "selected" : ""}>${e(text)}</option>`;
 
-export function field(id, label, { value = "", type = "text", required = false, options, help = "", extra = "", hideLabel = false } = {}) {
-  const attr = `id="${e(id)}" name="${e(id)}" aria-invalid="false" data-error="${e(id)}-error" ${required ? "required" : ""} ${extra}`;
+export function field(id, label, { value = "", type = "text", required = false, options, help = "", extra = "", hideLabel = false, trailingAction = "" } = {}) {
+  const name = e(id);
+  const helpId = name + "-help";
+  const attr = `id="${name}" name="${name}" aria-invalid="false" data-error="${name}-error" ${help ? `aria-describedby="${helpId}"` : ""} ${required ? "required" : ""} ${extra}`;
   const control = options ? `<select ${attr}>${options}</select>` : type === "textarea" ?
     `<textarea ${attr}>${e(value)}</textarea>` : `<input ${attr} type="${type}" ${type === "file" ? "" : `value="${e(value)}"`}>`;
-  return `<div class="field"><label for="${e(id)}"${hideLabel ? ' class="sr-only"' : ""}>${e(label)}</label>${control}<span id="${e(id)}-error" class="field-error">请检查「${e(label)}」</span>${help ? `<span class="field-help">${e(help)}</span>` : ""}</div>`;
+  const content = trailingAction ? `<div class="field-with-action">${control}${trailingAction}</div>` : control;
+  return `<div class="field"><label for="${name}"${hideLabel ? ' class="sr-only"' : ""}>${e(label)}</label>${content}<span id="${name}-error" class="field-error">请检查「${e(label)}」</span>${help ? `<span id="${helpId}" class="field-help">${e(help)}</span>` : ""}</div>`;
 }
 
 function markValidity(control) {
   if (!control.matches?.("[data-error]")) return;
   const invalid = control.matches(":user-invalid");
+  const errorId = control.dataset.error;
+  const descriptions = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(id => id && id !== errorId);
+  if (invalid) descriptions.push(errorId);
   control.setAttribute("aria-invalid", String(invalid));
-  if (invalid) control.setAttribute("aria-describedby", control.dataset.error);
+  if (descriptions.length) control.setAttribute("aria-describedby", descriptions.join(" "));
   else control.removeAttribute("aria-describedby");
 }
 for (const name of ["blur", "invalid", "input", "change"]) {

@@ -318,7 +318,7 @@ func TestWorkOpenSpaceAndScopedResources(t *testing.T) {
 	}
 	flow, separate := newFlow("专用资源"), newFlow("另一个流程")
 	scope, other := "?flowId="+flow.ID, "?flowId="+separate.ID
-	resources, connections, agents := space+"/resources", space+"/resources/connections", space+"/resources/agents"
+	resources, connections := space+"/resources", space+"/resources/connections"
 	conn := map[string]string{"name": "流程 API", "endpoint": "https://approved.example.test/data", "kind": "api"}
 	call(member, "POST", connections, conn, 403)
 	conn["secretEnv"] = "LUMAFLOW_SECRET_EXAMPLE"
@@ -329,13 +329,8 @@ func TestWorkOpenSpaceAndScopedResources(t *testing.T) {
 	call(member, "POST", connections+scope, conn, 200)
 	call(member, "POST", connections+other, conn, 404)
 
-	agentPayload := map[string]string{"name": "专用 Agent", "executorId": "claude", "prompt": "汇总字段"}
-	agentPayload["id"] = call(member, "POST", agents+scope, agentPayload, 200)["id"].(string)
-	agentPayload["prompt"] = "汇总并保留字段名称"
-	call(member, "POST", agents+scope, agentPayload, 200)
-	call(member, "POST", agents+other, agentPayload, 404)
 	details := call(member, "GET", resources+scope, nil, 200)
-	if details["canManageAgents"] != true || details["canManageConnections"] != true {
+	if details["canManageConnections"] != true {
 		t.Fatalf("flow owner cannot manage delegated resources: %+v", details)
 	}
 	list := details["connections"].([]any)
@@ -343,11 +338,6 @@ func TestWorkOpenSpaceAndScopedResources(t *testing.T) {
 		t.Fatalf("scoped connection is missing: %+v", list)
 	}
 	for _, query := range []string{"", other} {
-		for _, value := range call(member, "GET", resources+query, nil, 200)["agents"].([]any) {
-			if value.(map[string]any)["id"] == agentPayload["id"] {
-				t.Fatal("private Agent is visible outside its flow")
-			}
-		}
 		if unrelated := call(member, "GET", resources+query, nil, 200)["connections"].([]any); len(unrelated) != 0 {
 			t.Fatalf("private connection is visible outside its flow: %+v", unrelated)
 		}

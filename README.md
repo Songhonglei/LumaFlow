@@ -9,8 +9,9 @@ Luma Flow is an open-source, self-hosted workflow platform for finance and opera
 ## What you can do
 
 - **Design workflows** with forms, scripts, conditions, parallel steps, and human approval. Start with the month-end exception check or document review template.
+- **Work from one inbox** in current source builds. Open the workbench for your pending and submitted tasks, find a process by name to start it, and search across workspaces you can access.
 - **Review work** with a run graph, readable results, application details, and approval history. Return a request when information is missing and track the next attempt on the same run.
-- **Connect your systems** with version-bound, idempotent Webhooks, or connect workflow nodes to a business API, external Agent, MCP tool, or compatible model API.
+- **Connect your systems** with version-bound, idempotent Webhooks, or connect workflow nodes to an Agent, business API, MCP tool, or compatible model API.
 - **Manage resources** at platform or workspace level. Share a resource across all or selected workspaces, set defaults, and allow workspace overrides.
 
 | Workflow designer | Business workbench |
@@ -49,6 +50,7 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | Guide | What it covers |
 | --- | --- |
 | [Self-hosting](docs/lumaflow-self-host.md) | Setup, demo, backup, restore, and upgrade |
+| [Workbench guide](docs/lumaflow-workbench.md) | Personal tasks, cross-workspace search, shortcuts, and full- or half-width form fields in current source builds |
 | [Integrations](docs/lumaflow-alpha.md) | Workflow resources, shared defaults, and a custom frontend |
 | [Webhook](docs/lumaflow-webhooks.md) | Version binding, input schema, key lifecycle, and delivery |
 | [Users and permissions](docs/lumaflow-governance.md) · [Super administrator setup](docs/lumaflow-self-host.md#配置超级管理员) | Roles and account setup for source builds with the new access model |

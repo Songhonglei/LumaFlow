@@ -1,6 +1,7 @@
 export const flowTemplates = {
   monthly: {
     name: "月结异常检查",
+    description: "检查科目余额，交给财务人员复核异常。",
     fields: [
       { key:"period", label:"账期", type:"date", required:true },
       { key:"entity", label:"主体", type:"text", required:true },
@@ -13,6 +14,7 @@ export const flowTemplates = {
   },
   materials: {
     name: "材料审核",
+    description: "根据材料状态分流，再由指定人员复核。",
     fields: [
       { key:"summary", label:"申请说明", type:"text", required:true },
       { key:"kind", label:"材料类型", type:"enum", required:true, options:["补件","已补齐"] },

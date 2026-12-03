@@ -1876,7 +1876,8 @@ global.document = {
 global.$ = () => mockEl();
 global.$$ = () => [];
 global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-eval(code + '; global.issueRow = issueRow; global.clarifyPane = clarifyPane; global.state = state;');
+const renderers = code.replace(/^boot\(\)\.catch.*$/m, '');
+eval(renderers + '; global.issueRow = issueRow; global.clarifyPane = clarifyPane; global.state = state;');
 
 // 1. Issue with pending confirm
 const pendingIssue = {

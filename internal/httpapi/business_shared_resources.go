@@ -25,7 +25,7 @@ func (h *businessWorkflowHandlers) platformResources(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"items": rows, "executors": workResourceExecutors()})
+	c.JSON(200, gin.H{"items": rows})
 }
 
 func (h *businessWorkflowHandlers) savePlatformResource(c *gin.Context) {
@@ -77,29 +77,14 @@ func (h *businessWorkflowHandlers) savePlatformResource(c *gin.Context) {
 		workAbort(c, 400, err.Error())
 		return
 	}
-	if req.Kind == "agent" {
-		agent := domain.AgentDefinition{ID: req.ID, Name: req.Name, Version: req.Revision + 1,
-			ExecutorID: strings.TrimSpace(req.Agent.ExecutorID), Model: strings.TrimSpace(req.Agent.Model),
-			Prompt: strings.TrimSpace(req.Agent.Prompt)}
-		if agent.Prompt == "" || len([]rune(agent.Prompt)) > 10000 || len(agent.Model) > 160 {
-			workAbort(c, 400, "请检查模型和工作指令")
-			return
-		}
-		if err := validateCatalogAgentExecutor(&agent); err != nil {
-			workAbort(c, 400, err.Error())
-			return
-		}
-		req.Agent, req.Connection = agent, domain.BusinessConnection{}
-	} else {
-		conn := req.Connection
-		conn.ID, conn.Name, conn.Kind, conn.ProjectID, conn.Projects = req.ID, req.Name, req.Kind, "", nil
-		normalized, err := business.ValidateConnection(conn, os.Getenv("LUMAFLOW_ALLOW_HTTP_CONNECTIONS") == "1")
-		if err != nil {
-			workAbort(c, 400, err.Error())
-			return
-		}
-		req.Connection, req.Agent = normalized, domain.AgentDefinition{}
+	conn := req.Connection
+	conn.ID, conn.Name, conn.Kind, conn.ProjectID, conn.Projects = req.ID, req.Name, req.Kind, "", nil
+	normalized, err := business.ValidateConnection(conn, os.Getenv("LUMAFLOW_ALLOW_HTTP_CONNECTIONS") == "1")
+	if err != nil {
+		workAbort(c, 400, err.Error())
+		return
 	}
+	req.Connection = normalized
 	saved, err := h.repo.SaveBusinessSharedResource(req)
 	if err != nil {
 		workError(c, err)
@@ -108,23 +93,11 @@ func (h *businessWorkflowHandlers) savePlatformResource(c *gin.Context) {
 	c.JSON(200, saved)
 }
 
-func workResourceExecutors() []gin.H {
-	items := []gin.H{}
-	for _, executor := range repo.BuiltInExecutors() {
-		items = append(items, gin.H{"id": executor.ID, "name": executor.Name})
-	}
-	return items
-}
-
-func sharedResourceType(kind string) string {
-	if kind == "agent" {
-		return "agent"
-	}
-	return "connection"
-}
-
 func sharedResourceKey(row domain.BusinessSharedResource) repo.BusinessResourceKey {
-	return repo.BusinessResourceKey{Type: sharedResourceType(row.Kind), ID: row.ID}
+	if row.Kind == "agent" {
+		return repo.BusinessResourceKey{Type: "agent", ID: row.ID}
+	}
+	return repo.BusinessResourceKey{Type: "connection", ID: row.ID}
 }
 
 func sharedResourceSettings(resources *repo.BusinessWorkflowRepo, projectID string) (map[string]domain.BusinessResourceState, error) {
@@ -200,7 +173,7 @@ func (h *businessWorkflowHandlers) changeSharedResource(c *gin.Context) {
 	c.JSON(200, gin.H{"ok": true})
 }
 
-func sharedResourceViews(resources *repo.BusinessWorkflowRepo, projectID string, agents, connections *[]gin.H) ([]gin.H, error) {
+func sharedResourceViews(resources *repo.BusinessWorkflowRepo, projectID string, connections *[]gin.H) ([]gin.H, error) {
 	available := []gin.H{}
 	rows, err := resources.BusinessSharedResources()
 	if err != nil {
@@ -225,16 +198,9 @@ func sharedResourceViews(resources *repo.BusinessWorkflowRepo, projectID string,
 		if authorized {
 			view["revision"], view["defaults"] = row.Revision, row.Defaults
 			view["overrides"] = business.ResourceOverrides(row.Defaults, state.Overrides)
-			view["model"], view["operation"], view["executorId"] = row.Connection.Model, row.Connection.Operation, row.Agent.ExecutorID
-			if row.Kind == "agent" {
-				view["model"] = row.Agent.Model
-			}
+			view["model"], view["operation"] = row.Connection.Model, row.Connection.Operation
 		}
-		if row.Kind == "agent" {
-			*agents = append(*agents, view)
-		} else {
-			*connections = append(*connections, view)
-		}
+		*connections = append(*connections, view)
 	}
 	return available, nil
 }
@@ -254,10 +220,8 @@ func sharedResourceSnapshots(resources *repo.BusinessWorkflowRepo, flow domain.B
 		if row.Disabled || !row.Allows(flow.ProjectID) || state.State != repo.BusinessResourceEnabled {
 			continue
 		}
-		snapshot := business.SharedResourceSnapshot{Connection: row.Connection, Agent: row.Agent,
+		snapshot := business.SharedResourceSnapshot{Connection: row.Connection,
 			Parameters: business.ResourceParameterSnapshot(row.Defaults, state.Overrides)}
-		// Grant changes do not change the execution configuration.
-		snapshot.Agent.Version = 0
 		raw, err := json.Marshal(snapshot)
 		if err != nil {
 			return nil, err
