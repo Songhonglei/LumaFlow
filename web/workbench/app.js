@@ -8,7 +8,7 @@ import { bindOverrides, bindPlatformResourceForm, overrideFields, parameterField
 import { agentFields, connectionFields, resourceKinds, resourcePanels, showConnectionFields } from "./resources.js";
 import { createToast } from "./toast.js";
 import { userAvatar, membersView, platformUsersView, platformSpacesView,
-  profileView, auditActions, auditTable, spaceSettingsView, governanceActions } from "./governance.js";
+  profileView, auditActions, auditTable, spaceSettingsView, spaceHandoverView, governanceActions } from "./governance.js";
 
 import { sourceLabels, runSource, personName, waitTime, listFields, listQuery, listForm, listPage,
   localFilterBar, matchesFilter, filterActive, filterEmpty, mobileDetails } from "./lists.js";
@@ -26,8 +26,9 @@ const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId
   catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","任务","files"]];
 const platformNav = [["platform-users","平台成员","users"],["platform-spaces","空间","apps"],
-  ["platform-resources","共享资源","link"],["platform-audit","审计","files"]];
-const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台配置","apps"],["resources","流程资源","link"],["members","成员","users"],["space-settings","空间设置","apps"]];
+  ["platform-resources","共享资源","link"],["studio","执行资产","apps","/studio#agents"],["platform-audit","平台审计","files"]];
+const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台配置","apps"],["resources","流程资源","link"],
+  ["members","成员","users"],["space-handover","待办交接","inbox"],["space-audit","空间审计","files"],["space-settings","空间设置","apps"]];
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
 const reviewViews = Object.keys(listFields);
@@ -98,7 +99,7 @@ function auditPage(platform) {
   const view = platform ? "platform-audit" : "space-audit";
   const spaces = platform ? new Map((state.platformSpaces || state.spaces).map(space => [space.id,space.name])) : null;
   const page = listState(view);
-  return heading(platform ? "平台审计" : "空间审计","",copyLinkButton()) +
+  return heading(platform ? "平台审计" : "空间审计") +
     `<section class="panel">${listForm(view,page.filters,{actions:auditActions,spaces:spaces ? [...spaces] : [],loading:page.loading,compact:compactViewport.matches})}
     ${reviewList(view,auditTable(page.result?.items || [],spaces),"暂无审计记录")}</section>`;
 }
@@ -226,8 +227,9 @@ if (!supportsPopover) {
 
 function sidebar() {
   const tasks = state.inbox.length;
-  const navButtons = items => items.map(([id,label,glyph]) => {
-    const active = state.view === id || (state.view === "editor" && id === "flows") || (state.view === "space-audit" && id === "space-settings");
+  const navButtons = items => items.map(([id,label,glyph,href]) => {
+    if (href) return `<a href="${href}">${icon(glyph)}${label}</a>`;
+    const active = state.view === id || (state.view === "editor" && id === "flows");
     return `<button type="button" data-action="navigate" data-id="${id}" ${active ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${id === "inbox" && tasks ? ` <span aria-hidden="true">(${tasks})</span><span class="sr-only"> ${tasks} 项</span>` : ""}</button>`;
   }).join("");
   const settings = state.space ? settingsNav.filter(([id]) => id === "flows" ? canDesign() : managesSpace()) : [];
@@ -266,7 +268,7 @@ function render() {
       agents:items.filter(item => item.kind === "agent").map(item => ({...item,voided:item.disabled})),
       connections:items.filter(item => item.kind !== "agent").map(item => ({...item,voided:item.disabled})),
       executors:state.platformResources.executors, canManageConnections:true, canManageAgents:true,
-    },state.resourceTab,true,localFilters("platform-resources")) + `<p class="resource-studio"><a href="/studio#agents">在 Studio 配置底层资源</a></p>`);
+    },state.resourceTab,true,localFilters("platform-resources")));
   }
   if (!state.space) return layout(heading("工作空间", "", button("加入空间","join-space") + (state.user.canCreateSpace ? button("新建工作空间","new-space",{glyph:"plus",kind:"primary"}) : "")) +
     `<section class="panel">${empty("还没有工作空间", "加入开放空间，或请空间管理员添加你的账号。")}</section>`);
@@ -300,7 +302,8 @@ function render() {
   if (state.view === "webhooks" && managesSpace()) return layout(webhooksPage());
   if (state.view === "apps" && managesSpace()) return layout(appsPage());
   if (state.view === "members" && managesSpace()) return layout(membersView(state.members,state.space,heading,state.user.platformAdmin,localFilters("members")));
-  if (state.view === "space-settings" && managesSpace()) return layout(spaceSettingsView(state.space,state.approvals,heading,localFilters("space-settings")));
+  if (state.view === "space-settings" && managesSpace()) return layout(spaceSettingsView(state.space,state.members,heading,state.user.platformAdmin));
+  if (state.view === "space-handover" && managesSpace()) return layout(spaceHandoverView(state.space,state.approvals,heading,localFilters("space-handover")));
   if (state.view === "space-audit" && managesSpace()) return layout(auditPage(false));
   if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
   if (state.view === "inbox") return layout(heading("待办") +
@@ -772,7 +775,7 @@ function disableWebhook(id) {
 function editorPage() {
   const draft = state.draft;
   return heading(draft.id ? draft.name : "新建流程", draft.version ? `已发布 v${draft.version} · 正在编辑草稿` : "草稿",
-    `<div class="row">${button("返回","navigate",{id:"flows",kind:"ghost"})}${button("试跑","trial",{glyph:"play"})}${button("保存草稿","save-flow")}${draft.id ? copyLinkButton() : ""}${button("发布","check-publish",{kind:"primary"})}</div>`) +
+    `<div class="row">${button("返回","navigate",{id:"flows",kind:"ghost"})}${button("试跑","trial",{glyph:"play"})}${button("保存草稿","save-flow")}${button("发布","check-publish",{kind:"primary"})}</div>`) +
     `<div class="panel form-pad flow-settings">${field("flow-name","流程名称",{value:draft.name,required:true,extra:'maxlength="100"'})}
       ${draft.id ? `<div class="row flow-owner"><span>流程负责人</span><strong>${e(draft.ownerName || (draft.ownerId === state.user.id ? state.user.displayName : "待分配"))}</strong>
         ${managesSpace() && activeSpace() ? button("调整","edit-flow-owner",{kind:"text"}) : ""}${activeSpace() ? button("流程管理员","edit-flow-admins",{kind:"text"}) : ""}</div>` : ""}</div>
@@ -883,7 +886,8 @@ function detailPage() {
   const reassignment = writable && run.canManage && run.assignments?.some(item => item.nodeId === selected?.id) ? button("转派审批","reassign-run",{kind:"text"}) : "";
   const caption = run.version ? [bench,sourceLabels[runSource(run)],`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
   const canDecide = nextNode?.canDecide && writable;
-  return heading(run.name, caption,`<div class="row">${status(run.status)}${actions}${copyLinkButton()}${button("返回","back-run")}</div>`)
+  const share = run.version ? button("复制链接","copy-run-link",{kind:"ghost"}) : "";
+  return heading(run.name, caption,`<div class="row">${status(run.status)}${actions}${share}${button("返回","back-run")}</div>`)
     + (run.launchError ? `<p class="notice error">${e(run.launchError)}</p>` : "")
     + (nextNode && ["waiting_approval","running","failed","pending_input"].includes(nextNode.status)
       ? `<section class="panel run-current" aria-label="当前节点">
@@ -1143,7 +1147,7 @@ compactViewport.addEventListener("change",() => {
 });
 
 const routes = new Set(["home","inbox","runs","flows","editor","detail","apps","webhooks","resources","members",
-  "space-settings","space-audit","platform-users","platform-spaces","platform-resources","platform-audit","notifications","profile"]);
+  "space-settings","space-handover","space-audit","platform-users","platform-spaces","platform-resources","platform-audit","notifications","profile"]);
 let restoringRoute = false;
 history.scrollRestoration = "manual";
 
@@ -1229,8 +1233,6 @@ async function restoreRoute({view, params, saved}) {
     if (history.state?.route !== location.hash || !location.hash.startsWith("#" + state.view)) writeRoute(true);
   }
 }
-
-const copyLinkButton = () => button("复制链接","copy-page",{kind:"ghost"});
 
 function frame(view, {from = "", push = true} = {}) {
   if (view === "editor" || view === "submission") window.addEventListener("beforeunload",warnUnsavedDraft);
@@ -1580,6 +1582,7 @@ async function refreshGovernanceSpaces(source) {
     state.platformSpaces = await request("/platform/spaces");
     frame("platform-spaces");
   } else {
+    if (current?.manage) state.members = await request("/spaces/" + path(current.id) + "/members");
     frame(current && current.manage ? "space-settings" : "home");
   }
 }
@@ -1589,7 +1592,7 @@ let navigationID = 0;
 async function navigateTo(id) {
   const ticket = ++navigationID;
   if (id.startsWith("platform-") && !state.user.platformAdmin) throw new Error("需要平台管理员权限。");
-  if (["members","space-settings","space-audit","apps","webhooks","resources"].includes(id) && !managesSpace()) {
+  if (["members","space-settings","space-handover","space-audit","apps","webhooks","resources"].includes(id) && !managesSpace()) {
     throw new Error("需要空间管理员权限。");
   }
   if (id === "flows" && !canDesign()) throw new Error("没有流程设计权限。");
@@ -1609,8 +1612,11 @@ async function navigateTo(id) {
     }
     if (id === "platform-users") next.platformUsers = await request("/platform/users");
     if (id === "platform-spaces" || id === "platform-audit") next.platformSpaces = await request("/platform/spaces");
-    if (id === "members") next.members = await request(base + "/members");
-    if (id === "space-settings") [next.members,next.approvals] = await Promise.all([request(base + "/members"),request(base + "/approvals")]);
+    if (["members","space-settings","space-handover"].includes(id)) {
+      [next.members,next.approvals] = await Promise.all([
+        request(base + "/members"), id === "space-handover" ? request(base + "/approvals") : [],
+      ]);
+    }
     if (id === "webhooks") [next.webhooks,next.schedules,next.flows] = await Promise.all([
       request(webhooksPath(space)),request(schedulesPath(space)),request("/flows" + spaceParams() + "&publishedFields=true"),
     ]);
@@ -1676,7 +1682,7 @@ const actions = {
     element.textContent = visible ? "隐藏密码" : "显示密码";
     element.setAttribute("aria-pressed",String(visible));
   },
-  "copy-page": () => copyText(location.href,"链接"),
+  "copy-run-link": () => copyText(location.href,"链接"),
   "clear-review": () => changeReview(page => { page.filters = {pageSize:page.filters.pageSize}; page.cursors = [""]; }, true),
   "reload-review": () => loadReview(),
   "review-previous": () => changeReview(page => { if (page.cursors.length > 1) page.cursors.pop(); }, true),
@@ -1788,7 +1794,7 @@ const actions = {
       return frame("editor");
     }
     if (history.state?.from && history.length > 1) return history.back();
-    return actions.navigate(["home","runs","inbox","notifications","webhooks","space-settings"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
+    return actions.navigate(["home","runs","inbox","notifications","webhooks","space-handover"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
   },
   "new-space": () => dialog("新建工作空间",field("new-space-name","空间名称",{required:true}),"创建",form => saveBeforeLeaving(async () => {
     const source = state.view;
@@ -1933,11 +1939,6 @@ const actions = {
   "edit-app": id => appDialog(state.apps.find(item => item.id === id)),
   start: id => startSubmission(id),
   "start-quick": (id,element) => startSubmission(element.dataset.app,id),
-  "space-handover": () => {
-    const region = document.querySelector("#space-handover");
-    region?.scrollIntoView({block:"start"});
-    region?.querySelector("#assignee")?.focus({preventScroll:true});
-  },
   "back-submission": () => saveBeforeLeaving(() => {
     const from = state.submission.from;
     state.submission = null;

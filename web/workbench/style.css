@@ -109,8 +109,9 @@ button,.button { display:inline-flex; align-items:center; justify-content:center
 .sidebar-title { color:var(--sub); font-size:.87rem; }
 .sidebar-title { margin:10px 10px 4px; }
 .nav,.nav-group { display:grid; gap:3px; }
-.nav button { justify-content:flex-start; min-width:0; width:100%; text-align:left; font-weight:550; }
-.nav button:hover { background:var(--quiet); color:var(--accent); }
+.nav :is(button,a) { justify-content:flex-start; min-width:0; width:100%; text-align:left; font-weight:550; }
+.nav a { display:flex; align-items:center; gap:8px; min-block-size:42px; padding:8px 14px; border-radius:8px; color:inherit; text-decoration:none; }
+.nav :is(button,a):hover { background:var(--quiet); color:var(--accent); }
 .nav button[aria-current=page] { background:var(--nav-active); color:var(--accent); box-shadow:inset 2px 0 var(--accent); }
 .topbar { --topbar-gutter:32px; --topbar-height:65px; --topbar-control-size:32px; grid-area:topbar; min-width:0; display:flex; min-height:var(--topbar-height); align-items:center; justify-content:space-between; gap:16px; padding-inline:var(--topbar-gutter); background:var(--paper); border-bottom:1px solid var(--line); }
 .topbar .wordmark { flex:none; padding:0; font-size:21px; }
@@ -433,7 +434,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
     "content" 1fr / minmax(0,1fr); }
   .sidebar { position:static; min-height:0; max-height:none; padding:10px 12px; }
   .nav-group { display:flex; gap:4px; flex-wrap:wrap; }
-  .nav button { width:auto; min-height:44px; }
+  .nav :is(button,a) { width:auto; min-height:44px; }
   .sidebar-title { margin:5px 8px 0; }
   .page { padding-inline:13px; }
   .topbar { --topbar-gutter:13px; --topbar-height:60px; }
@@ -495,10 +496,21 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .user-identity small { display:block; font-weight:400; }
 .governance-table { min-inline-size:35rem; }
 .governance-table th[scope="row"] { min-inline-size:9rem; }
-.governance-heading { margin:18px 0 10px; }
 .account-settings { display:grid; justify-items:start; gap:14px; padding:20px; }
 .account-settings dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 20px; margin:0; }
 .account-settings dd { margin:0; overflow-wrap:anywhere; }
+.space-settings { max-inline-size:46rem; }
+.space-settings .panel-head { padding-block:11px; border-block-end:1px solid var(--line); }
+.space-setting-values {
+  display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:baseline;
+  gap:12px 20px; margin:0; padding:14px 21px;
+}
+.space-setting-values dt { min-inline-size:4em; color:var(--sub); }
+.space-setting-values dd { margin:0; min-inline-size:0; overflow-wrap:anywhere; }
+.space-admins { list-style:none; display:grid; gap:6px; padding:0; margin:0; }
+.space-admins li { display:flex; align-items:center; flex-wrap:wrap; gap:0 10px; }
+.space-state[data-state="active"] { color:var(--good); background:var(--good-bg); }
+.space-state[data-state="frozen"] { color:var(--warn); background:var(--warn-bg); }
 .flow-settings { margin-block-end:14px; }
 .flow-owner { margin-block-start:10px; }
 
@@ -534,9 +546,6 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .row-more summary,.resource-detail summary,.mobile-details summary { color:var(--accent); font-weight:550; cursor:pointer; }
 .row-more[open] .row { margin-block:4px; }
 .resource-detail { margin-block-start:5px; font-size:.86rem; }
-.resource-studio { margin-block:12px; }
-.governance-heading { padding:14px 18px 0; }
-#space-handover { margin-block-start:16px; }
 .run-current { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; padding:13px 18px; margin-block-end:12px; }
 .run-current h2 { font-size:1rem; }
 .run-current .row { margin-inline-start:auto; }
@@ -556,6 +565,9 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
     border-block-end:1px solid var(--line); font-weight:610;
   }
   .review-filters > summary span { font-size:.88rem; font-weight:400; }
+  .space-setting-values { padding-inline:13px; column-gap:10px; }
+  .space-settings .panel-head { flex-wrap:wrap; }
+  .space-settings .button { min-block-size:44px; }
   .review-results { scroll-margin-block-start:12px; }
   .list-filters,.list-filters.compact { grid-template-columns:repeat(2,minmax(0,1fr)); padding:12px; }
   .list-filters .list-filter-actions { grid-column:1/-1; }

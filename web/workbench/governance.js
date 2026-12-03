@@ -116,7 +116,37 @@ export function auditTable(events, spaces = null) {
   return table("治理审计",["时间","操作","操作者",...(spaces ? ["空间"] : []),"对象","说明"],rows,["空间","对象","说明"]);
 }
 
-export function spaceSettingsView(space, approvals, heading, filters) {
+const canManageSpaceAdmins = (space, platformAdmin) =>
+  space.state === "active" && (space.role === "owner" || platformAdmin);
+const adminCandidates = members => members.filter(user => !user.disabled && !["owner","space_admin"].includes(user.role));
+const memberName = user => user.displayName && user.displayName !== user.name
+  ? `${user.displayName}（${user.name}）` : user.name;
+
+export function spaceSettingsView(space, members, heading, platformAdmin) {
+  const active = space.state === "active";
+  const owner = members.find(user => user.role === "owner");
+  const admins = members.filter(user => user.role === "space_admin");
+  const canManageAdmins = canManageSpaceAdmins(space,platformAdmin);
+  const group = (title, action, rows) => `<section class="panel">
+    <div class="panel-head"><h2>${title}</h2>${action ? `<div class="row">${action}</div>` : ""}</div>
+    <dl class="space-setting-values">${rows}</dl></section>`;
+  const adminList = admins.length ? `<ul class="space-admins">${admins.map(user => `<li>
+    <span>${e(memberName(user))}${user.disabled ? ' <span class="muted">已停用</span>' : ""}</span>
+    ${canManageAdmins && !user.disabled ? textButton("调整角色","edit-member",user.id) : ""}</li>`).join("")}</ul>`
+    : '<span class="muted">暂无空间管理员</span>';
+  return heading("空间设置") + '<div class="space-settings">' +
+    group("基本信息",active ? button("编辑","edit-space-settings") : "",
+      `<dt>名称</dt><dd>${e(space.name)}</dd><dt>加入方式</dt><dd>${space.joinOpen ? "开放加入" : "由管理员添加"}</dd>`) +
+    group("管理权限",canManageAdmins && adminCandidates(members).length ? button("添加管理员","add-space-admin") : "",
+      `<dt>负责人</dt><dd class="row"><span>${e(owner ? memberName(owner) : "待分配")}</span>
+      ${active && space.role === "owner" ? button("移交空间","own-space-owner",{kind:"text"}) : ""}</dd>
+      <dt>管理员</dt><dd>${adminList}</dd>`) +
+    group("空间状态",button(active ? "冻结" : "解除冻结",active ? "own-space-freeze" : "own-space-unfreeze") +
+      button("归档","own-space-archive",{kind:"ghost"}),
+      `<dt>当前状态</dt><dd><span class="status space-state" data-state="${e(space.state)}">${e(spaceStates[space.state])}</span></dd>`) + "</div>";
+}
+
+export function spaceHandoverView(space, approvals, heading, filters) {
   const active = space.state === "active";
   const assignees = [...new Map(approvals.filter(item => item.assigneeId).map(item => [String(item.assigneeId),item.assignee || String(item.assigneeId)]))];
   const rows = approvals.map((item,i) => matchesFilter(filters,[item.name,item.nodeName,item.originator,item.assignee],{assignee:item.assigneeId}) ? `
@@ -124,15 +154,8 @@ export function spaceSettingsView(space, approvals, heading, filters) {
     <td data-secondary>${e(item.originator || "—")}</td><td>${e(item.assignee || "—")}</td>
     <td><div class="row">${textButton("查看任务","view-run",item.id)}
       ${active ? textButton("转派","reassign-approval",i) : ""}</div></td></tr>` : "").join("");
-  return heading("空间设置","",`<div class="row">
-    ${active ? button("编辑","edit-space-settings") : ""}
-    ${active && space.role === "owner" ? button("移交空间","own-space-owner") : ""}
-    ${button(active ? "冻结" : "解除冻结",active ? "own-space-freeze" : "own-space-unfreeze")}
-    ${button("归档","own-space-archive")}</div>`)
-    + `<section class="panel account-settings"><h2>${e(space.name)}</h2><p class="muted">${e(spaceStates[space.state])} · ${space.joinOpen ? "开放加入" : "由管理员添加"}</p>
-      <div class="row">${button("成员","navigate",{id:"members"})}${button("审计","navigate",{id:"space-audit"})}${button("待办交接","space-handover")}</div></section>`
-    + `<section id="space-handover" class="panel"><h2 class="governance-heading">待办交接</h2>
-      ${localFilterBar("space-settings",filters,"搜索待交接任务",[["assignee","审批人",assignees,"全部审批人"]])}
+  return heading("待办交接") + `<section class="panel">
+      ${localFilterBar("space-handover",filters,"搜索待交接任务",[["assignee","审批人",assignees,"全部审批人"]])}
       ${table("待交接审批",["流程","节点","发起人","审批人","操作"],rows,["节点","发起人"],filterEmpty(filters,"暂无待交接审批"))}</section>`;
 }
 
@@ -148,7 +171,7 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
   const members = async () => { state.members = await request(base() + "/members"); render(); };
   const userAction = (user,suffix,body) => request("/platform/users/" + path(user.id) + "/" + suffix,"POST",body);
   const selectMember = (items,label) => field("userId",label,{required:true,options:opt("","请选择") +
-    items.map(user => opt(user.id,user.displayName === user.name ? user.name : user.displayName + "（" + user.name + "）")).join("")});
+    items.map(user => opt(user.id,memberName(user))).join("")});
   const roleFields = (space, selected = "member") => field("role","空间角色",{required:true,options:Object.entries(spaceRoles)
     .filter(([id]) => id !== "owner" && (id !== "maintainer" || selected === id) &&
       (id !== "viewer" || selected === id) && (id !== "space_admin" || state.user.platformAdmin || space.role === "owner"))
@@ -245,6 +268,16 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
 
   const actions = {
     "add-member": () => editMember(),
+    "add-space-admin": () => {
+      const eligible = adminCandidates(state.members);
+      if (!canManageSpaceAdmins(state.space,state.user.platformAdmin) || !eligible.length) return;
+      dialog("添加空间管理员",field("login","成员",{required:true,options:opt("","请选择") +
+        eligible.map(user => opt(user.name,memberName(user))).join("")}),"添加",async form => {
+        await request(base() + "/member","PUT",{login:get(form).login,role:"space_admin"});
+        await members();
+        notice("已添加空间管理员");
+      },actionOpts);
+    },
     "edit-space-settings": () => {
       const space = state.space;
       dialog("编辑空间",field("name","名称",{value:space.name,required:true,extra:'maxlength="100"'}) +
