@@ -104,11 +104,13 @@ def verify_webhook(owner, reviewer, base, project, output):
     evidence = get(owner, base, run["evidence"][0]["url"])
     assert evidence["exceptions"] == [{"subject": "A", "account": "1001", "balance": "-2.50", "line": 2}]
 
+    row.locator("summary").click()
     row.get_by_role("button", name="作废密钥").click()
     expect(dialog(owner)).to_contain_text("现有密钥会立即失效")
     dialog(owner).get_by_role("button", name="作废密钥", exact=True).click()
     expect(row).to_contain_text("待生成密钥")
     deliver(values, code=401)
+    row.locator("summary").click()
     row.get_by_role("button", name="生成密钥").click()
     with owner.expect_response(lambda response: response.url == manage + "/" + hook_id + "/key") as response:
         dialog(owner).get_by_role("button", name="生成密钥", exact=True).click()
@@ -123,6 +125,7 @@ def verify_webhook(owner, reviewer, base, project, output):
     deliver(values, code=401)
     assert deliver(values, credential=new_token)["id"] == run_id
 
+    row.locator("summary").click()
     row.get_by_role("button", name="停用").click()
     expect(dialog(owner)).to_contain_text("已发起的任务会继续运行")
     dialog(owner).get_by_role("button", name="停用", exact=True).click()
