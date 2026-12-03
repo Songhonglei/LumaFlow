@@ -22,9 +22,10 @@ const oldSpaceKey = "luma-space";
 const compactViewport = matchMedia("(max-width: 690px)");
 const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
-const state = { user:null, setup:null, spaces:[], space:null, view:"home", appId:"", runs:[], inbox:[], review:{}, localFilters:{}, unread:0, flows:[], apps:[], webhooks:[], schedules:[], triggerTab:"webhook", notifications:[],
+const state = { user:null, setup:null, spaces:[], space:null, view:"home", homeTab:"todo", appId:"", recentFlows:[], review:{}, localFilters:{}, unread:0, flows:[], apps:[], webhooks:[], schedules:[], triggerTab:"webhook", notifications:[],
   catalog:{ members:[], agents:[], connections:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
-const dailyNav = [["home","工作台","home"],["inbox","待办","inbox"],["runs","任务","files"]];
+const dailyNav = [["home","工作台","home"]];
+const queryNav = [["inbox","待办查询","inbox"],["runs","任务查询","files"]];
 const platformNav = [["platform-users","平台成员","users"],["platform-spaces","空间","apps"],
   ["platform-resources","共享资源","link"],["studio","执行资产","apps","/studio#agents"],["platform-audit","平台审计","files"]];
 const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台配置","apps"],["resources","流程资源","link"],
@@ -32,8 +33,10 @@ const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],[
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
 const reviewViews = Object.keys(listFields);
-const inboxPath = id => "/spaces/" + path(id) + "/inbox";
-const listState = (view = state.view) => state.review[view] ||= {
+const recentFlowsPath = id => "/spaces/" + path(id) + "/recent-flows";
+const currentReview = () => state.view === "home" ? "home-" + state.homeTab : state.view;
+const runReview = view => ["runs","inbox","home-todo","home-mine"].includes(view);
+const listState = (view = currentReview()) => state.review[view] ||= {
   filters:{pageSize:"20"}, cursors:[""], result:null, error:"", loading:false,
 };
 const localFilters = key => state.localFilters[key] || {};
@@ -41,17 +44,23 @@ const localFilterKey = view => view === "webhooks" ? "webhook" : view;
 const localFilterKeys = ["q","owner","role","status","scope","flow","assignee"];
 
 function reviewEndpoint(view) {
-  if (view === "runs") return "/runs";
+  if (runReview(view)) return "/runs";
   if (view === "notifications") return notificationsPath(state.space.id);
   if (view === "space-audit") return "/spaces/" + path(state.space.id) + "/audit";
   return "/platform/audit";
 }
 
-async function loadReview(view = state.view) {
+async function loadReview(view = currentReview(), background = false) {
   const page = listState(view);
   const params = listQuery(page.filters,page.cursors.at(-1));
-  if (view === "runs") {
-    params.set("projectId",state.space.id);
+  if (view === "runs" || view === "inbox") {
+    params.set("scope","all");
+    if (view === "inbox") params.set("todo","true");
+    if (params.has("spaceId")) params.set("projectId",params.get("spaceId"));
+    params.delete("spaceId");
+  } else if (view.startsWith("home-")) {
+    params.set("projectId",state.space?.id || "");
+    params.set(view === "home-todo" ? "assigned" : "mine","true");
     if (state.appId) {
       params.set("appId",state.appId);
       params.set("includeTriggered","true");
@@ -59,20 +68,28 @@ async function loadReview(view = state.view) {
   }
   const fetchID = Symbol();
   page.fetchID = fetchID;
-  page.loading = true;
-  page.error = "";
-  if (state.view === view) render();
+  if (!background) {
+    page.loading = true;
+    page.error = "";
+    if (currentReview() === view) render();
+  }
   try {
     const result = await request(reviewEndpoint(view) + "?" + params);
     if (page.fetchID !== fetchID || page !== listState(view)) return;
+    if (background) {
+      if (currentReview() !== view || !canRefreshHome() || JSON.stringify(result) === JSON.stringify(page.result)) return;
+      page.result = result;
+      render();
+      return;
+    }
     page.result = result;
     if (view === "notifications") state.unread = result.unread;
   } catch (error) {
-    if (page.fetchID === fetchID) page.error = error.message;
+    if (!background && page.fetchID === fetchID) page.error = error.message;
   } finally {
-    if (page.fetchID === fetchID) {
+    if (!background && page.fetchID === fetchID) {
       page.loading = false;
-      if (state.view === view && page === listState(view)) render();
+      if (currentReview() === view && page === listState(view)) render();
     }
   }
 }
@@ -86,11 +103,12 @@ function reviewList(view, body, emptyTitle) {
   return `<div class="review-results" role="region" aria-label="列表结果" tabindex="-1">${content}</div>`;
 }
 
-function flowFilters() {
-  const labels = new Map([...state.runs,...state.inbox].map(run => [run.flowId,run.name]));
+function flowFilters(view) {
+  const page = listState(view);
+  const labels = new Map((page.result?.items || []).map(run => [run.flowId,run.name]));
   for (const app of state.apps) for (const [id,name] of Object.entries(app.flowNames || {})) labels.set(id,name);
   for (const flow of state.flows) labels.set(flow.id,flow.name);
-  const selected = listState("runs").filters.flowId;
+  const selected = page.filters.flowId;
   if (selected && !labels.has(selected)) labels.set(selected,selected);
   return [...labels].filter(([id]) => id).sort((a,b) => a[1].localeCompare(b[1],"zh-CN"));
 }
@@ -109,6 +127,9 @@ const canDesign = () => Boolean(state.space?.design);
 const managesSpace = () => Boolean(state.space?.manage);
 const activeSpace = () => state.space?.state === "active";
 const canStart = () => activeSpace() && (state.user?.platformAdmin || state.space.role !== "viewer");
+const canRefreshHome = () => !document.hidden && !openAccount() && !document.querySelector("dialog[open], .review-filter-form[data-edited]") &&
+  (!compactViewport.matches || !app.querySelector(".review-filters[open]")) &&
+  !document.activeElement?.closest(".page") && !listState().loading && !listState().error;
 const draftContent = draft => JSON.stringify([draft.name,draft.fields,draft.nodes]);
 let savedDraftContent = "";
 let editorBusy = false;
@@ -226,11 +247,10 @@ if (!supportsPopover) {
 }
 
 function sidebar() {
-  const tasks = state.inbox.length;
   const navButtons = items => items.map(([id,label,glyph,href]) => {
     if (href) return `<a href="${href}">${icon(glyph)}${label}</a>`;
     const active = state.view === id || (state.view === "editor" && id === "flows");
-    return `<button type="button" data-action="navigate" data-id="${id}" ${active ? 'aria-current="page"' : ""}>${icon(glyph)}${label}${id === "inbox" && tasks ? ` <span aria-hidden="true">(${tasks})</span><span class="sr-only"> ${tasks} 项</span>` : ""}</button>`;
+    return `<button type="button" data-action="navigate" data-id="${id}" ${active ? 'aria-current="page"' : ""}>${icon(glyph)}${label}</button>`;
   }).join("");
   const settings = state.space ? settingsNav.filter(([id]) => id === "flows" ? canDesign() : managesSpace()) : [];
   const group = (id,label,items) => items.length ? `<div class="nav-section">
@@ -239,6 +259,7 @@ function sidebar() {
   return `<aside class="sidebar">
       <nav class="nav" aria-label="工作台导航">
         <div class="nav-group" role="group" aria-label="日常">${navButtons(dailyNav)}</div>
+        ${group("query-label","综合查询",queryNav)}
         ${settings.length || admin.length ? `<details class="admin-nav" ${!compactViewport.matches || state.mobileNav ? "open" : ""}><summary>配置与管理</summary>
           ${group("settings-label","配置",settings)}${group("platform-label","平台管理",admin)}</details>` : ""}
       </nav>
@@ -306,55 +327,57 @@ function render() {
   if (state.view === "space-handover" && managesSpace()) return layout(spaceHandoverView(state.space,state.approvals,heading,localFilters("space-handover")));
   if (state.view === "space-audit" && managesSpace()) return layout(auditPage(false));
   if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
-  if (state.view === "inbox") return layout(heading("待办") +
-    workbenchTabs(listPanel("待审批", inboxRuns(), "暂无待审批任务",{pending:true})));
-  if (state.view === "runs") {
-    const page = listState();
-    const list = listForm("runs",page.filters,{flows:flowFilters(),loading:page.loading,compact:compactViewport.matches}) +
-      reviewList("runs",runTable(page.result?.items || [],"暂无任务","任务列表",{history:true}),"暂无任务");
-    return layout(heading("任务", "", startButton()) +
-      workbenchTabs(`<section class="panel" aria-label="任务列表">${list}</section>`));
-  }
+  if (state.view === "inbox" || state.view === "runs") return layout(queryPage());
   layout(homePage());
 }
 
-function workbenchTabs(content) {
-  if (!state.apps.length) return content;
-  const tabs = [{id:"", name:"全部工作台"}, ...state.apps];
-  const selected = tabs.findIndex(item => item.id === state.appId);
-  return `<div class="content-tabs workbench-tabs" role="tablist" aria-label="工作台">${tabs.map((item,index) => `
-    <button id="workbench-tab-${index}" type="button" role="tab" aria-selected="${index === selected}" tabindex="${index === selected ? "0" : "-1"}"
-      data-action="switch-app" data-id="${e(item.id)}">${e(item.name)}</button>`).join("")}</div>
-    <div role="tabpanel" aria-labelledby="workbench-tab-${selected}">${content}</div>`;
+function queryPage() {
+  const pending = state.view === "inbox";
+  const title = pending ? "待办查询" : "任务查询";
+  return heading(title,"",pending ? "" : startButton()) + taskList(state.view,title,{
+    pending, history:!pending, aggregate:true,
+  });
+}
+
+function taskList(view, title, options) {
+  const page = listState(view);
+  const emptyTitle = options.pending ? "暂无待办" : "暂无任务";
+  return `<section class="panel" aria-label="${title}">
+    ${listForm(view,page.filters,{flows:flowFilters(view),spaces:state.spaces.map(space => [space.id,space.name]),
+      loading:page.loading,compact:compactViewport.matches})}
+    ${reviewList(view,runTable(page.result?.items || [],emptyTitle,title,options),emptyTitle)}
+  </section>`;
+}
+
+function launchFlows() {
+  const flows = new Map();
+  for (const app of state.apps) {
+    for (const [id,name] of Object.entries(app.flowNames || {})) {
+      if (!flows.has(id) || app.id === state.appId) flows.set(id,{id,name,appId:app.id});
+    }
+  }
+  const recent = new Map(state.recentFlows.map((id,index) => [id,index]));
+  return [...flows.values()].sort((a,b) =>
+    (recent.get(a.id) ?? recent.size) - (recent.get(b.id) ?? recent.size) || a.name.localeCompare(b.name,"zh-CN"));
 }
 
 function startButton() {
-  if (!canStart()) return "";
-  const eligible = state.apps.filter(item => item.flows?.length);
-  const active = currentApp() ?? (eligible.length === 1 ? eligible[0] : null);
-  return active?.flows?.length ? button("发起任务","start",{id:active.id,kind:"primary",glyph:"plus"}) : "";
+  return canStart() && launchFlows().length ? button("发起任务","start",{kind:"primary",glyph:"plus"}) : "";
 }
 
-function inboxRuns() {
-  return state.inbox.filter(run => !state.appId || run.appId === state.appId ||
-    (!run.appId && runSource(run) !== "trial" && currentApp()?.flows.includes(run.flowId)));
-}
-
-function listPanel(title, runs, emptyTitle, options = {}) {
-  return `<section class="panel">${panelHead(title,options.action || "")}
-    ${runTable(runs,emptyTitle,title,options)}</section>`;
-}
-
-function runTable(runs, emptyTitle, tableName, {history = false, pending = false} = {}) {
+function runTable(runs, emptyTitle, tableName, {history = false, pending = false, aggregate = false, workbench = null} = {}) {
   if (!runs.length) return empty(emptyTitle);
-  const extra = currentApp()?.columns || ["updatedAt"];
-  const columns = [...new Set(["name","status",...(pending ? ["originator","waiting"] : []),...(history ? ["source"] : []),...extra,"actions"])];
-  const header = { name:"任务", status:"状态", actions:"操作", source:"来源", originator:"发起人", waiting:"已等待", ...columnNames };
+  const extra = workbench?.columns || ["updatedAt"];
+  const columns = [...new Set(["name","status",...(aggregate ? ["project"] : []),
+    ...(aggregate || pending ? ["originator","handler"] : []),...(pending ? ["waiting"] : []),...(history ? ["source"] : []),...extra,"actions"])];
+  const header = { name:"任务", status:"状态", actions:"操作", source:"来源", originator:"发起人",
+    handler:"当前处理人", waiting:"已等待", project:"空间", ...columnNames };
   for (const key of extra.filter(id => id.startsWith("field:"))) {
     const fieldKey = key.slice(6);
     header[key] = runs.find(run => run.summaryLabels?.[fieldKey])?.summaryLabels?.[fieldKey] || fieldKey;
   }
   const cells = (run, key) => {
+    const handlers = (run.currentHandlers || []).map(person => personName(person)).join("、") || "—";
     if (key === "name") {
       const values = extra.filter(id => id !== "source" && id !== "waiting").map(id => [
         header[id], id === "app" ? state.apps.find(item => item.id === run.appId)?.name || "—" :
@@ -362,6 +385,9 @@ function runTable(runs, emptyTitle, tableName, {history = false, pending = false
           id === "version" ? run.version ? "v" + run.version : "试跑" : run.summary?.[id.slice(6)] ?? "—",
       ]);
       if (history) values.unshift(["来源",sourceLabels[runSource(run)]]);
+      if (pending || aggregate) values.unshift(["当前处理人",handlers]);
+      if (aggregate) values.unshift(["空间",run.projectName]);
+      if (aggregate && !pending) values.unshift(["发起人",personName(run.originator,run.ownerId)]);
       const meta = pending ? `<p class="inbox-meta"><span>发起人 ${e(personName(run.originator,run.ownerId))}</span>
         <span>已等待 ${e(waitTime(run.pendingSince))}</span></p>` : "";
       return `<th scope="row">${e(run.name)}${run.version === 0 && !history ? " · 试跑" : ""}${meta}${mobileDetails(values)}</th>`;
@@ -373,9 +399,15 @@ function runTable(runs, emptyTitle, tableName, {history = false, pending = false
     if (key === "app") content = e(state.apps.find(item => item.id === run.appId)?.name || "—");
     if (key === "source") content = e(sourceLabels[runSource(run)]);
     if (key === "originator") content = e(personName(run.originator,run.ownerId));
+    if (key === "handler") content = e(handlers);
+    if (key === "project") content = e(run.projectName || "—");
     if (key === "waiting") content = e(waitTime(run.pendingSince));
     if (key.startsWith("field:")) content = e(run.summary?.[key.slice(6)] ?? "—");
-    if (key === "actions") content = button(run.canReview && canStart() ? "处理" : "查看","view-run",{id:run.id,kind:"text",glyph:"right"});
+    if (key === "actions") {
+      const canResubmit = pending && run.isOwner && run.status === "needs_input" &&
+        state.spaces.some(space => space.id === run.projectId && space.state === "active");
+      content = button(run.canReview || canResubmit ? "处理" : "查看","view-run",{id:run.id,kind:"text",glyph:"right"});
+    }
     return `<td ${key === "actions" ? 'class="actions"' : `data-label="${e(header[key])}" ${key === "status" ? "" : 'data-secondary'}`}>${content}</td>`;
   };
   return `<div tabindex="0" role="region" aria-label="${e(tableName)}" class="list run-list"><table>
@@ -385,24 +417,25 @@ function runTable(runs, emptyTitle, tableName, {history = false, pending = false
 }
 
 function homePage() {
-  const pending = inboxRuns();
-  const recent = state.runs.filter(run => run.isOwner && (!state.appId || run.appId === state.appId)).slice(0,6);
-  const apps = currentApp() ? [currentApp()] : state.apps;
-  const appRows = apps.map(item => {
-    const flows = item.flows || [];
-    const labels = new Map(Object.entries(item.flowNames || {}));
-    return `<li class="start-item"><span class="tile-icon">${icon("apps")}</span><div><h3>${e(item.name)}</h3>
-      <p class="muted">${e(item.description || `${flows.length} 条可发起流程`)}</p>
-      ${canStart() && flows.length > 1 && labels.size ? `<div class="row">${flows.slice(0,3).filter(id => labels.has(id)).map(id =>
-        button(labels.get(id),"start-quick",{id:id,kind:"text",extra:`data-app="${e(item.id)}"`})).join("")}</div>` : ""}</div>
-      ${canStart() && flows.length ? button("发起","start",{id:item.id,kind:"text",glyph:"right"}) : ""}</li>`;
-  }).join("");
-  return heading("工作台", "", startButton()) + workbenchTabs(`<div class="workgrid"><div class="section-stack">
-    ${listPanel("待办", pending.slice(0,6), "暂无待审批任务",{pending:true,action:button("查看全部","navigate",{id:"inbox",kind:"text"})})}
-    ${listPanel("最近发起", recent, "还没有发起任务",{action:button("查看全部","my-runs",{kind:"text"})})}
-  </div><section class="panel home-apps">${panelHead("业务入口",managesSpace() ? button("配置","navigate",{id:"apps",kind:"text"}) : "")}
-    ${appRows ? `<ul class="start-list">${appRows}</ul>` : empty("还没有业务入口",managesSpace() ? "发布流程后，配置一个工作台。" : "请联系空间负责人配置工作台。")}
-  </section></div>`);
+  const pending = state.homeTab === "todo";
+  const title = pending ? "待我处理" : "我发起的";
+  const tabs = [["todo","待我处理"],["mine","我发起的"]].map(([id,label]) =>
+    `<button id="home-tab-${id}" type="button" role="tab" aria-selected="${id === state.homeTab}"
+      tabindex="${id === state.homeTab ? 0 : -1}" aria-controls="home-task-panel" data-action="home-tab" data-id="${id}">${label}</button>`).join("");
+  const picker = state.apps.length ? `<div class="home-workbench-picker">
+    ${field("workbench-picker","工作台",{hideLabel:true,options:opt("","全部工作台",state.appId) +
+      state.apps.map(app => opt(app.id,app.name,state.appId)).join("")})}</div>` : "";
+  const flows = canStart() ? launchFlows() : [];
+  const entries = flows.slice(0,6).map(flow => `<li class="start-item">
+    <span class="tile-icon">${icon("flow")}</span><h3>${e(flow.name)}</h3>
+    ${button("发起","start-quick",{id:flow.id,kind:"text",glyph:"right"})}</li>`).join("");
+  const entryPanel = canStart() ? `<section class="panel home-apps">${panelHead("业务入口")}
+    ${entries ? `<ul class="start-list">${entries}</ul>` : empty("暂无可发起流程")}</section>` : "";
+  return heading("工作台","",startButton()) + `<div class="workgrid${entryPanel ? "" : " single"}">
+    <div class="home-tasks">${picker}<div class="content-tabs home-tabs" role="tablist" aria-label="个人任务">${tabs}</div>
+      <div id="home-task-panel" role="tabpanel" aria-labelledby="home-tab-${state.homeTab}">
+        ${taskList(currentReview(),title,{pending,history:!pending,workbench:currentApp()})}</div>
+    </div>${entryPanel}</div>`;
 }
 
 const flowStates = {draft:"草稿", published:"已发布", changes:"有未发布修改"};
@@ -988,13 +1021,16 @@ async function loadSpace(id) {
   const space = state.spaces.find(item => item.id === id) || state.spaces[0] || null;
   const q = "?projectId=" + path(space?.id || "");
   const emptyCatalog = {members:[],agents:[],connections:[]};
-  const [apps, runs, flows, catalog, inbox, notices] = space ? await Promise.all([
-    request("/apps" + q), request("/runs" + q), space.design ? request("/flows" + q) : [],
+  const [apps, flows, catalog, recent, notices] = space ? await Promise.all([
+    request("/apps" + q), space.design ? request("/flows" + q) : [],
     space.design ? request("/spaces/" + path(space.id) + "/catalog") : emptyCatalog,
-    request(inboxPath(space.id)), request(notificationsPath(space.id) + "?pageSize=1"),
-  ]) : [[],[],[],emptyCatalog,[],{unread:0}];
+    space.design ? request(recentFlowsPath(space.id)) : [],
+    request(notificationsPath(space.id) + "?pageSize=1"),
+  ]) : [[],[],emptyCatalog,[],{unread:0}];
   state.space = space;
   state.appId = "";
+  state.homeTab = "todo";
+  state.recentFlows = recent || [];
   state.review = {};
   state.localFilters = {};
   state.webhooks = [];
@@ -1011,10 +1047,8 @@ async function loadSpace(id) {
     localStorage.removeItem(oldSpaceKey);
   }
   state.apps = apps ?? [];
-  state.runs = runs ?? [];
   state.flows = flows ?? [];
   state.catalog = catalog;
-  state.inbox = inbox || [];
   state.unread = notices.unread || 0;
 }
 
@@ -1099,7 +1133,7 @@ function refreshSession() {
 async function leaveRevokedScope(space) {
   document.querySelector("dialog[open]")?.close();
   state.space = null;
-  Object.assign(state,{draft:null,run:null,results:null,submission:null,runs:[],inbox:[],apps:[],flows:[],members:[],review:{}});
+  Object.assign(state,{draft:null,run:null,results:null,submission:null,recentFlows:[],apps:[],flows:[],members:[],review:{}});
   frame("home");
   await loadSpace(space?.id);
   if (state.view === "home") render();
@@ -1111,16 +1145,15 @@ setInterval(() => { if (!document.hidden) refreshSession(); },5000);
 
 async function refreshLists() {
   if (!state.space) return;
-  state.runs = await request("/runs" + spaceParams());
   state.apps = (await request("/apps" + spaceParams())) ?? [];
   if (state.appId && !currentApp()) state.appId = "";
   if (canDesign()) state.flows = (await request("/flows" + spaceParams())) ?? [];
-  state.inbox = await request(inboxPath(state.space.id));
 }
 
 async function showRun(id, source = state.view, submission = null) {
   const run = await request("/runs/" + path(id));
   if (submission && (state.view !== "submission" || state.submission !== submission)) return;
+  if (["runs","inbox"].includes(source) && run.projectId && run.projectId !== state.space?.id) await loadSpace(run.projectId);
   if (source !== "detail") state.runBack = source;
   if (submission || source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "application";
   if (state.run?.id !== run.id || state.run?.attempt !== run.attempt) state.runNode = "";
@@ -1167,7 +1200,10 @@ function writeRoute(replace = false, from = "") {
   const params = new URLSearchParams();
   const project = state.view === "detail" ? state.run.projectId || state.space?.id : state.space?.id;
   if (project) params.set("space",project);
-  if (state.appId && ["home","runs","inbox"].includes(state.view)) params.set("app",state.appId);
+  if (state.view === "home") {
+    if (state.appId) params.set("app",state.appId);
+    if (state.homeTab === "mine") params.set("tab","mine");
+  }
   if (state.view === "editor") params.set("id",state.draft.id);
   if (state.view === "detail") params.set("id",state.run.id);
   for (const [key,value] of Object.entries(localFilters(localFilterKey(state.view)))) {
@@ -1175,7 +1211,7 @@ function writeRoute(replace = false, from = "") {
   }
   if (state.view === "webhooks" && state.triggerTab !== "webhook") params.set("tab",state.triggerTab);
   if (["resources","platform-resources"].includes(state.view) && state.resourceTab !== "agent") params.set("tab",state.resourceTab);
-  const page = reviewViews.includes(state.view) ? listState() : null;
+  const page = reviewViews.includes(currentReview()) ? listState() : null;
   if (page) {
     for (const [key,value] of Object.entries(page.filters)) if (value) params.set(key,value);
     const before = page.cursors.at(-1);
@@ -1200,11 +1236,15 @@ async function restoreRoute({view, params, saved}) {
     if (project && authorizedSpace && state.space?.id !== project) await loadSpace(project);
     if (!authorizedSpace && view !== "detail" && !view.startsWith("platform-")) throw new Error("无法打开此空间，请检查访问权限。");
     const appID = params.get("app");
-    state.appId = state.apps.some(app => app.id === appID) ? appID : "";
-    if (reviewViews.includes(view)) {
-      const page = listState(view);
+    if (view === "home") {
+      state.appId = state.apps.some(app => app.id === appID) ? appID : "";
+      state.homeTab = params.get("tab") === "mine" ? "mine" : "todo";
+    }
+    const review = view === "home" ? "home-" + state.homeTab : view;
+    if (reviewViews.includes(review)) {
+      const page = state.review[review] = {cursors:[""],result:null,error:"",loading:false};
       page.filters = {pageSize:"20"};
-      for (const key of listFields[view]) if (params.has(key)) page.filters[key] = params.get(key);
+      for (const key of listFields[review]) if (params.has(key)) page.filters[key] = params.get(key);
       const before = params.get("before");
       page.cursors = saved?.route === location.hash && saved.cursors?.length ? [...saved.cursors] : before ? ["",before] : [""];
     }
@@ -1249,6 +1289,10 @@ function frame(view, {from = "", push = true} = {}) {
   writeRoute(!push,from);
   render();
   document.querySelector("#content")?.focus();
+  if (view === "home" && state.space) {
+    const page = listState();
+    if (!page.result && !page.loading) return loadReview();
+  }
 }
 
 async function saveDraft() {
@@ -1373,22 +1417,57 @@ async function submitWorkflow(view, release, values) {
   }
 }
 
-async function startSubmission(appId, flowId = "") {
-  if (!canStart()) return;
-  const active = appId || state.appId;
-  if (!active) throw new Error("请先选择可发起任务的工作台");
+async function startSubmission(flow) {
+  if (!canStart() || !flow) return;
   const spaceId = state.space.id;
-  const selected = await request("/apps/" + path(active) + "/workflows");
+  const selected = await request("/apps/" + path(flow.appId) + "/workflows");
   if (spaceId !== state.space?.id) return;
-  const releases = (selected.workflows || []).filter(release => !flowId || release.id === flowId + "-v" + release.version);
-  if (!releases.length) throw new Error("该工作台暂无可发起的流程");
-  const first = releases[0];
+  const release = (selected.workflows || []).find(item => item.id === flow.id + "-v" + item.version);
+  if (!release) throw new Error("此流程暂时无法发起，请刷新后重试。");
   openSubmission({
-    title:"发起任务", submitLabel:"提交",
-    caption:releases.length === 1 ? `${first.name} · v${first.version}` : selected.app.name,
-    releases,
-    send:(release,{input},key) => request("/runs","POST",{appId:selected.app.id, releaseId:release.id, input},key),
+    title:"发起任务", submitLabel:"提交", caption:`${release.name} · v${release.version}`, releases:[release],
+    send:async (_, {input}, key) => {
+      const created = await request("/runs","POST",{appId:flow.appId,releaseId:release.id,input},key);
+      if (state.space?.id === spaceId) {
+        state.recentFlows = [flow.id,...state.recentFlows.filter(id => id !== flow.id)];
+        delete state.review["home-mine"];
+      }
+      return created;
+    },
   });
+}
+
+function launchDialog() {
+  if (!canStart()) return;
+  const flows = launchFlows();
+  let choices = flows, chosen;
+  const item = dialog("发起任务",field("workflow-search","搜索流程",{type:"search",hideLabel:true,
+    extra:'placeholder="搜索流程名称" maxlength="160" autofocus"'}) +
+    '<ul class="launch-choices" aria-label="可发起的流程"></ul>',
+  "继续",() => (chosen || choices.length === 1) ? startSubmission(chosen || choices[0]) : false,
+  {blockDismissWhileSubmitting:true});
+  const form = item.querySelector("form");
+  const submit = form.querySelector('[type="submit"]');
+  submit.hidden = true;
+  const search = form.elements["workflow-search"];
+  const list = form.querySelector(".launch-choices");
+  const update = () => {
+    const query = search.value.trim().toLocaleLowerCase().split(/\s+/);
+    choices = flows.filter(flow => query.every(word => flow.name.toLocaleLowerCase().includes(word)));
+    list.innerHTML = choices.map(flow => `<li><button type="button" data-flow="${e(flow.id)}">${e(flow.name)}${icon("right")}</button></li>`).join("") ||
+      '<li class="muted">没有符合条件的流程</li>';
+  };
+  search.addEventListener("input",() => {
+    chosen = null;
+    update();
+  });
+  list.addEventListener("click",event => {
+    const button = event.target.closest("[data-flow]");
+    if (!button || submit.disabled) return;
+    chosen = choices.find(flow => flow.id === button.dataset.flow);
+    form.requestSubmit(submit);
+  });
+  update();
 }
 
 const resourcePath = () => state.space ? "/spaces/" + path(state.space.id) : "";
@@ -1582,7 +1661,6 @@ async function refreshGovernanceSpaces(source) {
   const current = state.spaces.find(item => item.id === state.space?.id);
   if (current) {
     state.space = current;
-    state.inbox = await request(inboxPath(current.id));
   }
   else await loadSpace(state.spaces[0]?.id);
   if (source === "platform") {
@@ -1629,14 +1707,13 @@ async function navigateTo(id) {
     ]);
     if (id === "apps" && activeSpace()) next.flows = await request("/flows" + spaceParams() + "&publishedFields=true");
     if (id === "flows") next.flows = (await request("/flows" + spaceParams())) ?? [];
-    if (id === "inbox") next.inbox = await request(inboxPath(space));
   } catch (error) {
     if (ticket === navigationID) throw error;
     return;
   }
   if (ticket !== navigationID || space !== state.space?.id) return;
   Object.assign(state,next);
-  frame(id);
+  await frame(id);
   if (reviewViews.includes(id)) await loadReview(id);
 }
 
@@ -1667,12 +1744,12 @@ async function copyText(value, label) {
 }
 
 async function changeReview(update, reveal = false) {
-  const view = state.view;
+  const view = currentReview();
   const page = listState(view);
   update(page);
   writeRoute(true);
   await loadReview(view);
-  if (reveal && compactViewport.matches && state.view === view && listState(view) === page) {
+  if (reveal && compactViewport.matches && currentReview() === view && listState(view) === page) {
     const results = app.querySelector(".review-results");
     results?.focus({preventScroll:true});
     results?.scrollIntoView({block:"start"});
@@ -1706,16 +1783,17 @@ const actions = {
     applyTheme(theme);
     try { localStorage.setItem(themeKey,theme); } catch { /* This page still uses the chosen theme. */ }
   },
-  logout: () => saveBeforeLeaving(async () => { await request("/api/auth/logout","POST",{}); await login(); }),
+  logout: () => saveBeforeLeaving(async () => {
+    await request("/api/auth/logout","POST",{});
+    history.replaceState(null,"",location.pathname + location.search);
+    await login();
+  }),
   navigate: id => saveBeforeLeaving(() => navigateWithFeedback(id)),
-  "switch-app": async id => {
-    if (state.appId === id) return;
-    state.appId = id;
-    if (state.view === "runs") await changeReview(page => { page.cursors = [""]; });
-    else { writeRoute(true); render(); }
-    const selected = document.querySelector('.workbench-tabs [aria-selected="true"]');
-    selected?.focus({preventScroll:true});
-    selected?.scrollIntoView({block:"nearest",inline:"nearest",container:"nearest"});
+  "home-tab": async id => {
+    if (id === state.homeTab) return;
+    state.homeTab = id;
+    await frame("home");
+    if (state.view === "home" && state.homeTab === id) app.querySelector('.home-tabs [aria-selected="true"]')?.focus({preventScroll:true});
   },
   "node-resources": kind => saveBeforeLeaving(async () => {
     if (!state.draft?.id) await saveDraft();
@@ -1743,13 +1821,7 @@ const actions = {
     await actions.navigate("space-settings");
   }),
   "flow-runs": id => {
-    state.appId = "";
-    listState("runs").filters = {pageSize:"20",flowId:id};
-    listState("runs").cursors = [""];
-    return navigateTo("runs");
-  },
-  "my-runs": () => {
-    listState("runs").filters = {pageSize:"20",mine:"true"};
+    listState("runs").filters = {pageSize:"20",flowId:id,spaceId:state.space.id};
     listState("runs").cursors = [""];
     return navigateTo("runs");
   },
@@ -1949,8 +2021,8 @@ const actions = {
   },
   "new-app": () => appDialog(),
   "edit-app": id => appDialog(state.apps.find(item => item.id === id)),
-  start: id => startSubmission(id),
-  "start-quick": (id,element) => startSubmission(element.dataset.app,id),
+  start: launchDialog,
+  "start-quick": id => startSubmission(launchFlows().find(flow => flow.id === id)),
   "back-submission": () => saveBeforeLeaving(() => {
     const from = state.submission.from;
     state.submission = null;
@@ -1990,7 +2062,7 @@ app.addEventListener("keydown", event => {
   if (list.classList.contains("detail-tabs")) selectDetailTab(tabs[next]);
   else if (list.classList.contains("resource-tabs")) activateResourceTab(tabs[next]);
   else if (list.classList.contains("trigger-tabs")) activateTriggerTab(tabs[next]);
-  else actions["switch-app"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
+  else if (list.classList.contains("home-tabs")) actions["home-tab"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
 });
 
 app.addEventListener("click", async event => {
@@ -2026,6 +2098,7 @@ app.addEventListener("submit", async event => {
   if (form.matches("[data-review-filter]")) {
     event.preventDefault();
     const filters = Object.fromEntries(new FormData(form));
+    filters.pageSize ||= listState().filters.pageSize;
     const invalidDate = [form.elements.start, form.elements.end].find(input => input?.validity.badInput);
     const reversed = filters.start && filters.end && filters.start > filters.end;
     if (invalidDate || reversed) {
@@ -2067,6 +2140,7 @@ app.addEventListener("submit", async event => {
 const nodeProps = {"node-name":"name","node-config":"config","node-assignee":"assignee","node-prompt":"prompt","node-field":"field","node-equals":"equals","node-route":"route"};
 app.addEventListener("input", event => {
   const element = event.target;
+  if (element.form?.matches("[data-review-filter]")) element.form.dataset.edited = "";
   if (element.matches('[data-review-filter] input[type="date"]')) {
     const error = element.form.querySelector(".list-filter-error");
     error.hidden = true;
@@ -2095,7 +2169,16 @@ app.addEventListener("change", async event => {
   const element = event.target;
   try {
     if (state.view === "submission" && element.closest("#submission-fields")) state.submission.dirty = true;
-    if (element.id === "space") {
+    if (element.id === "workbench-picker") {
+      state.appId = element.value;
+      for (const key of ["home-todo","home-mine"]) {
+        const filters = {...listState(key).filters,flowId:""};
+        state.review[key] = {filters,cursors:[""],result:null,error:"",loading:false};
+      }
+      writeRoute(true);
+      await loadReview();
+      app.querySelector("#workbench-picker")?.focus({preventScroll:true});
+    } else if (element.id === "space") {
       const nextSpace = element.value;
       element.value = state.space?.id || "";
       if (nextSpace === "new") { await saveBeforeLeaving(actions["new-space"]); return; }
@@ -2196,18 +2279,6 @@ setInterval(async () => {
         state.schedules = schedules;
         list.outerHTML = schedulePanel();
       }
-    } else if (["home","inbox"].includes(view)) {
-      const [inbox,runs] = await Promise.all([
-        request(inboxPath(spaceID)), view === "home" ? request("/runs" + spaceParams()) : state.runs,
-      ]);
-      if (state.view === view && state.space?.id === spaceID && !openAccount() &&
-          (JSON.stringify(inbox) !== JSON.stringify(state.inbox) || JSON.stringify(runs) !== JSON.stringify(state.runs))) {
-        const focused = document.activeElement?.matches('.workbench-tabs [role="tab"]');
-        state.inbox = inbox;
-        state.runs = runs;
-        render();
-        if (focused) document.querySelector('.workbench-tabs [aria-selected="true"]')?.focus();
-      }
     }
   } catch (error) {
     if (error.status === 401) await login().catch(() => {});
@@ -2221,10 +2292,7 @@ setInterval(async () => {
   const projectID = state.space.id;
   refreshNotices = true;
   try {
-    const [notices,inbox] = await Promise.all([
-      request(notificationsPath(projectID) + "?pageSize=1"),
-      ["home","inbox"].includes(state.view) ? state.inbox : request(inboxPath(projectID)),
-    ]);
+    const notices = await request(notificationsPath(projectID) + "?pageSize=1");
     if (state.space?.id !== projectID) return;
     const unreadChanged = notices.unread !== state.unread;
     state.unread = notices.unread;
@@ -2233,11 +2301,7 @@ setInterval(async () => {
       dot.hidden = !state.unread;
       dot.parentElement.querySelector("#unread-count").textContent = state.unread ? `${state.unread} 条未读` : "";
     }
-    if (JSON.stringify(inbox) !== JSON.stringify(state.inbox)) {
-      state.inbox = inbox;
-      const nav = app.querySelector(".sidebar");
-      if (nav && !nav.contains(document.activeElement)) nav.outerHTML = sidebar();
-    }
+    if (state.view === "home" && canRefreshHome()) await loadReview(currentReview(),true);
     if (unreadChanged && state.view === "notifications" && !document.activeElement?.closest(".notification-list,.list-filters")) await loadReview();
   } catch { /* The next refresh or opening Notifications will retry. */ }
   finally { refreshNotices = false; }

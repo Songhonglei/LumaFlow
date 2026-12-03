@@ -129,6 +129,17 @@ paths:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/Run'}}
         '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/recent-flows:
+    get:
+      operationId: listRecentWorkflows
+      parameters:
+        - $ref: '#/components/parameters/spacePath'
+      responses:
+        '200':
+          description: Distinct workflow IDs most recently started manually by the caller in this space, newest first.
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
   /spaces/{spaceId}/audit:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -360,7 +371,8 @@ paths:
     get:
       operationId: listRuns
       parameters:
-        - $ref: '#/components/parameters/project'
+        - {name: projectId, in: query, schema: {type: string}, description: Required unless scope is all.}
+        - {name: scope, in: query, schema: {type: string, enum: [all]}, description: With no projectId, search all spaces visible to the caller.}
         - name: appId
           in: query
           schema: {type: string}
@@ -378,6 +390,11 @@ paths:
           description: ID of the last visible task on the previous page.
         - $ref: '#/components/parameters/pageSize'
         - {name: q, in: query, schema: {type: string}, description: Match the visible task's name or ID.}
+        - {name: flowName, in: query, schema: {type: string}, description: Match part of the workflow name.}
+        - {name: originator, in: query, schema: {type: string}, description: Match the initiator ID or part of the account or display name.}
+        - {name: handler, in: query, schema: {type: string}, description: Match a current handler ID or part of the account or display name.}
+        - {name: todo, in: query, schema: {type: boolean}, description: Include pending approvals and tasks returned for more information.}
+        - {name: assigned, in: query, schema: {type: boolean}, description: Include only pending tasks the caller can approve or resubmit.}
         - {name: status, in: query, schema: {type: string}}
         - {name: source, in: query, schema: {type: string, enum: [manual, webhook, schedule, trial]}}
         - {name: mine, in: query, schema: {type: boolean}, description: Include only tasks initiated by the caller.}
@@ -721,6 +738,10 @@ components:
         isOwner: {type: boolean}
         canReview: {type: boolean}
         canRetry: {type: boolean, description: Whether the requester can retry this run from its detail view.}
+        projectId: {type: string}
+        projectName: {type: string}
+        originator: {$ref: '#/components/schemas/RunPerson'}
+        currentHandlers: {type: array, items: {$ref: '#/components/schemas/RunPerson'}}
         nodes:
           type: array
           items:
@@ -736,3 +757,8 @@ components:
         decisions: {type: array, items: {type: object}}
         evidence: {type: array, items: {type: object}}
         documents: {type: array, items: {$ref: '#/components/schemas/Document'}}
+    RunPerson:
+      type: object
+      properties:
+        name: {type: string}
+        account: {type: string}

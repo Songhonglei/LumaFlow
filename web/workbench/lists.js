@@ -24,8 +24,11 @@ const search = (key,label,value) => field(key,label,{type:"search",value,hideLab
 const dateFields = filters => field("start","开始日期",{type:"date",value:filters.start}) +
   field("end","结束日期",{type:"date",value:filters.end});
 
+const taskFields = ["q","mine","status","flowId","flowName","originator","handler","source","spaceId","start","end","pageSize"];
+const personalFields = ["flowId","status","start","end","pageSize"];
 export const listFields = {
-  runs:["q","mine","status","flowId","source","start","end","pageSize"],
+  runs:taskFields, inbox:taskFields,
+  "home-todo":personalFields, "home-mine":personalFields,
   "platform-audit":["start","end","action","actor","target","spaceId","pageSize"],
   "space-audit":["start","end","action","actor","target","pageSize"],
   notifications:["unread","pageSize"],
@@ -51,13 +54,23 @@ export function listQuery(filters, before) {
 export function listForm(view, filters, {flows = [], actions = {}, spaces = [], loading = false, compact = false} = {}) {
   const size = picker("pageSize","每页条数",pageSizes,filters.pageSize, "",inControl);
   let quick, advanced = "", advancedKeys = [];
-  if (view === "runs") {
+  const pending = ["inbox","home-todo"].includes(view);
+  const personal = view.startsWith("home-");
+  const statuses = Object.entries(statusLabels).filter(([key]) => pending ? ["waiting","needs_input"].includes(key) :
+    !["pending","skipped","disabled","waiting_approval"].includes(key));
+  if (personal) {
+    quick = picker("flowId","流程",flows,filters.flowId,"全部流程",inControl) +
+      picker("status","状态",statuses,filters.status,"全部状态",inControl) + dateFields(filters);
+  } else if (view === "runs" || view === "inbox") {
     quick = search("q","搜索任务",filters.q) +
-      picker("mine","任务范围",[["true","我发起的"]],filters.mine,"全部可见任务",inControl) +
-      picker("status","状态",Object.entries(statusLabels).filter(([key]) => !["pending","skipped","disabled","waiting_approval"].includes(key)),filters.status,"全部状态",inControl);
-    advanced = picker("flowId","流程",flows,filters.flowId,"全部流程") +
+      search("originator","发起人",filters.originator) + search("handler","当前处理人",filters.handler) +
+      picker("status","状态",statuses,filters.status,"全部状态",inControl);
+    advanced = (filters.flowId ? picker("flowId","流程",flows,filters.flowId,"全部流程") : "") +
+      search("flowName","流程名称",filters.flowName) +
+      picker("spaceId","空间",spaces,filters.spaceId,"全部空间") +
+      (view === "runs" ? picker("mine","任务范围",[["true","我发起的"]],filters.mine,"全部可见任务") : "") +
       picker("source","来源",Object.entries(sourceLabels),filters.source,"全部来源") + dateFields(filters);
-    advancedKeys = ["flowId","source","start","end"];
+    advancedKeys = ["flowId","flowName","spaceId","mine","source","start","end"];
   } else if (view === "notifications") {
     quick = picker("unread","阅读状态",[["true","未读"]],filters.unread,"全部通知",inControl) + size;
   } else {
@@ -71,7 +84,7 @@ export function listForm(view, filters, {flows = [], actions = {}, spaces = [], 
   const more = advanced ? button(`更多筛选${advancedCount ? ` · ${advancedCount}` : ""}`,"toggle-review-advanced",{
     kind:"ghost review-more",glyph:"down",extra:'aria-expanded="false" aria-controls="review-advanced"',
   }) : "";
-  const form = `<form class="list-filters review-filter-form" data-review-filter aria-busy="${loading}" novalidate><fieldset ${loading ? "disabled" : ""}>
+  const form = `<form class="list-filters review-filter-form${personal ? " personal-filter-form" : ""}" data-review-filter aria-busy="${loading}" novalidate><fieldset ${loading ? "disabled" : ""}>
     <legend class="sr-only">筛选条件</legend>
     <div class="review-quick">${quick}</div>
     ${advanced ? `<div class="review-advanced" id="review-advanced">${advanced}

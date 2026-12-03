@@ -210,14 +210,18 @@ func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID string, e
 // BusinessApprovalRuns returns every task with a waiting node in its current attempt.
 func (r *BusinessWorkflowRepo) BusinessApprovalRuns(project string) ([]domain.BusinessRun, error) {
 	rows := []domain.BusinessRun{}
-	runID := "('luma-' || b.id || '-' || b.attempt)"
-	if r.db.Dialector.Name() == "mysql" {
-		runID = "CONCAT('luma-', b.id, '-', b.attempt)"
-	}
+	runID := businessEngineIDSQL(r.db, "b")
 	err := r.db.Table("business_runs AS b").Select("b.*").
 		Where("b.project_id = ? AND EXISTS (SELECT 1 FROM run_nodes AS n WHERE n.run_id = "+runID+" AND n.status = ?)",
 			project, "waiting_approval").Order("b.created_at DESC, b.id DESC").Find(&rows).Error
 	return rows, err
+}
+
+func businessEngineIDSQL(db *gorm.DB, table string) string {
+	if db.Dialector.Name() == "mysql" {
+		return "CONCAT('luma-', " + table + ".id, '-', " + table + ".attempt)"
+	}
+	return "('luma-' || " + table + ".id || '-' || " + table + ".attempt)"
 }
 
 func (r *BusinessWorkflowRepo) BusinessRunProgress(id string) (domain.Run, bool) {

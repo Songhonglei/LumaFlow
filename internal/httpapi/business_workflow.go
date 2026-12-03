@@ -61,6 +61,7 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.GET("/spaces/:id/audit", h.audit)
 	group.GET("/spaces/:id/approvals", h.spaceApprovals)
 	group.GET("/spaces/:id/inbox", h.workInbox)
+	group.GET("/spaces/:id/recent-flows", h.recentWorkFlows)
 	group.POST("/runs/:id/assignment", h.reassignApproval)
 	group.POST("/spaces/:id/state/:action", h.changeSpaceState)
 	group.POST("/spaces/:id/owner", h.changeSpaceOwner)
@@ -546,6 +547,19 @@ func (h *businessWorkflowHandlers) apps(c *gin.Context) {
 		items = append(items, item)
 	}
 	c.JSON(200, items)
+}
+
+func (h *businessWorkflowHandlers) recentWorkFlows(c *gin.Context) {
+	space, ok := h.space(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+	ids, err := h.repo.RecentBusinessFlows(space.ID, workActor(c).ID)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	c.JSON(200, append([]string{}, ids...))
 }
 
 func (h *businessWorkflowHandlers) saveApp(c *gin.Context) {

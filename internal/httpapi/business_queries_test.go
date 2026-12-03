@@ -161,6 +161,25 @@ func TestWorkQueryPaginationAndInbox(t *testing.T) {
 	if len(inbox) != 1 || inbox[0]["id"] != f.oldRun || inbox[0]["pendingSince"] == nil || inbox[0]["originator"] == nil {
 		t.Fatalf("old pending approval missing: %+v", inbox)
 	}
+	search := "/runs?scope=all&pageSize=1&todo=true&flowName=" + url.QueryEscape("账期") +
+		"&originator=" + url.QueryEscape("验收负责人") + "&handler=polish-reviewer"
+	if pending := get(f.admin, search, 200); len(pending.Items) != 1 ||
+		pending.Items[0]["id"] != f.oldRun || pending.Items[0]["projectId"] != f.project ||
+		pending.Items[0]["canReview"] != false || pending.Items[0]["currentHandlers"] == nil {
+		t.Fatalf("visible pending tasks: %+v", pending)
+	}
+	if assigned := get(f.reviewer, search+"&assigned=true", 200); len(assigned.Items) != 1 || assigned.Items[0]["canReview"] != true {
+		t.Fatalf("assigned pending tasks: %+v", assigned)
+	}
+	for _, user := range []domain.User{f.viewer, f.spare} {
+		if invisible := get(user, search, 200); len(invisible.Items) != 0 {
+			t.Fatalf("query returned a hidden task for %s: %+v", user.LoginName, invisible)
+		}
+	}
+	recent := requestJSONAuthed[[]string](t, f.handler, f.admin, "GET", workAPI+space+"/recent-flows", nil, 200)
+	if len(recent) != 2 || recent[1] != f.flow {
+		t.Fatalf("unexpected recent distinct workflows: %v", recent)
+	}
 	filter := "?pageSize=20&action=space.member&target=review_batch_&actor=" + url.QueryEscape("验收负责人")
 	a = get(f.admin, space+"/audit"+filter+"&spaceId="+f.other, 200)
 	b = get(f.admin, space+"/audit"+filter+"&before="+a.Next, 200)
@@ -193,5 +212,8 @@ func TestWorkQueryPaginationAndInbox(t *testing.T) {
 	inbox = requestJSONAuthed[[]map[string]any](t, f.handler, f.reviewer, "GET", workAPI+space+"/inbox", nil, 200)
 	if len(inbox) != 0 {
 		t.Fatalf("frozen workspace exposed inbox actions: %+v", inbox)
+	}
+	if assigned := get(f.reviewer, search+"&assigned=true", 200); len(assigned.Items) != 0 {
+		t.Fatalf("frozen workspace exposed actionable tasks: %+v", assigned)
 	}
 }
