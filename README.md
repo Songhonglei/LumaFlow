@@ -61,6 +61,8 @@ Luma Flow is based on the [Tencent LoopForge v0.4.3](https://github.com/Tencent/
 
 ## Release
 
+**[Linux candidate downloads](https://github.com/Songhonglei/LumaFlow/releases/tag/candidate-f20c8fa)** · Choose Minimal, Standard, or Full for x86_64 or arm64. [Compare sizes and installation options](https://songhonglei.github.io/LumaFlow/#start).
+
 `v0.2.0-alpha.3` is a self-hosted prerelease for trusted environments. The platform image supports Linux amd64 and arm64. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
 
 **[Download the installer (.tar.gz)](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/lumaflow-v0.2.0-alpha.3.tar.gz)** · [SHA-256 checksums](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/SHA256SUMS) · [Release notes](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) · [All releases](https://github.com/Songhonglei/LumaFlow/releases)

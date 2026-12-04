@@ -20,7 +20,7 @@
         <a class="brand" href="./"><img class="brand-mark" src="assets/lumaskill-mark.svg" width="32" height="32" alt=""><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a>
         <ul class="nav-links">
           <li><a href="#screens">流程演示</a></li>
-          <li><a href="#start">自托管</a></li>
+          <li><a href="#start">下载</a></li>
           <li><a class="repo-link" href="https://github.com/Songhonglei/LumaFlow">GitHub</a></li>
         </ul>
       </nav>
@@ -30,7 +30,7 @@
       <section class="hero wrap" aria-labelledby="hero-title">
         <h1 id="hero-title">轻松定义业务工作流，<span class="title-line">让<span class="title-accent">人、Agent、系统</span>更好协作</span></h1>
         <p>在工作台发起任务、处理待办、跟进结果。已有系统可通过 Webhook 或 API 接入。</p>
-        <a class="action" href="#start">快速开始</a>
+        <a class="action" href="#start">下载安装包</a>
       </section>
 
       <section class="wrap showcase" id="screens" aria-label="界面演示" aria-roledescription="轮播">
@@ -131,17 +131,27 @@
       <section class="start-section" id="start" aria-labelledby="start-title">
         <div class="wrap start">
           <div>
-            <h2 id="start-title">在本机跑一遍</h2>
-            <p>准备 Linux、Docker Engine、Docker Compose v2 和 Python 3。用内置的月结或材料审核模板走一遍提交和审批，无需模型密钥。</p>
+            <h2 id="start-title">下载 Luma Flow</h2>
+            <p>候选版 <code>v0.2.0-candidate.f20c8fa</code>。在目标服务器运行 <code>uname -m</code>，Intel 或 AMD 选 x86_64，ARM 选 arm64。</p>
+            <table class="download-table" aria-label="Linux 候选安装包">
+              <thead><tr><th scope="col">版本</th><th scope="col">x86_64</th><th scope="col">arm64</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">纯净版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/lumaflow-v0.2.0-candidate.f20c8fa-minimal-linux-x86_64.tar.gz" aria-label="下载纯净版 x86_64，165.9 MiB">165.9 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/lumaflow-v0.2.0-candidate.f20c8fa-minimal-linux-arm64.tar.gz" aria-label="下载纯净版 arm64，162.1 MiB">162.1 MiB</a></td></tr>
+                <tr><th scope="row">推荐版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/lumaflow-v0.2.0-candidate.f20c8fa-standard-linux-x86_64.tar.gz" aria-label="下载推荐版 x86_64，265.4 MiB">265.4 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/lumaflow-v0.2.0-candidate.f20c8fa-standard-linux-arm64.tar.gz" aria-label="下载推荐版 arm64，255.0 MiB">255.0 MiB</a></td></tr>
+                <tr><th scope="row">完整版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/lumaflow-v0.2.0-candidate.f20c8fa-full-linux-x86_64.tar.gz" aria-label="下载完整版 x86_64，816.2 MiB">816.2 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/lumaflow-v0.2.0-candidate.f20c8fa-full-linux-arm64.tar.gz" aria-label="下载完整版 arm64，796.4 MiB">796.4 MiB</a></td></tr>
+              </tbody>
+            </table>
+            <p>纯净版和推荐版首次安装按需拉取 MySQL。完整版附 MySQL 和 AI、企微工具，支持离线安装。</p>
             <ul class="guide-links">
-              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3">下载安装包</a></li>
-              <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-self-host.md">自托管指南</a></li>
+              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/tag/candidate-f20c8fa">GitHub 发布页</a></li>
+              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa/SHA256SUMS">SHA256 校验文件</a></li>
+              <li><a href="https://github.com/Songhonglei/LumaFlow/blob/candidate-f20c8fa/docs/lumaflow-self-host.md#按版本和架构下载">自托管指南</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-webhooks.md">Webhook 接入</a></li>
               <li><a href="https://pypi.org/project/lumaflow-sdk/0.1.0a1/">Python SDK</a></li>
             </ul>
           </div>
           <div class="command">
-            <p class="install-help">下方安装 v0.2.0-alpha.3。试用最新工作台与账号权限，请<a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-alpha.md#开发环境启动">从源码构建</a>。</p>
+            <p class="install-help">准备 Linux、Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。下方命令自动选择推荐版架构。</p>
             <div class="install-card">
               <div class="install-head" hidden>
                 <div class="tab-list install-tabs" role="tablist" aria-label="安装方式">
@@ -151,22 +161,31 @@
                 <button type="button" class="copy-button" command="--copy" commandfor="cli-code">复制命令</button>
               </div>
               <div role="tabpanel" id="install-cli" aria-labelledby="tab-cli">
-                <pre tabindex="0" role="region" aria-label="安装命令"><code id="cli-code">release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3
-curl -fLO "$release/lumaflow-v0.2.0-alpha.3.tar.gz"
-curl -fLO "$release/SHA256SUMS"
-sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
-cd lumaflow-v0.2.0-alpha.3
-bash scripts/lumaflow.sh install</code></pre>
+                <pre tabindex="0" role="region" aria-label="安装命令"><code id="cli-code">(
+  set -eu
+  case "$(uname -m)" in
+    x86_64) arch=x86_64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo '不支持此架构' &gt;&amp;2; exit 1 ;;
+  esac
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/candidate-f20c8fa
+  bundle="lumaflow-v0.2.0-candidate.f20c8fa-standard-linux-$arch"
+  curl -fLO "$release/$bundle.tar.gz"
+  curl -fLO "$release/SHA256SUMS"
+  sha256sum --ignore-missing -c SHA256SUMS
+  tar -xzf "$bundle.tar.gz"
+  cd "$bundle"
+  bash scripts/lumaflow.sh install
+)</code></pre>
               </div>
               <div role="tabpanel" id="install-agent" aria-labelledby="tab-agent" hidden>
                 <p class="install-help">复制指令后，粘贴给有终端权限的 Agent。</p>
-                <pre tabindex="0" role="region" aria-label="Agent 安装指令"><code id="agent-code">请在当前 Linux 环境为我安装 Luma Flow v0.2.0-alpha.3。
-1. 检查 Docker Engine、Docker Compose v2 和 Python 3。
-2. 从 https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3 下载 lumaflow-v0.2.0-alpha.3.tar.gz 和 SHA256SUMS。
-3. 用 sha256sum -c SHA256SUMS 校验。新安装解压到独立目录。升级时按自托管指南保留部署配置、数据路径和卷。
+                <pre tabindex="0" role="region" aria-label="Agent 安装指令"><code id="agent-code">请在当前 Linux 环境为我安装 Luma Flow v0.2.0-candidate.f20c8fa 推荐版。
+1. 检查 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。
+2. 运行 uname -m，从 https://github.com/Songhonglei/LumaFlow/releases/tag/candidate-f20c8fa 下载对应架构的 standard 安装包和 SHA256SUMS。
+3. 执行 sha256sum --ignore-missing -c SHA256SUMS。新安装解压到独立目录。升级时按自托管指南保留部署配置、数据路径和卷。
 4. 进入部署目录，运行 bash scripts/lumaflow.sh install。
-5. 验证 /api/health，告诉我工作台地址。若安装失败，请指出失败步骤。</code></pre>
+5. 验证 /api/health，告诉我工作台地址。</code></pre>
               </div>
               <p class="copy-status" role="status"></p>
             </div>
@@ -179,7 +198,7 @@ bash scripts/lumaflow.sh install</code></pre>
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div><a class="brand" href="./"><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a><span class="version">v0.2.0-alpha.3</span></div>
+      <div><a class="brand" href="./"><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a><span class="version">候选版 f20c8fa</span></div>
       <p>基于 <a href="https://github.com/Tencent/LoopForge/tree/v0.4.3">Tencent LoopForge</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
     </div>
   </footer>

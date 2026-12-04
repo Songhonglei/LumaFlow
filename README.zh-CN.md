@@ -61,6 +61,8 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 
 ## Release
 
+**[下载 Linux 候选版](https://github.com/Songhonglei/LumaFlow/releases/tag/candidate-f20c8fa)** · 纯净版、推荐版和完整版均提供 x86_64 与 arm64 安装包。[查看体积与安装方式](https://songhonglei.github.io/LumaFlow/#start)。
+
 `v0.2.0-alpha.3` 是面向可信团队的自托管预发行版。平台镜像支持 Linux amd64 和 arm64。[部署边界](docs/lumaflow-self-host.md#部署边界)
 
 **[下载安装包（.tar.gz）](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/lumaflow-v0.2.0-alpha.3.tar.gz)** · [SHA-256 校验文件](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/SHA256SUMS) · [发布说明](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) · [历史版本](https://github.com/Songhonglei/LumaFlow/releases)
