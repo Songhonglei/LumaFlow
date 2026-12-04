@@ -57,6 +57,9 @@ for edition in minimal standard full; do
     if [[ "$edition" == standard && "${LUMAFLOW_SMOKE_RUNTIME:-0}" == 1 ]]; then
       python3 "$repository/e2e/lumaflow/runtime.py" prepare \
         --platform http://127.0.0.1:8090 --checkpoint "$stage/checkpoint.json"
+      run_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["run"])' "$stage/checkpoint.json")
+      sandbox_image=$(docker_access inspect --format '{{.Config.Image}}' "agentflow-luma-$run_id-1")
+      test "$sandbox_image" = "$image"
       bash scripts/lumaflow.sh stop platform
       bash scripts/lumaflow.sh reload
       python3 "$repository/e2e/lumaflow/runtime.py" resume \

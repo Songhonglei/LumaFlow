@@ -1155,7 +1155,8 @@ func dockerBuildWatch(dockerfile domain.DockerfileDefinition) procwatch.Options 
 }
 
 func isolatedRuntimeImage(dockerfile domain.DockerfileDefinition) string {
-	if !isBuiltInIsolatedDockerfile(dockerfile) {
+	business := len(dockerfile.Files) == 0 && dockerfile.Content == businessIsolatedDockerfile
+	if !business && !isBuiltInIsolatedDockerfile(dockerfile) {
 		return ""
 	}
 	return strings.TrimSpace(os.Getenv("AGENTFLOW_ISOLATED_IMAGE"))
@@ -1163,6 +1164,12 @@ func isolatedRuntimeImage(dockerfile domain.DockerfileDefinition) string {
 
 const isolatedDockerfileBase = "FROM node:22-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends git openssh-client python3 ripgrep ca-certificates curl && rm -rf /var/lib/apt/lists/*\n"
 const legacyIsolatedDockerfile = isolatedDockerfileBase + "RUN npm install -g @openai/codex @anthropic-ai/claude-code @tencent-ai/codebuddy-code\nWORKDIR /workspace\n"
+
+// This definition is also installed by migrations/051_lumaflow_work_sandbox.sql.
+// An explicit platform image avoids installing tools at first script execution.
+const businessIsolatedDockerfile = "FROM debian:bookworm-slim\n" +
+	"RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git openssh-client python3 ripgrep && rm -rf /var/lib/apt/lists/*\n" +
+	"WORKDIR /workspace\n"
 
 // IsolatedDockerfile is the platform image recipe. Sandboxes whose Dockerfile
 // is this or the seeded generic-docker one (legacyIsolatedDockerfile) run on

@@ -46,6 +46,8 @@ bash scripts/lumaflow.sh stop
 
 源代码构建默认使用推荐版目标。需要纯净运行环境或预装工具时，使用 `LUMAFLOW_BUILD_TARGET=minimal` 或 `LUMAFLOW_BUILD_TARGET=full` 执行 `bash scripts/lumaflow.sh up`。
 
+新版 Compose 默认让新发布的业务流程复用随包的平台镜像执行脚本。既有流程版本沿用发布时的沙箱。部署时可通过 `LUMAFLOW_SANDBOX_ID` 指定业务流程的沙箱。
+
 ## 配置超级管理员
 
 本节适用于包含新版权限体系的源码构建或镜像。上文的 `v0.2.0-alpha.3` 安装包使用该版本原有的账号初始化流程。

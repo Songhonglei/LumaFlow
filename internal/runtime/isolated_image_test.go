@@ -48,6 +48,14 @@ esac
 	if strings.Contains(string(commands), "build ") || !strings.Contains(string(commands), "--entrypoint sh loopforge-platform:tested -lc") {
 		t.Fatalf("unexpected sandbox commands: %s", commands)
 	}
+	t.Setenv("AGENTFLOW_SKIP_CODEBUDDY_INSTALL", "1")
+	business := domain.DockerfileDefinition{Content: businessIsolatedDockerfile}
+	if got, err := ensureDockerImage(context.Background(), workspace, business); err != nil || got != "loopforge-platform:tested" {
+		t.Fatalf("business runtime image: %q %v", got, err)
+	}
+	if got := effectiveIsolatedDockerfile(business); got.Content != business.Content {
+		t.Fatal("business fallback changed to the general-purpose image")
+	}
 	for _, custom := range []domain.DockerfileDefinition{{Content: "FROM custom\n"}, {Content: IsolatedDockerfile, Files: map[string]string{"custom.txt": "keep"}}} {
 		if isolatedRuntimeImage(custom) != "" {
 			t.Fatal("custom environment replaced by platform runtime")

@@ -182,6 +182,8 @@ else
   luma_compose up -d --build --wait --wait-timeout 180
 fi
 bash scripts/install-schema-extensions.sh
+luma_compose exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u loopforge loopforge' \
+  < migrations/051_lumaflow_work_sandbox.sql
 
 port="$(luma_compose port platform 8080)"
 printf 'Luma Flow workbench: http://127.0.0.1:%s/work/\n' "${port##*:}"
