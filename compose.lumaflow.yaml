@@ -25,6 +25,7 @@ services:
     image: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}
     build:
       context: ${LUMAFLOW_BUILD_CONTEXT:-.}
+      target: ${LUMAFLOW_BUILD_TARGET:-standard}
       args:
         LOOPFORGE_COMMIT: ${LOOPFORGE_COMMIT:-}
         LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}

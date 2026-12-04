@@ -8,9 +8,11 @@ export COMPOSE_FILE=compose.yaml:compose.lumaflow.yaml
 action="${1:-up}"
 bundle=0
 offline=0
+bundle_arch=
 if [[ -f .lumaflow-image ]]; then
   bundle=1
-  LUMAFLOW_IMAGE="${LUMAFLOW_IMAGE:-$(<.lumaflow-image)}"
+  packaged_image=$(<.lumaflow-image)
+  LUMAFLOW_IMAGE="${LUMAFLOW_IMAGE:-$packaged_image}"
   export LUMAFLOW_IMAGE
   if [[ $# -le 1 && "$action" == up ]]; then
     action=install
@@ -27,6 +29,48 @@ fi
 
 select_docker_access || docker_access_fail 'Docker and Docker Compose must be running and accessible.'
 
+if [[ "$bundle" == 1 && -f .lumaflow-bundle ]]; then
+  IFS=' ' read -r bundle_arch platform_id mysql_image mysql_id < .lumaflow-bundle
+  [[ "$bundle_arch" == x86_64 || "$bundle_arch" == arm64 ]] ||
+    docker_access_fail 'Invalid architecture in installation bundle.'
+  if [[ -n "$mysql_image" ]]; then
+    export LUMAFLOW_MYSQL_IMAGE="${LUMAFLOW_MYSQL_IMAGE:-$mysql_image}"
+  fi
+fi
+
+load_packaged_image() {
+  local image=$1 expected_id=$2 archive=$3
+  local image_id
+  [[ "$expected_id" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+    docker_access_fail "Invalid image ID in installation bundle: $image"
+  image_id=$(docker_access image inspect --format '{{.Id}}' "$image" 2>/dev/null) || image_id=
+  if [[ "$image_id" != "$expected_id" ]]; then
+    docker_access load -i "$archive"
+    image_id=$(docker_access image inspect --format '{{.Id}}' "$image") ||
+      docker_access_fail "The bundle did not load the expected image: $image"
+    [[ "$image_id" == "$expected_id" ]] ||
+      docker_access_fail "Image ID does not match the installation bundle: $image"
+  fi
+}
+
+prepare_packaged_images() {
+  [[ -n "${bundle_arch:-}" ]] || return 0
+  local daemon_arch
+  daemon_arch=$(docker_access info --format '{{.OSType}}/{{.Architecture}}')
+  case "$daemon_arch" in
+    linux/amd64|linux/x86_64) daemon_arch=x86_64 ;;
+    linux/arm64|linux/aarch64) daemon_arch=arm64 ;;
+  esac
+  [[ "$daemon_arch" == "$bundle_arch" ]] ||
+    docker_access_fail "This package is for Linux $bundle_arch. Docker reports $daemon_arch."
+  if [[ "$LUMAFLOW_IMAGE" == "$packaged_image" ]]; then
+    load_packaged_image "$packaged_image" "$platform_id" images/platform.tar
+  fi
+  if [[ -n "$mysql_image" && "$LUMAFLOW_MYSQL_IMAGE" == "$mysql_image" ]]; then
+    load_packaged_image "$mysql_image" "$mysql_id" images/mysql.tar
+  fi
+}
+
 luma_compose() (
   if [[ "${LOOPFORGE_DOCKER_USE_SUDO:-0}" == 1 ]]; then
     # sudo clears environment variables. Keep the bundle pin and build
@@ -36,8 +80,8 @@ luma_compose() (
     overrides=$(mktemp "${TMPDIR:-/tmp}/lumaflow-compose.XXXXXXXX")
     trap 'rm -f -- "$overrides"' EXIT
     for name in LUMAFLOW_IMAGE LUMAFLOW_MYSQL_IMAGE LUMAFLOW_BUILD_CONTEXT LOOPFORGE_COMMIT \
-      LOOPFORGE_BUILD_JOBS CODEBUDDY_PACKAGE LUMAFLOW_SANDBOX_ID LUMAFLOW_SUPER_ADMIN \
-      LUMAFLOW_DELEGATED_CONNECTION_HOSTS; do
+      LOOPFORGE_BUILD_JOBS LUMAFLOW_BUILD_TARGET CODEBUDDY_PACKAGE LUMAFLOW_SANDBOX_ID \
+      LUMAFLOW_SUPER_ADMIN LUMAFLOW_DELEGATED_CONNECTION_HOSTS LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION; do
       if [[ "${!name+x}" == x ]]; then
         value="${!name}"
         value="${value//\'/\\\'}"
@@ -82,6 +126,7 @@ if [[ "$action" != install && ( $# -gt 1 || "$action" != up ) ]]; then
   case "$action" in
     reload)
       [[ $# -eq 1 ]] || docker_access_fail 'Usage: bash scripts/lumaflow.sh reload'
+      prepare_packaged_images
       luma_compose up -d --no-build --wait --wait-timeout 180
       ;;
     build)
@@ -95,6 +140,7 @@ if [[ "$action" != install && ( $# -gt 1 || "$action" != up ) ]]; then
         for arg in "$@"; do
           [[ "$arg" != --build ]] || docker_access_fail 'The release bundle cannot build images. Use a source checkout to rebuild.'
         done
+        prepare_packaged_images
         luma_compose up --no-build "$@"
       else
         if [[ " $* " != *" --no-build "* ]]; then
@@ -109,9 +155,11 @@ if [[ "$action" != install && ( $# -gt 1 || "$action" != up ) ]]; then
 fi
 
 if [[ "$action" == install && ! "${LUMAFLOW_IMAGE:-}" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]]; then
-  docker_access_fail 'Install from a release bundle or set LUMAFLOW_IMAGE to a published image digest.'
+  [[ -n "${bundle_arch:-}" && "$LUMAFLOW_IMAGE" == "$packaged_image" ]] ||
+    docker_access_fail 'Install from a release bundle or set LUMAFLOW_IMAGE to a published image digest.'
 fi
 
+prepare_packaged_images
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-lumaflow}" \
   LOOPFORGE_BIND="${LOOPFORGE_BIND:-127.0.0.1}" bash scripts/configure.sh
 if [[ "$action" == install ]]; then
