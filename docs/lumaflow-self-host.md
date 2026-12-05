@@ -32,6 +32,22 @@ bash scripts/lumaflow.sh stop
 
 从源码升级时运行 `bash scripts/lumaflow.sh up`。镜像使用临时源码目录构建，原 `LOOPFORGE_DATA_DIR` 和数据卷沿用已有配置。构建使用 Git 跟踪文件的当前内容，本地新增源码先执行 `git add`。
 
+## 按版本和架构下载
+
+提供新版安装包的发布页会列出三版各两个文件。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
+
+| 档位 | 包含内容 | 首次安装 |
+| --- | --- | --- |
+| 纯净版 `minimal` | 业务工作台、流程和审批、Python 脚本沙箱 | 已含本架构的平台镜像。按需拉取 MySQL 8.4 |
+| **普通推荐版** `standard` | 纯净版功能及 Node.js、npm、Buildx 和自定义沙箱所需的工具 | 已含本架构的平台镜像。按需拉取 MySQL 8.4。Studio 的 AI CLI 通过相应的按需安装入口启用 |
+| 完整版 `full` | 推荐版功能，预装 Codex、DeepSeek Harness、企微 CLI，并附同架构 MySQL 8.4 镜像 | 可执行 `bash scripts/lumaflow.sh install --offline` |
+
+这套安装包需要 Docker Engine 29（启用 containerd 镜像存储）、Docker Compose v2 和 Python 3。下载目标文件和同页的 `SHA256SUMS` 后，用 `sha256sum --ignore-missing -c SHA256SUMS` 校验。解压后进入安装目录，运行 `bash scripts/lumaflow.sh install`。三个档位使用同一套数据库结构。切换档位前按升级流程备份并保留原部署配置、项目名和数据目录。
+
+源代码构建默认使用推荐版目标。需要纯净运行环境或预装工具时，使用 `LUMAFLOW_BUILD_TARGET=minimal` 或 `LUMAFLOW_BUILD_TARGET=full` 执行 `bash scripts/lumaflow.sh up`。
+
+新版 Compose 默认让新发布的业务流程复用随包的平台镜像执行脚本。既有流程版本沿用发布时的沙箱。部署时可通过 `LUMAFLOW_SANDBOX_ID` 指定业务流程的沙箱。
+
 ## 配置超级管理员
 
 本节适用于包含新版权限体系的源码构建或镜像。上文的 `v0.2.0-alpha.3` 安装包使用该版本原有的账号初始化流程。
@@ -63,7 +79,9 @@ bash scripts/lumaflow.sh reload
 
 ## 镜像拉取失败时
 
-安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。从 `v0.2.0-alpha.3` 起可用 `--offline`。旧版备用命令见恢复章节。
+按架构提供的安装包已附工作台镜像。完整版也附 MySQL，直接运行 `bash scripts/lumaflow.sh install --offline`。纯净版和推荐版可先准备同版本的 MySQL 8.4 镜像，再在目标机离线安装。可以使用 `LUMAFLOW_MYSQL_IMAGE` 指定已预载的镜像。
+
+`v0.2.0-alpha.3` 的通用安装包依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可先拉取，再离线安装。
 
 ```sh
 platform_image="$(cat .lumaflow-image)"

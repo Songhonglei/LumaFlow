@@ -27,13 +27,36 @@ COPY --exclude=.git . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --helpers /out
 COPY --from=chatbot /src/web/native-chat/ web/native-chat/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --platform /out
-FROM node:22-bookworm
-ARG CODEBUDDY_PACKAGE=@tencent-ai/codebuddy-code@2.167.0
-RUN --mount=type=cache,target=/root/.npm apt-get update && apt-get install -y --no-install-recommends ca-certificates git openssh-client bash curl python3 ripgrep \
- && rm -rf /var/lib/apt/lists/* \
- && npm install -g @openai/codex@0.162.1 @deepseek-ai/dsh@0.2.2-rc.1 @wecom/cli@1.3.4 \
- && wecom-cli --version \
- && if [ -n "$CODEBUDDY_PACKAGE" ]; then npm install -g "$CODEBUDDY_PACKAGE"; fi
+FROM debian:bookworm-slim AS minimal
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash ca-certificates curl git openssh-client python3 ripgrep \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+WORKDIR /app
+COPY --from=build /out/ /app/bin/
+COPY LICENSE THIRD_PARTY_NOTICES.md /app/
+COPY third_party/go/ /app/third_party/go/
+ENV PATH="/app/bin:${PATH}"
+ARG LOOPFORGE_COMMIT=
+ARG LOOPFORGE_RELEASE_VERSION=
+ENV LOOPFORGE_RELEASE_VERSION=${LOOPFORGE_RELEASE_VERSION}
+RUN --mount=type=bind,source=.,target=/ctx,ro \
+    sh /ctx/scripts/image-commit.sh /ctx /app/loopforge-commit
+LABEL io.loopforge.sandbox-catalog="inline"
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/agentflow"]
+
+FROM node:24-bookworm-slim AS node-runtime
+
+FROM minimal AS standard
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 libstdc++6 unzip \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && node --version && npm --version
+COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 # A relocatable Python that sandboxes of images without python3 mount for the
 # native CLI hooks (internal/runtime/toolchain.go). Its terminfo database has
 # names differing only in case, which a case-insensitive data directory (macOS)
@@ -54,21 +77,17 @@ RUN case "${TARGETARCH:-amd64}" in \
  && rm -f /tmp/python.tar.gz \
  && rm -rf /app/python/share/terminfo \
  && /app/python/bin/python3 -c 'import json,urllib.request,ctypes'
-COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
-WORKDIR /app
-COPY --from=build /out/ /app/bin/
-COPY LICENSE THIRD_PARTY_NOTICES.md /app/
-COPY third_party/go/ /app/third_party/go/
-ENV PATH="/app/bin:${PATH}"
-# An explicit LOOPFORGE_COMMIT wins. Otherwise read HEAD from the build context
-# so `docker build` stamps the same corner label as the release workflow.
-ARG LOOPFORGE_COMMIT=
-ARG LOOPFORGE_RELEASE_VERSION=
-ENV LOOPFORGE_RELEASE_VERSION=${LOOPFORGE_RELEASE_VERSION}
-RUN --mount=type=bind,source=.,target=/ctx,ro \
-    sh /ctx/scripts/image-commit.sh /ctx /app/loopforge-commit
-# The Compose upgrade checks the target image for support for migration 041.
-LABEL io.loopforge.sandbox-catalog="inline"
-EXPOSE 8080
-ENTRYPOINT ["/app/bin/agentflow"]
+
+FROM standard AS full
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm install -g --no-audit --no-fund @openai/codex@0.162.1 @deepseek-ai/dsh@0.2.2-rc.1 @wecom/cli@1.3.4 \
+ && codex --version && dsh --version && wecom-cli --version
+
+# The default target is the general-purpose LoopForge development sandbox.
+# Luma Flow builds select a target explicitly.
+FROM full AS loopforge
+ARG CODEBUDDY_PACKAGE=@tencent-ai/codebuddy-code@2.167.0
+RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ make pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    if [ -n "$CODEBUDDY_PACKAGE" ]; then npm install -g --no-audit --no-fund "$CODEBUDDY_PACKAGE"; fi
