@@ -42,7 +42,7 @@ bash scripts/lumaflow.sh stop
 | **普通推荐版** `standard` | 纯净版功能及 Node.js、npm、Buildx 和自定义沙箱所需的工具 | 已含本架构的平台镜像。按需拉取 MySQL 8.4。Studio 的 AI CLI 通过相应的按需安装入口启用 |
 | 完整版 `full` | 推荐版功能，预装 Codex、DeepSeek Harness、企微 CLI，并附同架构 MySQL 8.4 镜像 | 可执行 `bash scripts/lumaflow.sh install --offline` |
 
-下载目标文件和同页的 `SHA256SUMS` 后，用 `sha256sum --ignore-missing -c SHA256SUMS` 校验。解压后进入安装目录，运行 `bash scripts/lumaflow.sh install`。三个档位使用同一套数据库结构。切换档位前按升级流程备份并保留原部署配置、项目名和数据目录。
+这套安装包需要 Docker Engine 29（启用 containerd 镜像存储）、Docker Compose v2 和 Python 3。下载目标文件和同页的 `SHA256SUMS` 后，用 `sha256sum --ignore-missing -c SHA256SUMS` 校验。解压后进入安装目录，运行 `bash scripts/lumaflow.sh install`。三个档位使用同一套数据库结构。切换档位前按升级流程备份并保留原部署配置、项目名和数据目录。
 
 源代码构建默认使用推荐版目标。需要纯净运行环境或预装工具时，使用 `LUMAFLOW_BUILD_TARGET=minimal` 或 `LUMAFLOW_BUILD_TARGET=full` 执行 `bash scripts/lumaflow.sh up`。
 
@@ -79,7 +79,9 @@ bash scripts/lumaflow.sh reload
 
 ## 镜像拉取失败时
 
-安装依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可以在目标机网络畅通时先拉取，安装包仍按原平台摘要启动。从 `v0.2.0-alpha.3` 起可用 `--offline`。旧版备用命令见恢复章节。
+按架构提供的安装包已附工作台镜像。完整版也附 MySQL，直接运行 `bash scripts/lumaflow.sh install --offline`。纯净版和推荐版可先准备同版本的 MySQL 8.4 镜像，再在目标机离线安装。可以使用 `LUMAFLOW_MYSQL_IMAGE` 指定已预载的镜像。
+
+`v0.2.0-alpha.3` 的通用安装包依赖 GitHub Container Registry 的平台镜像和 Docker Hub 的 MySQL 镜像。可先拉取，再离线安装。
 
 ```sh
 platform_image="$(cat .lumaflow-image)"

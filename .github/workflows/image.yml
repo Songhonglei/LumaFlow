@@ -51,8 +51,14 @@ jobs:
       LUMAFLOW_SMOKE_RUNTIME: "1"
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-docker-action@v5.7.0
+        with:
+          version: v29.1.3
+          daemon-config: '{"features":{"containerd-snapshotter":true}}'
+          set-host: true
       - name: Build and test the extracted packages
         run: |
           tag="v0.0.0-ci.${GITHUB_SHA:0:7}"
+          export LOOPFORGE_DOCKER_SOCKET="${DOCKER_HOST#unix://}"
           bash scripts/build-lumaflow-bundles.sh "$tag" "$ARCH" "$RUNNER_TEMP/bundles"
           bash scripts/smoke-lumaflow-bundles.sh "$tag" "$ARCH" "$RUNNER_TEMP/bundles"

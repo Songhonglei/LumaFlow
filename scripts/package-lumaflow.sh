@@ -69,7 +69,7 @@ printf '\n' >> "$root/.lumaflow-bundle"
 {
   printf '# Luma Flow %s · %s · Linux %s\n\n%s\n\n' "$version" "$edition" "$arch" "$description"
   printf "Source commit: \`%s\`\n\n" "$commit"
-  printf 'Requires Linux %s, Docker Engine, Docker Compose v2, and Python 3.\n\n' "$arch"
+  printf 'Requires Linux %s, Docker Engine 29 with the containerd image store, Docker Compose v2, and Python 3.\n\n' "$arch"
   if [[ "$edition" == full ]]; then
     printf "Install from the bundled images with \`bash scripts/lumaflow.sh install --offline\`.\n\n"
   else
