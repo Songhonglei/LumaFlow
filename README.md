@@ -9,7 +9,7 @@ Luma Flow is an open-source, self-hosted workflow platform for finance and opera
 ## What you can do
 
 - **Design workflows** with forms, scripts, conditions, parallel steps, and human approval. Start with the month-end exception check or document review template.
-- **Work from one inbox** in current source builds. Open the workbench for your pending and submitted tasks, find a process by name to start it, and search across workspaces you can access.
+- **Work from one inbox**. Open the workbench for your pending and submitted tasks, find a process by name to start it, and search across workspaces you can access.
 - **Review work** with a run graph, readable results, application details, and approval history. Return a request when information is missing and track the next attempt on the same run.
 - **Connect your systems** with version-bound, idempotent Webhooks, or connect workflow nodes to an Agent, business API, MCP tool, or compatible model API.
 - **Manage resources** at platform or workspace level. Share a resource across all or selected workspaces, set defaults, and allow workspace overrides.
@@ -22,17 +22,25 @@ Screenshots follow a seven-node supplier document review in the Chinese workbenc
 
 ## Quick start
 
-On Linux with Docker Engine, Docker Compose v2, and Python 3, run the commands below to download, verify, and install the current [release](#release).
+Use Linux with Docker Engine 29 (containerd image store), Docker Compose v2, and Python 3. These commands select and install the Standard bundle for your architecture.
 
 ```bash
-version=v0.2.0-alpha.3
-release="https://github.com/Songhonglei/LumaFlow/releases/download/$version"
-curl -fLO "$release/lumaflow-$version.tar.gz"
-curl -fLO "$release/SHA256SUMS"
-sha256sum -c SHA256SUMS
-tar -xzf "lumaflow-$version.tar.gz"
-cd "lumaflow-$version"
-bash scripts/lumaflow.sh install
+(
+  set -eu
+  case "$(uname -m)" in
+    x86_64) arch=x86_64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo 'Unsupported Linux architecture' >&2; exit 1 ;;
+  esac
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
+  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  curl -fLO "$release/$bundle.tar.gz"
+  curl -fLO "$release/SHA256SUMS"
+  sha256sum --ignore-missing -c SHA256SUMS
+  tar -xzf "$bundle.tar.gz"
+  cd "$bundle"
+  bash scripts/lumaflow.sh install
+)
 ```
 
 Open [the workbench](http://127.0.0.1:8090/work/). Create the first administrator and a separate reviewer account. Follow the [month-end walkthrough](docs/lumaflow-self-host.md#english-quick-start) to publish a template, submit the sample CSV, and approve its results. The two built-in templates run without model credentials.
@@ -50,10 +58,10 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | Guide | What it covers |
 | --- | --- |
 | [Self-hosting](docs/lumaflow-self-host.md) | Setup, demo, backup, restore, and upgrade |
-| [Workbench guide](docs/lumaflow-workbench.md) | Personal tasks, cross-workspace search, shortcuts, and full- or half-width form fields in current source builds |
+| [Workbench guide](docs/lumaflow-workbench.md) | Personal tasks, cross-workspace search, shortcuts, and full- or half-width form fields |
 | [Integrations](docs/lumaflow-alpha.md) | Workflow resources, shared defaults, and a custom frontend |
 | [Webhook](docs/lumaflow-webhooks.md) | Version binding, input schema, key lifecycle, and delivery |
-| [Users and permissions](docs/lumaflow-governance.md) · [Super administrator setup](docs/lumaflow-self-host.md#配置超级管理员) | Roles and account setup for source builds with the new access model |
+| [Users and permissions](docs/lumaflow-governance.md) · [Super administrator setup](docs/lumaflow-self-host.md#配置超级管理员) | Roles and account setup |
 | [Dependencies](docs/lumaflow-dependencies.md) | Required services, optional integrations, vendored code, and licenses |
 | [Roadmap](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | Roadmap and the Python integration guide |
 
@@ -61,8 +69,6 @@ Luma Flow is based on the [Tencent LoopForge v0.4.3](https://github.com/Tencent/
 
 ## Release
 
-**[Linux candidate downloads](https://github.com/Songhonglei/LumaFlow/releases/tag/candidate-f20c8fa)** · Choose Minimal, Standard, or Full for x86_64 or arm64. [Compare sizes and installation options](https://songhonglei.github.io/LumaFlow/#start).
+**[Download v0.2.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)** · [SHA-256 checksums](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/SHA256SUMS) · [All releases](https://github.com/Songhonglei/LumaFlow/releases)
 
-`v0.2.0-alpha.3` is a self-hosted prerelease for trusted environments. The platform image supports Linux amd64 and arm64. [Deployment and access model](docs/lumaflow-self-host.md#部署边界)
-
-**[Download the installer (.tar.gz)](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/lumaflow-v0.2.0-alpha.3.tar.gz)** · [SHA-256 checksums](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0-alpha.3/SHA256SUMS) · [Release notes](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3) · [All releases](https://github.com/Songhonglei/LumaFlow/releases)
+Minimal, Standard, and Full bundles are available for x86_64 and arm64. Full includes MySQL 8.4 for offline installation. [Compare sizes and installation options](https://songhonglei.github.io/LumaFlow/#start).

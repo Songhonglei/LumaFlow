@@ -4,21 +4,33 @@
 
 ## 快速开始
 
-准备 Linux、运行中的 Docker Engine、Docker Compose v2 和 Python 3。从[发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3)下载 `lumaflow-v0.2.0-alpha.3.tar.gz` 和 `SHA256SUMS`。 [完整依赖](lumaflow-dependencies.md)
+在 Linux 上准备 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。下面的命令按架构安装 [v0.2.0 推荐版](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)。[完整依赖](lumaflow-dependencies.md)
 
-```sh
-sha256sum -c SHA256SUMS
-tar -xzf lumaflow-v0.2.0-alpha.3.tar.gz
-cd lumaflow-v0.2.0-alpha.3
-bash scripts/lumaflow.sh install
+```bash
+(
+  set -eu
+  case "$(uname -m)" in
+    x86_64) arch=x86_64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo '不支持此 Linux 架构' >&2; exit 1 ;;
+  esac
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
+  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  curl -fLO "$release/$bundle.tar.gz"
+  curl -fLO "$release/SHA256SUMS"
+  sha256sum --ignore-missing -c SHA256SUMS
+  tar -xzf "$bundle.tar.gz"
+  cd "$bundle"
+  bash scripts/lumaflow.sh install
+)
 ```
 
-安装包按摘要拉取预构建平台镜像。需要从源码构建时，检出发布标签后运行 `bash scripts/lumaflow.sh up`，并准备 Git 及构建依赖。
+需要从源码构建时，检出发布标签后运行 `bash scripts/lumaflow.sh up`，并准备 Git 及构建依赖。
 
 1. 打开 [业务工作台](http://127.0.0.1:8090/work/)，在空数据库上创建首个管理员。使用独立浏览器会话创建复核账号。
 2. 创建空间，在「配置 → 成员」添加复核账号。进入「配置 → 流程」，选择「从模板创建 → 月结异常检查」。
 3. 在「财务复核」节点选择复核账号。试跑时填写账期和主体，并上传 [合成 CSV](../e2e/lumaflow/sample-balances.csv)。预期发现一条异常，科目 `1001`、余额 `-2.50`、原始第 2 行。
-4. 返回流程设计后发布。在「配置 → 工作台」新建工作台并加入流程，回到「日常 → 工作台」提交。复核账号在「待办」查看异常并批准，经办人可在「任务」查看结果。
+4. 返回流程设计后发布。在「配置 → 工作台配置」新建工作台并加入流程，回到「工作台」提交。复核账号在「待我处理」查看异常并批准，经办人可在「我发起的」查看结果。
 
 「材料审核」模板可按「补件」和「已补齐」运行不同分支。演示也可以用独立前台发起，再在默认工作台复核。 [独立前台和业务 API](lumaflow-alpha.md#自定义前台)
 
@@ -34,7 +46,7 @@ bash scripts/lumaflow.sh stop
 
 ## 按版本和架构下载
 
-提供新版安装包的发布页会列出三版各两个文件。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
+[v0.2.0 发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)提供三个档位，每档有两个架构的安装包。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
 
 | 档位 | 包含内容 | 首次安装 |
 | --- | --- | --- |
@@ -49,8 +61,6 @@ bash scripts/lumaflow.sh stop
 新版 Compose 默认让新发布的业务流程复用随包的平台镜像执行脚本。既有流程版本沿用发布时的沙箱。部署时可通过 `LUMAFLOW_SANDBOX_ID` 指定业务流程的沙箱。
 
 ## 配置超级管理员
-
-本节适用于包含新版权限体系的源码构建或镜像。上文的 `v0.2.0-alpha.3` 安装包使用该版本原有的账号初始化流程。
 
 首次打开工作台时，「创建管理员账号」只会创建平台管理员。超级管理员由部署方在 `.env` 中指定，每个实例只有一名。已有实例可直接指定一个能正常登录的账号。
 
@@ -130,13 +140,13 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 
 ## English quick start
 
-Install Docker Engine, Docker Compose v2, and Python 3 on Linux. Download the [release bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0-alpha.3), verify its checksum, and run `bash scripts/lumaflow.sh install` from the extracted directory. [Dependencies](lumaflow-dependencies.md)
+Install Docker Engine 29 (containerd image store), Docker Compose v2, and Python 3 on Linux. Download the [v0.2.0 bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0) for your architecture with `SHA256SUMS`. Run `sha256sum --ignore-missing -c SHA256SUMS`, extract the bundle, and run `bash scripts/lumaflow.sh install` from that directory. [Dependencies](lumaflow-dependencies.md)
 
 1. Open [the workbench](http://127.0.0.1:8090/work/) and create the administrator account on a fresh database. Create a second account for review in a separate browser session.
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.
 3. Use **试跑** with a reporting date, an entity, and the [sample CSV](../e2e/lumaflow/sample-balances.csv). Expect account `1001`, balance `-2.50`, and source row 2.
-4. Publish, add the flow under **配置 → 工作台**, and submit from **日常 → 工作台**. The reviewer approves from **待办**. Both templates run without model credentials. The workbench labels in this version are in Chinese.
+4. Publish, add the flow under **配置 → 工作台配置**, and submit from **工作台**. The reviewer approves from **待我处理**. Both templates run without model credentials. The workbench labels in this version are in Chinese.
 
-For a build that includes the new access model, set `LUMAFLOW_SUPER_ADMIN` to one existing login in the deployment’s `.env`, then run `bash scripts/lumaflow.sh reload`. The first account created in the browser receives the platform administrator role. See [super administrator setup](#配置超级管理员) for provisioning a new account from standard input.
+To designate a super administrator, set `LUMAFLOW_SUPER_ADMIN` to one existing login in the deployment’s `.env`, then run `bash scripts/lumaflow.sh reload`. The first account created in the browser receives the platform administrator role. See [super administrator setup](#配置超级管理员) for provisioning a new account from standard input.
 
 Use `bash scripts/lumaflow.sh ps`, `logs platform`, and `stop` to operate the stack. Back up the database, `.env`, the `platform-data` volume, and the configured workspace directory before upgrading. Restore to a separate environment and verify pending approvals, historical results, and a new submission. [Backup and restore commands](#备份恢复和升级)
