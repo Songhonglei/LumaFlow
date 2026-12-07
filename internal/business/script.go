@@ -11,9 +11,11 @@ import (
 )
 
 type scriptConfiguration struct {
-	Node       domain.BusinessNode `json:"node"`
-	Connection Connection          `json:"connection"`
-	Defaults   map[string]any      `json:"defaults,omitempty"`
+	Node        domain.BusinessNode    `json:"node"`
+	Connection  Connection             `json:"connection"`
+	Defaults    map[string]any         `json:"defaults,omitempty"`
+	InputScope  string                 `json:"inputScope,omitempty"`
+	InputFields []domain.BusinessField `json:"inputFields,omitempty"`
 }
 
 const ConnectionAcceptedMarker = "luma-connection-accepted"
@@ -45,24 +47,34 @@ const configuredAcceptedResponse = `            if response.status == 202 and no
 // ExternalAgentScript upgrades the transport of generated Agent connector nodes
 // while keeping the release's encoded connection, credentials and mappings.
 func ExternalAgentScript(script string) (string, string, bool) {
-	header, _, _ := strings.Cut(script, "\n")
-	value, ok := strings.CutPrefix(header, "config_b64 = ")
-	if !ok {
-		return script, "", false
-	}
-	encoded, err := strconv.Unquote(value)
-	if err != nil {
-		return script, "", false
-	}
-	body, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return script, "", false
-	}
-	var cfg scriptConfiguration
-	if json.Unmarshal(body, &cfg) != nil || cfg.Node.Type != "external_agent" {
+	cfg, header, ok := decodeBusinessNodeScript(script)
+	if !ok || cfg.Node.Type != "external_agent" {
 		return script, "", false
 	}
 	return header + "\n" + nodeScript, cfg.Connection.Name, true
+}
+
+func decodeBusinessNodeScript(script string) (scriptConfiguration, string, bool) {
+	header, _, _ := strings.Cut(script, "\n")
+	cfg := scriptConfiguration{}
+	value, ok := strings.CutPrefix(header, "config_b64 = ")
+	if !ok {
+		return cfg, "", false
+	}
+	encoded, err := strconv.Unquote(value)
+	if err != nil {
+		return cfg, "", false
+	}
+	body, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || json.Unmarshal(body, &cfg) != nil {
+		return cfg, "", false
+	}
+	return cfg, header, true
+}
+
+func businessNodeScript(cfg scriptConfiguration) string {
+	data, _ := json.Marshal(cfg)
+	return "config_b64 = " + strconv.Quote(base64.StdEncoding.EncodeToString(data)) + "\n" + nodeScript
 }
 
 // ConnectorScript retains the legacy 202 fix for non-Agent connectors.
@@ -117,7 +129,9 @@ directory.mkdir(exist_ok=True)
 def reference(path):
     scope, key = path.split(".", 1)
     if scope == "input":
-        return form.get(key)
+        scope = config.get("inputScope")
+        if not scope:
+            return form.get(key)
     source = directory / (scope + ".json")
     if source.is_file():
         return json.loads(source.read_text(encoding="utf-8")).get(key)
@@ -277,7 +291,33 @@ fields = dict(config.get("defaults", {}))
 fields.update({key: reference(ref) for key, ref in node.get("mapping", {}).items()})
 kind = node["type"]
 route = None
-if kind == "script" and node["config"] == "negative_balances":
+if kind == "subflow":
+    output = fields
+elif kind == "subflow_input":
+    output = {}
+    for field in config.get("inputFields", []):
+        key, field_type = field["key"], field["type"]
+        value = fields.get(key)
+        if value is None or value == "":
+            if field["required"]:
+                raise ValueError("子流程缺少必填输入：" + field["label"])
+            continue
+        valid = ((field_type in ("text", "date", "enum") and isinstance(value, str))
+                 or (field_type == "boolean" and type(value) is bool)
+                 or (field_type == "number" and type(value) in (int, float))
+                 or (field_type in ("attachment", "document") and isinstance(value, dict)))
+        if field_type == "enum":
+            valid = valid and value in field["options"]
+        if field_type == "date" and valid:
+            from datetime import date
+            try:
+                valid = date.fromisoformat(value).isoformat() == value
+            except ValueError:
+                valid = False
+        if not valid:
+            raise ValueError("子流程输入格式无效：" + field["label"])
+        output[key] = value
+elif kind == "script" and node["config"] == "negative_balances":
     output = negative_balances(fields)
 elif kind == "script":
     output = {"fields": fields, "count": sum(value is not None and value != "" for value in fields.values())}

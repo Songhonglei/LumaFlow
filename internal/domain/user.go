@@ -290,13 +290,15 @@ func PublicUsers(items []User) []User {
 // TokenHash is persisted but never serialized; the plaintext token is shown
 // only once when it is created.
 type APIToken struct {
-	ID         string     `json:"id"`
-	UserID     int64      `json:"userId"`
-	Name       string     `json:"name"`
-	Prefix     string     `json:"prefix"`
-	TokenHash  string     `json:"-"`
-	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	ID          string     `json:"id"`
+	UserID      int64      `json:"userId"`
+	Name        string     `json:"name"`
+	Prefix      string     `json:"prefix"`
+	WorkSpaceID string     `json:"spaceId,omitempty"`
+	WorkScope   string     `json:"workScope,omitempty"`
+	TokenHash   string     `json:"-"`
+	LastUsedAt  *time.Time `json:"lastUsedAt,omitempty"`
+	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
 }

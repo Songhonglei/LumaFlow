@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"agentflow/internal/domain"
+	"gorm.io/gorm"
 )
 
 func (r *BusinessWorkflowRepo) BusinessSchedules(projectID string) ([]domain.BusinessSchedule, error) {
@@ -45,14 +46,14 @@ func (r *BusinessWorkflowRepo) DueBusinessSchedules(now time.Time) ([]domain.Bus
 	err := r.db.Table("business_schedules AS schedule").Select("schedule.*").
 		Joins("LEFT JOIN projects AS workspace ON workspace.id = schedule.project_id").
 		Where("schedule.disabled = ? AND schedule.next_at <= ?", false, now).
-		Where(r.activeBusinessWorkspace()).Order("schedule.next_at ASC, schedule.id ASC").Limit(16).Find(&schedules).Error
+		Where(activeBusinessWorkspace(r.db)).Order("schedule.next_at ASC, schedule.id ASC").Limit(16).Find(&schedules).Error
 	return schedules, err
 }
 
 // activeBusinessWorkspace expects a projects table joined as workspace.
-func (r *BusinessWorkflowRepo) activeBusinessWorkspace() string {
+func activeBusinessWorkspace(db *gorm.DB) string {
 	frozen := "CAST(JSON_EXTRACT(workspace.payload, '$.businessFrozen') AS TEXT)"
-	if r.db.Dialector.Name() == "mysql" {
+	if db.Dialector.Name() == "mysql" {
 		frozen = "JSON_UNQUOTE(JSON_EXTRACT(workspace.payload, '$.businessFrozen'))"
 	}
 	return "JSON_EXTRACT(workspace.payload, '$.archivedAt') IS NULL AND COALESCE(" + frozen + ", '') NOT IN ('true', '1')"

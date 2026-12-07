@@ -56,15 +56,19 @@ def timeout_seconds(timeout: float) -> float:
     return timeout
 
 
-def request_json(url, authorization, timeout, expected_status, *, body=None, idempotency_key=None):
+def request_json(url, authorization, timeout, expected_status, *, body=None, idempotency_key=None, require_idempotency=False, documents=False):
     headers = {"Accept": "application/json", "Authorization": authorization}
     data = None
     if body is not None:
-        if (not idempotency_key or len(idempotency_key) > 100
-                or any(not 32 <= ord(char) <= 126 for char in idempotency_key)
-                or idempotency_key != idempotency_key.strip()):
-            raise ValueError("idempotency_key must be 1–100 printable ASCII bytes without surrounding spaces")
-        headers.update({"Content-Type": "application/json", "Idempotency-Key": idempotency_key})
+        if require_idempotency or idempotency_key is not None:
+            if (not idempotency_key or len(idempotency_key) > 100
+                    or any(not 32 <= ord(char) <= 126 for char in idempotency_key)
+                    or idempotency_key != idempotency_key.strip()):
+                raise ValueError("idempotency_key must be 1–100 printable ASCII bytes without surrounding spaces")
+            headers["Idempotency-Key"] = idempotency_key
+        headers["Content-Type"] = "application/json"
+        if documents:
+            headers["X-LumaFlow-Documents"] = "1"
         data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = Request(url, data=data, headers=headers)
     try:

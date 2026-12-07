@@ -1,14 +1,300 @@
 openapi: 3.1.0
 info:
   title: Luma Flow Business Workflow API
-  version: '0.2.0'
-  description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin.
+  version: '0.3.0'
+  description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin. Agent Tokens restrict access to one space and one business scope.
 servers:
   - url: /api/work/v1
 security:
   - browserSession: []
   - personalToken: []
 paths:
+  /agent:
+    get:
+      operationId: getAgentIdentity
+      responses:
+        '200':
+          description: Authenticated account and effective Agent scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, account, scope]
+                properties:
+                  id: {type: integer}
+                  account: {type: string}
+                  scope: {type: string, enum: [personal, read, submit, approve]}
+                  spaceId: {type: string}
+                  credentialId: {type: string}
+        '401': {$ref: '#/components/responses/Problem'}
+  /agent-tokens:
+    get:
+      operationId: listAgentTokens
+      security: [{browserSession: []}]
+      responses:
+        '200': {description: The session owner's scoped Agent credentials. Secret values are omitted.}
+    post:
+      operationId: createAgentToken
+      security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, spaceId, workScope]
+              properties:
+                name: {type: string, maxLength: 128}
+                spaceId: {type: string}
+                workScope: {type: string, enum: [read, submit, approve]}
+                expiresInDays: {type: integer, minimum: 1, maximum: 365}
+      responses:
+        '201': {description: New token and its metadata. The token is returned once.}
+        '403': {$ref: '#/components/responses/Problem'}
+  /agent-tokens/{tokenId}:
+    delete:
+      operationId: revokeAgentToken
+      security: [{browserSession: []}]
+      parameters:
+        - {name: tokenId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Token revoked}
+        '404': {$ref: '#/components/responses/Problem'}
+  /platform/notification-channels:
+    get:
+      operationId: listNotificationChannels
+      responses:
+        '200': {description: Channels and space grants without credentials}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: saveNotificationChannel
+      security: [{browserSession: []}]
+      responses:
+        '200': {description: Saved channel without credentials}
+        '403': {$ref: '#/components/responses/Problem'}
+  /platform/notification-channels/{channelId}/test:
+    parameters:
+      - {name: channelId, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: testNotificationChannel
+      security: [{browserSession: []}]
+      responses:
+        '200': {description: Provider test result for a synthetic notification}
+        '403': {$ref: '#/components/responses/Problem'}
+  /platform/notification-channels/{channelId}/recipients:
+    parameters:
+      - {name: channelId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: listNotificationRecipients
+      responses:
+        '200': {description: Application user bindings for one private channel}
+    put:
+      operationId: saveNotificationRecipient
+      security: [{browserSession: []}]
+      responses:
+        '204': {description: Recipient binding saved or removed}
+  /spaces/{spaceId}/notification-channels:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listSpaceNotificationChannels
+      responses:
+        '200': {description: Enabled channels granted to this space}
+        '403': {$ref: '#/components/responses/Problem'}
+  /platform/monitor:
+    get:
+      operationId: listPlatformMonitorAlerts
+      parameters:
+        - {name: kind, in: query, schema: {type: string, enum: [runtime, stalled, approval_overdue, approval_apply, idle]}}
+        - {name: after, in: query, schema: {type: string}}
+        - {name: flowName, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [open, acknowledged, resolved, closed, all]}}
+        - {name: severity, in: query, schema: {type: string, enum: [high, medium, low]}}
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/until'
+      responses:
+        '200': {description: Paged alerts with the current scan status}
+  /platform/monitor/alerts/{alertId}:
+    parameters:
+      - {name: alertId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getPlatformMonitorAlert
+      responses:
+        '200': {description: Alert details, audit events and delivery attempts}
+    post:
+      operationId: updatePlatformMonitorAlert
+      security: [{browserSession: []}]
+      responses:
+        '204': {description: Alert acknowledged, snoozed or resolved}
+  /platform/monitor/rules:
+    get:
+      operationId: listPlatformMonitorRules
+      responses:
+        '200': {description: Default rules and applicable overrides}
+    put:
+      operationId: savePlatformMonitorRule
+      security: [{browserSession: []}]
+      responses:
+        '200': {description: Rule saved}
+  /spaces/{spaceId}/monitor:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listSpaceMonitorAlerts
+      parameters:
+        - {name: kind, in: query, schema: {type: string, enum: [runtime, stalled, approval_overdue, approval_apply, idle]}}
+        - {name: after, in: query, schema: {type: string}}
+        - {name: flowName, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [open, acknowledged, resolved, closed, all]}}
+        - {name: severity, in: query, schema: {type: string, enum: [high, medium, low]}}
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/until'
+      responses:
+        '200': {description: Paged alerts with the current scan status}
+  /spaces/{spaceId}/monitor/alerts/{alertId}:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - {name: alertId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getSpaceMonitorAlert
+      responses:
+        '200': {description: Alert details, audit events and delivery attempts}
+    post:
+      operationId: updateSpaceMonitorAlert
+      security: [{browserSession: []}]
+      responses:
+        '204': {description: Alert acknowledged, snoozed or resolved}
+  /spaces/{spaceId}/monitor/rules:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listSpaceMonitorRules
+      responses:
+        '200': {description: Default rules and applicable overrides}
+    put:
+      operationId: saveSpaceMonitorRule
+      security: [{browserSession: []}]
+      responses:
+        '200': {description: Rule saved}
+  /spaces/{spaceId}/outbound:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: listOutboundSubscriptions
+      responses:
+        '200':
+          description: Space subscriptions, including key references only
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/OutboundSubscription'}}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createOutboundSubscription
+      description: Requires a writable space and space management access. The HTTPS host and signing key reference must be configured by the deployment administrator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OutboundSubscription'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OutboundSubscription'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/outbound/{subscriptionId}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/subscriptionPath'
+    get:
+      operationId: listOutboundDeliveries
+      responses:
+        '200':
+          description: Latest 50 delivery records, including event ID, attempt count and delivery status.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/OutboundDelivery'}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/outbound/{subscriptionId}/{action}:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+      - $ref: '#/components/parameters/subscriptionPath'
+      - {name: action, in: path, required: true, schema: {type: string, enum: [pause, resume, test, retry]}}
+    post:
+      operationId: changeOutboundSubscriptionOrDelivery
+      description: Pause or resume a subscription, enqueue a test event, or retry a failed delivery. For retry, send the existing delivery ID in the request body.
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {id: {type: string}}}
+      responses:
+        '202': {description: Accepted}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/subflows/{releaseId}:
+    get:
+      operationId: getSubflowVersion
+      description: Requires access to manage the same-space published flow. Returns its input fields and nodes that have outputs.
+      parameters:
+        - $ref: '#/components/parameters/spacePath'
+        - {name: releaseId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Subflow inputs and output node choices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields: {type: array, items: {$ref: '#/components/schemas/Field'}}
+                  outputs: {type: array, items: {type: object}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /flows/{flowId}/template:
+    get:
+      operationId: exportFlowTemplate
+      parameters:
+        - {name: flowId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Current draft structure with references removed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FlowTemplate'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/templates:
+    post:
+      operationId: importFlowTemplate
+      description: Preview or create a new draft in a writable space. Map each resource node ID to an available target resource ID. The response lists any nodes that still need mapping.
+      parameters:
+        - $ref: '#/components/parameters/spacePath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template]
+              properties:
+                template: {$ref: '#/components/schemas/FlowTemplate'}
+                mappings: {type: object, additionalProperties: {type: string}}
+                preview: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Preview without saving
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateImportResult'}
+        '201':
+          description: New draft saved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateImportResult'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/schedules:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -554,6 +840,11 @@ components:
     auditActor: {name: actor, in: query, schema: {type: string}, description: Match an actor ID or part of the account or display name.}
     auditTarget: {name: target, in: query, schema: {type: string}, description: Search audit object and description.}
 
+    subscriptionPath:
+      name: subscriptionId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     documentRequest:
       name: X-LumaFlow-Documents
       in: header
@@ -636,6 +927,49 @@ components:
         target: {type: string}
         detail: {type: string}
 
+    OutboundSubscription:
+      type: object
+      required: [name, events]
+      oneOf:
+        - required: [channelId]
+        - required: [endpoint, keyId]
+      properties:
+        id: {type: string, format: uuid, readOnly: true}
+        name: {type: string}
+        channelId: {type: string, format: uuid, description: Platform-managed notification destination}
+        endpoint: {type: string, format: uri}
+        keyId: {type: string}
+        flowId: {type: string, description: Omit to subscribe to all flows in the space}
+        events:
+          type: array
+          minItems: 1
+          items: {type: string, enum: [approval.waiting, approval.reassigned, approval.overdue, run.needs_input, run.succeeded, run.failed, monitor.opened, monitor.recovered]}
+        disabled: {type: boolean, readOnly: true}
+        createdAt: {type: string, format: date-time, readOnly: true}
+    OutboundDelivery:
+      type: object
+      properties:
+        id: {type: string}
+        event: {type: string}
+        status: {type: string, enum: [pending, sending, sent, failed, unknown, skipped]}
+        tries: {type: integer, minimum: 0}
+        lastCode: {type: integer}
+        lastError: {type: string}
+        createdAt: {type: string, format: date-time}
+    FlowTemplate:
+      type: object
+      required: [format, name, nodes]
+      properties:
+        format: {type: integer, const: 1}
+        name: {type: string}
+        nodes: {type: array, items: {type: object}}
+        fields: {type: array, items: {$ref: '#/components/schemas/Field'}}
+    TemplateImportResult:
+      type: object
+      required: [draft, missing]
+      properties:
+        draft: {type: object}
+        missing: {type: array, items: {type: string}}
     Space:
       type: object
       required: [id, name, design]

@@ -95,7 +95,7 @@ func (h *businessWorkflowHandlers) pendingSpaceApprovals(project string) ([]gin.
 		if err != nil || release.Number == 0 {
 			continue
 		}
-		for _, node := range release.Definition.Nodes {
+		for _, node := range release.ExecutionDefinition().Nodes {
 			current := execution.Nodes[node.ID]
 			if node.Type != "approval" || current == nil || current.Status != "waiting_approval" {
 				continue
@@ -134,7 +134,7 @@ func (h *businessWorkflowHandlers) reassignApproval(c *gin.Context) {
 		return
 	}
 	var node domain.BusinessNode
-	for _, candidate := range release.Definition.Nodes {
+	for _, candidate := range release.ExecutionDefinition().Nodes {
 		if candidate.ID == req.NodeID && candidate.Type == "approval" {
 			node = candidate
 			break
@@ -147,7 +147,7 @@ func (h *businessWorkflowHandlers) reassignApproval(c *gin.Context) {
 	decisionID := fmt.Sprintf("%s:%d:%s:%d", run.ID, req.Attempt, node.ID, req.NodeAttempt)
 	event := domain.BusinessAuditEvent{ActorID: workActor(c).ID, ProjectID: space.ID, Target: run.ID,
 		Action: "task.assignment", Detail: fmt.Sprintf("%s：%d → %d。%s", node.ID, req.AssigneeID, req.UserID, req.Reason)}
-	err := h.repo.ReassignBusinessApproval(run.ID, decisionID, event, func(scoped *repo.BusinessWorkflowRepo, locked *domain.BusinessRun) error {
+	err := h.repo.ReassignBusinessApproval(run.ID, decisionID, node.ID, event, func(scoped *repo.BusinessWorkflowRepo, locked *domain.BusinessRun) error {
 		execution, found := scoped.BusinessRunProgress(locked.EngineID())
 		current := execution.Nodes[node.ID]
 		if !found || domain.TerminalRunStatus(execution.Status) || execution.CancelRequested || locked.Attempt != req.Attempt ||

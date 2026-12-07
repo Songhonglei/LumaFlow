@@ -7,7 +7,8 @@ services:
     command:
       - mysql -h mysql -u loopforge loopforge < /migrations/042_run_artifacts_content_mediumtext.sql
         && mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql
-        && exec mysql -h mysql -u loopforge loopforge < /migrations/050_lumaflow_business_work.sql
+        && mysql -h mysql -u loopforge loopforge < /migrations/050_lumaflow_business_work.sql
+        && exec mysql -h mysql -u loopforge loopforge < /migrations/052_lumaflow_operations.sql
     volumes:
       - type: bind
         source: ./migrations/049_lumaflow_run_input_mediumtext.sql
@@ -18,6 +19,12 @@ services:
       - type: bind
         source: ./migrations/050_lumaflow_business_work.sql
         target: /migrations/050_lumaflow_business_work.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/052_lumaflow_operations.sql
+        target: /migrations/052_lumaflow_operations.sql
         read_only: true
         bind:
           create_host_path: false

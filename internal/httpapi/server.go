@@ -249,6 +249,8 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		})
 		if bg != nil && bg.sopDetectionContext != nil {
 			go business.recoverBusinessWork(bg.sopDetectionContext, bg.gate())
+			go business.outboundHandlers.recoverBusinessDeliveries(bg.sopDetectionContext, bg.gate())
+			go business.monitorHandlers.recover(bg.sopDetectionContext, bg.gate())
 		}
 	}
 

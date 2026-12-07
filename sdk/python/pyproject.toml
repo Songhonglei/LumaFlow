@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lumaflow-sdk"
-version = "0.1.0a1"
+version = "0.2.0"
 description = "Python client for the Luma Flow business workflow API"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,6 +16,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
 ]
+
+[project.scripts]
+lumaflow = "lumaflow.cli:main"
 
 [project.urls]
 Homepage = "https://songhonglei.github.io/LumaFlow/"

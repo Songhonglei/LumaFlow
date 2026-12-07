@@ -81,15 +81,17 @@ type gitHTTPCredentialRow struct {
 func (gitHTTPCredentialRow) TableName() string { return "user_git_http_credentials" }
 
 type apiTokenRow struct {
-	ID         string     `gorm:"column:id;primaryKey;size:64"`
-	UserID     int64      `gorm:"column:user_id;index:idx_api_tokens_user"`
-	Name       string     `gorm:"column:name;size:128"`
-	Prefix     string     `gorm:"column:prefix;size:24"`
-	TokenHash  string     `gorm:"column:token_hash;uniqueIndex:uq_api_tokens_hash;size:64"`
-	LastUsedAt *time.Time `gorm:"column:last_used_at"`
-	ExpiresAt  *time.Time `gorm:"column:expires_at"`
-	Created    time.Time  `gorm:"column:created_at"`
-	RevokedAt  *time.Time `gorm:"column:revoked_at"`
+	ID          string     `gorm:"column:id;primaryKey;size:64"`
+	UserID      int64      `gorm:"column:user_id;index:idx_api_tokens_user"`
+	Name        string     `gorm:"column:name;size:128"`
+	Prefix      string     `gorm:"column:prefix;size:24"`
+	WorkSpaceID string     `gorm:"column:work_space_id;size:64;not null;default:''"`
+	WorkScope   string     `gorm:"column:work_scope;size:12;not null;default:''"`
+	TokenHash   string     `gorm:"column:token_hash;uniqueIndex:uq_api_tokens_hash;size:64"`
+	LastUsedAt  *time.Time `gorm:"column:last_used_at"`
+	ExpiresAt   *time.Time `gorm:"column:expires_at"`
+	Created     time.Time  `gorm:"column:created_at"`
+	RevokedAt   *time.Time `gorm:"column:revoked_at"`
 }
 
 func (apiTokenRow) TableName() string { return "api_tokens" }
@@ -802,6 +804,8 @@ func allModels() []any {
 		domain.BusinessUserProfile{}, domain.BusinessAuditEvent{},
 		insightSourceRow{}, insightExecutionRow{},
 		domain.BusinessFlow{}, domain.BusinessRelease{}, domain.BusinessApp{}, domain.BusinessRun{}, domain.BusinessDecision{}, domain.BusinessConnection{}, domain.BusinessResourceState{}, domain.BusinessSharedResource{}, domain.BusinessWebhook{}, domain.BusinessSchedule{}, domain.BusinessDocument{}, domain.BusinessNotification{}, businessNotificationHead{},
+		domain.BusinessSubscription{}, domain.BusinessDelivery{}, domain.BusinessNotificationChannel{}, domain.BusinessNotificationRecipient{},
+		domain.BusinessMonitorRule{}, domain.BusinessMonitorAlert{}, domain.BusinessMonitorScan{}, domain.BusinessFlowActivity{},
 		projectRow{}, projectMemberRow{}, projectJoinRequestRow{}, projectCredentialRow{}, repositoryRow{}, businessDomainRow{}, businessDomainAssignmentRow{},
 		agentRow{}, ruleRow{}, skillRow{}, skillFileRow{}, mcpServerRow{}, mcpFileRow{}, executorRow{},
 		sandboxRow{},

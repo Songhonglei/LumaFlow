@@ -37,8 +37,9 @@ type WorkflowRequirement struct {
 }
 
 type WorkflowNode struct {
-	BusinessDefaults map[string]any `json:"businessDefaults,omitempty"`
-	BusinessSecret   string         `json:"businessSecret,omitempty"`
+	BusinessDefaults   map[string]any `json:"businessDefaults,omitempty"`
+	BusinessInputScope string         `json:"businessInputScope,omitempty"`
+	BusinessSecret     string         `json:"businessSecret,omitempty"`
 	// TaskPrompt is what an approval node asks its approver to check
 	// (「需要确认什么」). Role nodes take their whole brief from the role's
 	// prompt; the field is not read for them.
@@ -186,7 +187,11 @@ type WorkflowDefinition struct {
 	SandboxSnapshot *RunnerSandboxSpec `json:"sandboxSnapshot,omitempty"`
 	// Preview is the optional frontend delivery contract. It is frozen into
 	// the run snapshot so later LOOP edits cannot change an in-flight archive.
-	Preview *PreviewContract `json:"preview,omitempty"`
+	Preview                *PreviewContract  `json:"preview,omitempty"`
+	BusinessExecutionNodes []BusinessNode    `json:"businessExecutionNodes,omitempty"`
+	BusinessSubflowParents map[string]string `json:"businessSubflowParents,omitempty"`
+	BusinessSubflowEntries map[string]string `json:"businessSubflowEntries,omitempty"`
+	BusinessSubflows       []string          `json:"businessSubflows,omitempty"`
 	// BusinessAgents preserves pinned roles in older published business workflows.
 	BusinessAgents       map[string]AgentDefinition `json:"businessAgents,omitempty"`
 	BusinessResourcePins map[string]string          `json:"businessResourcePins,omitempty"`

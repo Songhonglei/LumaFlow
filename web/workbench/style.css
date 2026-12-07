@@ -945,3 +945,22 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
   .detail .events li > span { overflow-wrap:anywhere; }
   .submission-actions { position:static; }
 }
+
+.delivery-records table { width: 100%; text-align: left; border-collapse: collapse; }
+.delivery-records th, .delivery-records td { padding: .55rem .4rem; border-bottom: 1px solid var(--line); }
+.delivery-records small { display: block; }
+
+.operation-toolbar, .operation-filters {
+  display:flex; flex-wrap:wrap; align-items:end; gap:10px; padding:12px 16px;
+}
+.operation-toolbar { justify-content:space-between; align-items:center; }
+.operation-filters { border-block:1px solid var(--line); }
+.operation-filters .field { margin:0; flex:0 1 9rem; min-inline-size:8rem; }
+.operation-table :is(code, td, th), .operation-summary dd { overflow-wrap:anywhere; }
+.operation-summary { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; }
+.operation-summary dd { margin:0; }
+@media (max-width:480px) {
+  .operation-filters .field { flex-basis:calc(50% - 5px); min-inline-size:0; }
+}
+
+.check[hidden], .field[hidden] { display:none; }

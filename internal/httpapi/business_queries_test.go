@@ -16,6 +16,7 @@ import (
 )
 
 type workQueryFixture struct {
+	store                          *repo.Store
 	handler                        http.Handler
 	project, other, oldRun, flow   string
 	admin, reviewer, viewer, spare domain.User
@@ -46,7 +47,7 @@ func seedWorkQueries(t *testing.T) workQueryFixture {
 		user, _ := store.UserByLoginName(account)
 		return user
 	}
-	f := workQueryFixture{admin: create("polish-admin", true), reviewer: create("polish-reviewer", false),
+	f := workQueryFixture{store: store, admin: create("polish-admin", true), reviewer: create("polish-reviewer", false),
 		viewer: create("polish-viewer", false), spare: create("polish-candidate", false)}
 	f.handler = New(store, engine.New(store, runtime.NewManager(filepath.Join(t.TempDir(), "workspaces"))), tracker.NewService(), "", "")
 	call := func(method, endpoint string, data any, status int) map[string]any {

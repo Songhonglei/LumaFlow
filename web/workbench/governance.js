@@ -96,7 +96,7 @@ export function profileView(user, heading) {
       <dt>平台角色</dt><dd>${user.superAdmin ? "超级管理员" : user.platformAdmin ? "平台管理员" : "普通成员"}</dd>
       <dt>登录方式</dt><dd>${user.hasPassword ? "账号密码" : "外部登录"}</dd></dl>
     <div class="row">${button("编辑资料","profile-edit",{kind:"primary"})}
-      ${user.hasPassword ? button("修改密码","profile-password") : ""}</div>
+      ${user.hasPassword ? button("修改密码","profile-password") : ""}${button("Agent 授权","agent-tokens")}</div>
   </section>`;
 }
 

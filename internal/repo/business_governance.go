@@ -3,6 +3,7 @@ package repo
 import (
 	"agentflow/internal/access"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,7 +185,7 @@ func (r *ProjectsRepo) GovernBusinessSpace(id string, event domain.BusinessAudit
 	})
 }
 
-func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID string, event domain.BusinessAuditEvent, check func(*BusinessWorkflowRepo, *domain.BusinessRun) error) error {
+func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID, nodeID string, event domain.BusinessAuditEvent, check func(*BusinessWorkflowRepo, *domain.BusinessRun) error) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var run domain.BusinessRun
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&run, "id = ?", id).Error; err != nil {
@@ -203,7 +204,24 @@ func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID string, e
 		if err := tx.Select("approval_assignees").Updates(&run).Error; err != nil {
 			return err
 		}
-		return tx.Create(&event).Error
+		event.CreatedAt = time.Now().UTC()
+		if err := tx.Create(&event).Error; err != nil {
+			return err
+		}
+		var release domain.BusinessRelease
+		if err := tx.Select("flow_id", "number").Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
+			return err
+		}
+		if release.Number == 0 {
+			return nil
+		}
+		if err := tx.Model(&domain.BusinessDelivery{}).Where("project_id = ? AND run_id = ? AND node_id = ? AND attempt = ? AND status = ? AND event IN ?", run.ProjectID, run.ID, nodeID, run.Attempt, "pending", []string{"approval.waiting", "approval.reassigned", "approval.overdue"}).
+			Where("subscription_id IN (?)", tx.Table("business_subscriptions AS s").Select("s.id").
+				Joins("JOIN business_notification_channels c ON c.id = s.channel_id").Where("c.kind IN ?", []string{"feishu_direct", "wecom_direct"})).
+			Update("status", "skipped").Error; err != nil {
+			return err
+		}
+		return enqueueBusinessDelivery(tx, run.ProjectID, release.FlowID, run.ID, nodeID, "approval.reassigned", fmt.Sprintf("assignment:%d", event.ID), run.Attempt, event.CreatedAt)
 	})
 }
 

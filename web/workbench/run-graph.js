@@ -7,6 +7,24 @@ export function currentRunNode(nodes, id) {
     nodes.findLast(node => node.status === "succeeded") ?? nodes[0];
 }
 
+export function collapseSubflowNodes(nodes) {
+  const parents = new Map(nodes.filter(node => node.subflowId).map(node => [node.id,node.subflowId]));
+  const children = new Map();
+  for (const node of nodes) {
+    if (!node.subflowId) continue;
+    if (!children.has(node.subflowId)) children.set(node.subflowId,[]);
+    children.get(node.subflowId).push(node);
+  }
+  const priorities = ["failed","waiting_approval","pending_input","running"];
+  return nodes.filter(node => !node.subflowId).map(node => {
+    const group = children.get(node.id) || [];
+    const after = [...new Set([...(node.after || []),...group.flatMap(item => item.after || [])]
+      .map(id => parents.get(id) || id).filter(id => id !== node.id))];
+    const current = priorities.find(status => group.some(item => item.status === status));
+    return {...node,after,status:current || node.status};
+  });
+}
+
 const receipt = (label,value) => `<div class="row document-receipt">${label} <code>${e(value)}</code>
   ${button("复制","copy-receipt",{kind:"text",extra:`data-receipt="${e(value)}" aria-label="复制${label}"`})}</div>`;
 
