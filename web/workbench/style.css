@@ -545,9 +545,9 @@ input:is([type=checkbox],[type=radio]) { inline-size:16px; block-size:16px; flex
 }
 .events { padding:0 20px; margin:0; list-style:none; }
 .events li { display:flex; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
-.detail dl { margin:0; display:grid; grid-template-columns:minmax(75px,min(24%,12rem)) minmax(0,1fr); column-gap:14px; padding:5px 20px 12px; }
-.detail dt,.detail dd { margin:0; padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
-.detail :is(dt,dd):nth-child(-n+2),.detail .events li:first-child,.detail .empty { border-top:0; }
+#detail-tab-application-panel > dl { margin:0; display:grid; grid-template-columns:minmax(75px,min(24%,12rem)) minmax(0,1fr); column-gap:14px; padding:5px 20px 12px; }
+#detail-tab-application-panel > dl > :is(dt,dd) { margin:0; padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+#detail-tab-application-panel > dl > :is(dt,dd):nth-child(-n+2),.detail .events li:first-child,.detail .empty { border-top:0; }
 .detail .events li > div { min-width:0; overflow-wrap:anywhere; }
 .detail .events li > span { flex:none; }
 tr a,.start-item h3 { overflow-wrap:anywhere; }
@@ -642,9 +642,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .resource-actions .button { margin-left:0; }
 .resource-item { flex-wrap:wrap; }
 .start-item > span.muted:last-child { margin-inline-start:auto; flex:none; }
-.run-flow { margin-bottom:17px; }
-.run-results { margin-bottom:16px; }
-.run-results > .panel-head { padding-block:13px; }
+.run-flow { margin-bottom:17px; padding-block-end:16px; }
 .result-list { table-layout:fixed; border-top:1px solid var(--line); }
 .result-node-column { width:clamp(6rem,16vw,13rem); }
 .result-list > tbody > tr > :is(th,td) { vertical-align:top; overflow-wrap:anywhere; }
@@ -678,9 +676,26 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .run-node-label { min-width:0; }
 .run-node .status { margin-top:4px; }
 .run-canvas marker path { fill:none; }
-.run-inspect { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:12px 20px 16px; }
-.run-selected { display:flex; gap:8px; align-items:center; flex-wrap:wrap; overflow-wrap:anywhere; }
-.run-selected p { flex-basis:100%; }
+.run-node .run-node-handler { font-size:.75rem; overflow-wrap:anywhere; }
+.run-entry { padding:14px 20px 16px; }
+.run-entry-heading,.previous-nodes > li > header { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin-block-end:8px; }
+.run-entry-heading h2 { font-size:1rem; }
+.run-entry-heading .row { margin-inline-start:auto; }
+.run-entry-description[data-expanded="false"] { max-block-size:16rem; overflow:clip; }
+.run-entry-description .result-table { max-block-size:none; }
+.run-entry-more[hidden] { display:none; }
+.previous-nodes { list-style:none; margin:0; padding:0 20px; }
+.previous-nodes > li { padding-block:12px; border-block-start:1px solid var(--line); }
+.previous-nodes > li header { overflow-wrap:anywhere; }
+#subflow-search-form .field-with-action {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px;
+}
+#subflow-search { min-inline-size:0; }
+.subflow-search-button { justify-content:center; align-self:stretch; min-inline-size:36px; }
+@media (pointer:coarse) {
+  .subflow-search-button { min-inline-size:44px; min-block-size:44px; }
+}
+#subflow-search-status:empty { display:none; }
 .editor-tab-row {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
   gap:6px; margin-block-end:13px;
@@ -742,7 +757,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
   .workgrid,.designer { grid-template-columns:minmax(0,1fr); }
   .run-canvas { margin-inline:12px; }
   .form-pad,.panel-head { padding-inline:13px; }
-  .detail-tabs,.detail dl,.detail .events,.resource-tabs,.trigger-tabs { padding-inline:13px; }
+  .detail-tabs,#detail-tab-application-panel > dl,.detail .events,.resource-tabs,.trigger-tabs { padding-inline:13px; }
   .resource-item { column-gap:10px; padding-inline:13px; }
   .resource-actions { flex-basis:100%; }
   .result-list > :is(thead,tbody) > tr > :is(th,td),.result-history > summary,.result-attempt > h3 { padding-inline:10px; }
@@ -964,3 +979,7 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 }
 
 .check[hidden], .field[hidden] { display:none; }
+
+@media (max-width:690px) {
+  .run-entry,.previous-nodes { padding-inline:13px; }
+}

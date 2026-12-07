@@ -531,6 +531,7 @@ type workNodeView struct {
 	SubflowID       string                       `json:"subflowId,omitempty"`
 	Status          string                       `json:"status"`
 	Attempt         int                          `json:"attempt"`
+	Handler         string                       `json:"handler,omitempty"`
 	Assignee        workPerson                   `json:"assignee,omitzero"`
 	CanDecide       bool                         `json:"canDecide"`
 	Note            string                       `json:"note,omitempty"`
@@ -538,6 +539,24 @@ type workNodeView struct {
 	ExternalReceipt *domain.BusinessAgentReceipt `json:"externalReceipt,omitempty"`
 	After           []string                     `json:"after,omitempty"`
 	Route           string                       `json:"route,omitempty"`
+}
+
+func businessAutomaticHandler(node domain.BusinessNode, step domain.WorkflowNode, workflow domain.WorkflowDefinition) string {
+	switch node.Type {
+	case "agent":
+		if agent := workflow.BusinessAgents[step.AgentID]; agent.Name != "" {
+			return agent.Name
+		}
+		return "Agent 自动执行"
+	case "external_agent", "api", "mcp", "llm":
+		if name := business.NodeConnectionName(step.Script); name != "" {
+			return name
+		}
+		if node.Type == "external_agent" {
+			return "Agent 自动执行"
+		}
+	}
+	return "系统执行"
 }
 
 type workRunParticipants struct {
@@ -564,17 +583,34 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 	}
 	decisions, _ := h.repo.BusinessDecisions(run.ID)
 	reserved := map[string]bool{}
+	decisionActors := map[string]int64{}
 	for _, decision := range decisions {
 		if decision.Attempt != run.Attempt {
 			continue
 		}
 		reserved[decision.NodeID] = true
+		decisionActors[decision.ID] = decision.ActorID
 		if decision.Action == "return" && execution.Status == "cancelled" {
 			status = "needs_input"
 			if pending != nil && run.OwnerID > 0 {
 				pending.handlers = []int64{run.OwnerID}
 				pending.since = decision.CreatedAt
 			}
+		}
+	}
+	people := map[int64]workPerson{}
+	personFor := func(id int64) workPerson {
+		person, found := people[id]
+		if !found {
+			person = h.workPerson(id)
+			people[id] = person
+		}
+		return person
+	}
+	steps := map[string]domain.WorkflowNode{}
+	if detail {
+		for _, step := range release.Workflow.Nodes {
+			steps[step.ID] = step
 		}
 	}
 	nodes := make([]workNodeView, 0, len(release.ExecutionDefinition().Nodes))
@@ -587,9 +623,6 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 			view.ExternalReceipt = current.BusinessReceipt
 			if current.BusinessReceipt != nil {
 				view.Receipt = current.BusinessReceipt.RequestID
-			}
-			if detail && node.Type == "approval" && current.Status == "waiting_approval" {
-				view.Assignee = h.workPerson(approvalAssignee(run, node))
 			}
 			if !execution.CancelRequested && !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && !reserved[node.ID] {
 				assignee := approvalAssignee(run, node)
@@ -620,6 +653,27 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 				} else if node.Type == "approval" {
 					view.Note = "审批节点未能开始，请联系流程负责人"
 				}
+			}
+		}
+		if detail {
+			if node.Type == "approval" {
+				assignee := approvalAssignee(run, node)
+				if id := decisionActors[fmt.Sprintf("%s:%d:%s:%d", run.ID, run.Attempt, node.ID, view.Attempt)]; id > 0 {
+					assignee = id
+				}
+				view.Assignee = personFor(assignee)
+				view.Handler = view.Assignee.Name
+				if view.Handler == "" {
+					view.Handler = view.Assignee.Account
+				}
+				if view.Handler == "" {
+					view.Handler = "待指定审批人"
+					if assignee > 0 {
+						view.Handler = fmt.Sprintf("用户 %d", assignee)
+					}
+				}
+			} else {
+				view.Handler = businessAutomaticHandler(node, steps[node.ID], release.Workflow)
 			}
 		}
 		nodes = append(nodes, view)
@@ -655,20 +709,14 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 	out["canRetry"] = actor == run.OwnerID && status == "failed" &&
 		(!exists || (failedNode != nil && !businessConnectionRequiresReconciliation(failed.Type)))
 	out["nodes"], out["fields"] = nodes, release.Definition.Fields
-	out["originator"] = h.workPerson(run.OwnerID)
+	out["originator"] = personFor(run.OwnerID)
 	type decisionRow struct {
 		domain.BusinessDecision
 		Actor workPerson `json:"actor"`
 	}
-	people := make(map[int64]workPerson)
 	details := make([]decisionRow, 0, len(decisions))
 	for _, decision := range decisions {
-		person, found := people[decision.ActorID]
-		if !found {
-			person = h.workPerson(decision.ActorID)
-			people[decision.ActorID] = person
-		}
-		details = append(details, decisionRow{decision, person})
+		details = append(details, decisionRow{decision, personFor(decision.ActorID)})
 	}
 	out["decisions"] = details
 	input := map[string]any{}

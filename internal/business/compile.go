@@ -373,7 +373,7 @@ func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]a
 				return nil, fmt.Errorf("请检查「%s」的文件名和附件格式", field.Label)
 			}
 			if len(content) > attachmentLimit {
-				return nil, fmt.Errorf("「%s」的文件超过 64 KiB，请选用较小的文件", field.Label)
+				return nil, fmt.Errorf("「%s」的文件超过 64 KB，请选用较小的文件", field.Label)
 			}
 			lowerName := strings.ToLower(strings.TrimSpace(name))
 			pdfHeader := strings.Index(content, "%PDF-")

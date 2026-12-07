@@ -18,10 +18,10 @@ func (h *businessWorkflowHandlers) businessSubflowOptions(c *gin.Context, space 
 		return nil, err
 	}
 	allowed := h.flowAccess(c)
-	names := map[string]string{}
+	eligible := map[string]domain.BusinessFlow{}
 	for _, flow := range flows {
 		if flow.ID != excluded && flow.Version > 0 && allowed(space, flow.BusinessFlow) {
-			names[flow.ID] = flow.Name
+			eligible[flow.ID] = flow.BusinessFlow
 		}
 	}
 	releases, err := h.repo.BusinessReleaseOptions(space.ID)
@@ -29,8 +29,9 @@ func (h *businessWorkflowHandlers) businessSubflowOptions(c *gin.Context, space 
 		return nil, err
 	}
 	for _, release := range releases {
-		if name := names[release.FlowID]; name != "" {
-			out = append(out, gin.H{"id": release.ID, "name": fmt.Sprintf("%s · v%d", name, release.Number), "flowId": release.FlowID, "version": release.Number})
+		if flow, ok := eligible[release.FlowID]; ok {
+			out = append(out, gin.H{"id": release.ID, "name": fmt.Sprintf("%s · v%d", flow.Name, release.Number),
+				"flowId": release.FlowID, "flowName": flow.Name, "version": release.Number, "active": release.Number == flow.Version})
 		}
 	}
 	return out, nil

@@ -70,7 +70,7 @@ def prepare(base, checkpoint):
     payload = {"appId":app_id,"releaseId":published["id"],"input":input_data}
     oversized = {"file":{"name":"rows.csv","text":csv + " "}}
     _, rejected = owner.call(WORK + "/runs",{**payload,"input":oversized},key=str(uuid.uuid4()),expected=(400,))
-    assert "64 KiB" in rejected["error"], rejected
+    assert "64 KB" in rejected["error"], rejected
     submit_key = str(uuid.uuid4())
     def submit_again(_):
         return owner.call(WORK + "/runs",payload,key=submit_key)[1]["id"]

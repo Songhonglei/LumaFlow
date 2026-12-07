@@ -54,6 +54,15 @@ func ExternalAgentScript(script string) (string, string, bool) {
 	return header + "\n" + nodeScript, cfg.Connection.Name, true
 }
 
+// NodeConnectionName reads the public label frozen into a connector step.
+func NodeConnectionName(script string) string {
+	cfg, _, ok := decodeBusinessNodeScript(script)
+	if !ok {
+		return ""
+	}
+	return cfg.Connection.Name
+}
+
 func decodeBusinessNodeScript(script string) (scriptConfiguration, string, bool) {
 	header, _, _ := strings.Cut(script, "\n")
 	cfg := scriptConfiguration{}

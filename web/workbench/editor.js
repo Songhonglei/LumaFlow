@@ -148,8 +148,15 @@ function inspector(draft, node, catalog) {
   if (node.type === "script") {
     config = field("node-config", "脚本模板", { options:opt("summary", "汇总字段", node.config) + opt("negative_balances", "负余额检查（示例）", node.config) });
   } else if (node.type === "subflow") {
-    config = field("subflow-search","搜索子流程",{type:"search",extra:'autocomplete="off"'}) +
-      field("node-subflow", "子流程版本", {options:resourceOptions(catalog.subflows || [],node.config,"选择已发布版本")});
+    const selected = (catalog.subflows || []).find(item => item.id === node.config && item.flowId !== draft.id);
+    const choice = selected ? opt(selected.id,selected.flowName,selected.id) :
+      opt("",node.config ? "原子流程不可用，请重新搜索" : "搜索后选择子流程","");
+    config = `<search><form id="subflow-search-form" aria-label="搜索子流程">
+      ${field("subflow-search","搜索子流程",{type:"search",help:"输入至少 2 个字符。",extra:'autocomplete="off"',
+        trailingAction:`<button type="submit" class="button icon subflow-search-button" aria-label="搜索子流程" title="搜索子流程" disabled>${icon("search")}</button>`})}
+    </form></search>
+    ${field("node-subflow","子流程",{options:choice,extra:'disabled aria-describedby="subflow-search-status"'})}
+    <p id="subflow-search-status" class="field-help" role="status"></p>`;
   } else if (node.type === "approval") {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
   } else if (node.type !== "condition") {

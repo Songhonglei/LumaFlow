@@ -26,7 +26,7 @@ const compactViewport = matchMedia("(max-width: 690px)");
 const supportsPopover = "popover" in HTMLElement.prototype;
 const openAccount = () => document.querySelector(supportsPopover ? "#account-panel:popover-open" : "details.account[open]");
 const state = { user:null, setup:null, spaces:[], space:null, view:"home", homeTab:"todo", appId:"", recentFlows:[], review:{}, localFilters:{}, unread:0, flows:[], apps:[], webhooks:[], schedules:[], triggerTab:"webhook", notifications:[], outbound:[],
-  catalog:{ members:[], connections:[], subflows:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"external_agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"application", error:"", loading:false, query:"" };
+  catalog:{ members:[], connections:[], subflows:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"external_agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"records", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"]];
 const queryNav = [["inbox","待办查询","inbox"],["runs","任务查询","files"]];
 const platformNav = [["platform-users","平台成员","users"],["platform-spaces","空间","apps"],
@@ -335,7 +335,6 @@ function render() {
       state.results = {id:state.run.id,cache:new Map(),historyOpen:false};
     }
     layout(detailPage());
-    placeRunDetails();
     requestAnimationFrame(drawConnections);
     loadVisibleResults();
     return;
@@ -905,8 +904,9 @@ function resourcesPage() {
     resourcePanels(state.resources,state.resourceTab,false,localFilters("resources"));
 }
 
-function detailTabs(info, decisions) {
+function detailTabs(records, info, decisions) {
   const tabs = [
+    {id:"records", label:"运行记录", content:records},
     {id:"application", label:"申请详情", content:info ? `<dl>${info}</dl>` : empty("暂无申请信息")},
     {id:"decisions", label:"审批记录", content:decisions ? `<ul class="events">${decisions}</ul>` : empty("暂无审批记录")},
   ];
@@ -933,6 +933,8 @@ function selectDetailTab(selected) {
     else panel.removeAttribute("tabindex");
   }
   selected.focus({preventScroll:true});
+  revealContentTab(selected);
+  loadVisibleResults();
 }
 
 function detailPage() {
@@ -951,7 +953,8 @@ function detailPage() {
   const nextNode = currentRunNode(nodes,"");
   const writable = canStart() && (!run.spaceState || run.spaceState === "active") &&
     (!run.projectId || run.projectId === state.space?.id);
-  const activeNode = !writable && selected ? {...selected,canDecide:false} : selected;
+  const nodeActions = writable && selected?.canDecide && selected.id !== nextNode?.id ?
+    `<div class="row">${button("批准","approve",{id:selected.id,kind:"primary"})}${button("退回","return",{id:selected.id})}</div>` : "";
   const decisions = (run.decisions || []).map(item => `<li><div><strong>${item.action === "approve" ? "批准" : "退回"} · 第 ${e(item.attempt)} 次</strong>
     <p class="muted">${e(item.note || "")}${item.applied ? "" : " 正在同步决定"}</p></div><span class="muted">${e(personName(item.actor,item.actorId))} · ${e(time(item.createdAt,true))}</span></li>`).join("");
   const actions = (run.isOwner || run.canManage) && writable ? (run.status === "needs_input" ? button("补充材料","resubmit",{kind:"primary"}) :
@@ -973,26 +976,22 @@ function detailPage() {
       </section>` : "") +
     `<section class="panel run-flow">${panelHead("流程进度",reassignment + (hasSubflows ?
       button(expandSubflows ? "收起子流程" : "展开子流程","toggle-run-subflow",{kind:"text",extra:`aria-expanded="${expandSubflows}"`}) : ""))}
-      ${runGraph(visibleNodes,currentRunNode(visibleNodes,expandSubflows ? activeNode?.id : (activeNode?.subflowId || activeNode?.id)),nextNode?.canDecide ? nextNode.id : "")}</section>
-    ${businessResults(run,state.results)}
-    ${detailTabs(info,decisions)}`;
+      ${runGraph(visibleNodes,currentRunNode(visibleNodes,expandSubflows ? selected?.id : (selected?.subflowId || selected?.id)))}</section>
+    ${detailTabs(businessResults(run,state.results,selected,nodeActions),info,decisions)}`;
 }
 
-function placeRunDetails() {
-  if (state.view !== "detail") return;
-  const flow = app.querySelector(".run-flow");
-  const detail = app.querySelector(".detail");
-  if (!flow || !detail) return;
-  const focus = detail.contains(document.activeElement) ? document.activeElement : null;
-  if (compactViewport.matches) flow.before(detail);
-  else if (detail.nextElementSibling === flow) flow.parentElement.append(detail);
-  focus?.focus({preventScroll:true});
+function updateRunDescription() {
+  const content = document.getElementById("run-node-description");
+  const toggle = app.querySelector(".run-entry-more");
+  if (!content || !toggle || content.closest("[hidden]")) return;
+  toggle.hidden = content.dataset.expanded !== "true" && content.scrollHeight <= content.clientHeight + 1;
 }
 
 function loadVisibleResults() {
   for (const row of app.querySelectorAll(".result-item")) {
-    if (!row.closest(".result-history:not([open])")) loadResult(row.dataset.result);
+    if (!row.closest("[hidden], .result-history:not([open])")) loadResult(row.dataset.result);
   }
+  updateRunDescription();
 }
 
 async function loadResult(url) {
@@ -1008,13 +1007,17 @@ async function loadResult(url) {
     view.cache.set(url,{error:true});
   }
   const target = body();
-  if (target) target.innerHTML = resultBody(view.cache.get(url),url,state.run.fields || []);
+  if (target) {
+    target.innerHTML = resultBody(view.cache.get(url),url,state.run.fields || []);
+    updateRunDescription();
+  }
 }
 
 app.addEventListener("toggle",event => {
   const details = event.target;
-  if (details.id !== "result-history" || state.view !== "detail" || !details.isConnected) return;
-  state.results.historyOpen = details.open;
+  if (!["result-previous","result-history"].includes(details.id) || state.view !== "detail" || !details.isConnected) return;
+  if (details.id === "result-history") state.results.historyOpen = details.open;
+  else state.results.openPrevious = details.open ? currentRunNode(state.run.nodes || [],state.runNode)?.id : "";
   if (details.open) loadVisibleResults();
 },true);
 
@@ -1197,7 +1200,7 @@ async function showRun(id, source = state.view, submission = null) {
   if (submission && (state.view !== "submission" || state.submission !== submission)) return;
   if (["runs","inbox"].includes(source) && run.projectId && run.projectId !== state.space?.id) await loadSpace(run.projectId);
   if (source !== "detail") state.runBack = source;
-  if (submission || source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "application";
+  if (submission || source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "records";
   if (state.run?.id !== run.id || state.run?.attempt !== run.attempt) state.runNode = "";
   state.run = run;
   state.submission = null;
@@ -1210,9 +1213,17 @@ async function showRun(id, source = state.view, submission = null) {
 
 function drawConnections() {
   if (state.draft && state.view === "editor") connectCanvas(document.getElementById("flow-canvas"),state.draft);
-  if (state.run && state.view === "detail") connectCanvas(document.getElementById("run-canvas"),state.run,true);
+  if (state.run && state.view === "detail") {
+    const nodes = state.run.nodes || [];
+    connectCanvas(document.getElementById("run-canvas"),{
+      nodes:state.expandedSubflowRun === state.run.id ? nodes : collapseSubflowNodes(nodes),
+    },true);
+  }
 }
-window.addEventListener("resize",drawConnections);
+window.addEventListener("resize",() => {
+  drawConnections();
+  updateRunDescription();
+});
 compactViewport.addEventListener("change",() => {
   const filters = app.querySelector(".review-filters");
   if (filters) {
@@ -1221,7 +1232,6 @@ compactViewport.addEventListener("change",() => {
       filters.querySelector(".review-more")?.setAttribute("aria-expanded","true");
     }
   }
-  placeRunDetails();
 });
 
 const routes = new Set(["home","inbox","runs","flows","editor","detail","apps","webhooks","resources","members",
@@ -1917,6 +1927,9 @@ const actions = {
   "select-run-node": id => {
     const scroll = document.getElementById("run-canvas")?.scrollLeft;
     state.runNode = id;
+    state.runDetailTab = "records";
+    state.results.openPrevious = "";
+    state.results.expandedDescription = "";
     render();
     const canvas = document.getElementById("run-canvas");
     if (canvas) canvas.scrollLeft = scroll;
@@ -2130,6 +2143,14 @@ const actions = {
       send:(_,values) => request("/runs/" + path(run.id) + "/resubmit","POST",{attempt:run.attempt,...values}),
     });
   },
+  "toggle-run-description": (id,toggle) => {
+    const content = document.getElementById("run-node-description");
+    const expanded = content.dataset.expanded !== "true";
+    state.results.expandedDescription = expanded ? id : "";
+    content.dataset.expanded = String(expanded);
+    toggle.setAttribute("aria-expanded",String(expanded));
+    toggle.textContent = expanded ? "收起" : "展示全部";
+  },
   "retry-result": url => { state.results.cache.delete(url); return loadResult(url); },
 };
 
@@ -2184,6 +2205,11 @@ app.addEventListener("submit", async event => {
     return;
   }
   const form = event.target;
+  if (form.id === "subflow-search-form") {
+    event.preventDefault();
+    await searchSubflows(form);
+    return;
+  }
   if (form.matches("[data-review-filter]")) {
     event.preventDefault();
     const filters = Object.fromEntries(new FormData(form));
@@ -2225,6 +2251,39 @@ app.addEventListener("submit", async event => {
   } catch (error) { setNotice("",error.message); }
   finally { submit.disabled = false; }
 });
+
+const validSubflowQuery = value => [...value.trim()].length >= 2;
+
+async function searchSubflows(form) {
+  const input = form.elements["subflow-search"];
+  const query = input.value.trim();
+  if (!validSubflowQuery(query) || form.getAttribute("aria-busy") === "true") return;
+  const draft = state.draft;
+  const selected = state.selected;
+  const submit = form.querySelector('[type="submit"]');
+  const status = document.getElementById("subflow-search-status");
+  const select = document.getElementById("node-subflow");
+  form.setAttribute("aria-busy","true");
+  submit.disabled = true;
+  status.textContent = "搜索中…";
+  try {
+    const scope = draft.id ? "?flowId=" + path(draft.id) : "";
+    const catalog = await request("/spaces/" + path(draft.projectId) + "/catalog" + scope);
+    if (!form.isConnected || state.draft !== draft || state.selected !== selected || input.value.trim() !== query) return;
+    const options = (catalog.subflows || []).filter(item =>
+      item.active && item.flowId !== draft.id && item.flowName.toLowerCase().includes(query.toLowerCase()));
+    state.catalog.subflows = catalog.subflows || [];
+    select.innerHTML = opt("","请选择子流程","") + options.map(item => opt(item.id,item.flowName,"")).join("");
+    select.disabled = !options.length;
+    status.textContent = options.length ? `找到 ${options.length} 个流程` : "没有匹配的子流程";
+    if (options.length) select.focus();
+  } catch (error) {
+    if (form.isConnected && input.value.trim() === query) status.textContent = error.message;
+  } finally {
+    form.removeAttribute("aria-busy");
+    submit.disabled = !validSubflowQuery(input.value);
+  }
+}
 
 async function loadSubflowConfig(focus = "", previous = "") {
   const draft = state.draft;
@@ -2278,11 +2337,9 @@ app.addEventListener("input", event => {
   }
   if (element.id === "flow-name") state.draft.name = element.value;
   if (element.id === "subflow-search") {
-    const q = element.value.trim().toLowerCase();
-    const select = document.getElementById("node-subflow");
-    const selected = select.value;
-    const options = (state.catalog.subflows || []).filter(item => item.id === selected || item.name.toLowerCase().includes(q));
-    select.innerHTML = opt("","选择已发布版本",selected) + options.map(item => opt(item.id,item.name,selected)).join("");
+    element.form.querySelector('[type="submit"]').disabled = !validSubflowQuery(element.value) || element.form.getAttribute("aria-busy") === "true";
+    document.getElementById("node-subflow").disabled = true;
+    document.getElementById("subflow-search-status").textContent = "";
   }
   if (element.dataset.fieldIndex !== undefined) {
     const item = state.draft.fields[Number(element.dataset.fieldIndex)];
@@ -2321,6 +2378,8 @@ app.addEventListener("change", async event => {
       const node = state.draft.nodes.find(item => item.id === state.selected);
       if (!node) return;
       if (element.id === "node-subflow") {
+        const target = state.catalog.subflows?.find(item => item.id === element.value);
+        if (!target?.active || target.flowId === state.draft.id) return;
         const previous = node.config;
         const child = id => state.catalog.subflows?.find(item => item.id === id)?.flowId;
         node.config = element.value;
@@ -2329,7 +2388,7 @@ app.addEventListener("change", async event => {
           node.constants = {};
           node.outputs = {};
         }
-        if (node.config) await loadSubflowConfig("node-subflow",previous);
+        if (node.config) await loadSubflowConfig("subflow-search",previous);
         else render();
       }
       if (element.dataset.childInput) {
