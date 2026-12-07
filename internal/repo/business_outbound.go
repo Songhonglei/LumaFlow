@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"agentflow/internal/business"
@@ -46,6 +47,7 @@ func enqueueBusinessDelivery(tx *gorm.DB, project, flow, run, node, event, event
 		hash := sha256.Sum256([]byte(sub.ID + ":" + eventKey))
 		item := domain.BusinessDelivery{
 			ID: hex.EncodeToString(hash[:]), SubscriptionID: sub.ID, ProjectID: project, FlowID: flow, RunID: run,
+			ChannelID: &sub.ChannelID, RouteVersion: sub.RouteVersion,
 			NodeID: node, Event: event, Attempt: attempt, Status: "pending", DueAt: at, CreatedAt: at,
 		}
 		if len(alertID) > 0 {
@@ -96,6 +98,8 @@ func (r *BusinessOutboundRepo) FinishBusinessDelivery(item domain.BusinessDelive
 
 func (r *BusinessOutboundRepo) RetryBusinessDelivery(project, subscription, id string, now time.Time) error {
 	result := r.DB.Model(&domain.BusinessDelivery{}).Where("project_id = ? AND subscription_id = ? AND id = ? AND status IN ('failed','unknown')", project, subscription, id).
+		Where("route_version = (?)", r.DB.Model(&domain.BusinessSubscription{}).Select("route_version").
+			Where("project_id = ? AND id = ? AND disabled = ?", project, subscription, false)).
 		Updates(map[string]any{"status": "pending", "tries": 0, "due_at": now})
 	if result.Error == nil && result.RowsAffected == 0 {
 		return ErrBusinessRevision
@@ -213,6 +217,29 @@ func (r *BusinessOutboundRepo) CreateBusinessSubscriptionWithAudit(item *domain.
 	})
 }
 
+func (r *BusinessOutboundRepo) UpdateBusinessSubscription(item *domain.BusinessSubscription, event domain.BusinessAuditEvent) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		var previous domain.BusinessSubscription
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Take(&previous, "project_id = ? AND id = ?", item.ProjectID, item.ID).Error; err != nil {
+			return err
+		}
+		item.Disabled, item.CreatedAt, item.RouteVersion = previous.Disabled, previous.CreatedAt, previous.RouteVersion
+		if item.ChannelID != previous.ChannelID || item.Endpoint != previous.Endpoint || item.KeyID != previous.KeyID {
+			// Older deliveries have no channel snapshot until their route first changes.
+			if err := tx.Model(&domain.BusinessDelivery{}).Where("project_id = ? AND subscription_id = ? AND channel_id IS NULL", item.ProjectID, item.ID).
+				Update("channel_id", previous.ChannelID).Error; err != nil {
+				return err
+			}
+			item.RouteVersion++
+		}
+		if err := tx.Model(&previous).Select("name", "channel_id", "endpoint", "key_id", "flow_id", "events", "route_version").Updates(item).Error; err != nil {
+			return err
+		}
+		return tx.Create(&event).Error
+	})
+}
+
 func (r *BusinessOutboundRepo) SetBusinessSubscriptionStatusWithAudit(project, id string, disabled bool, event domain.BusinessAuditEvent) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&domain.BusinessSubscription{}).Where("project_id = ? AND id = ?", project, id).Update("disabled", disabled).Error; err != nil {
@@ -223,33 +250,75 @@ func (r *BusinessOutboundRepo) SetBusinessSubscriptionStatusWithAudit(project, i
 }
 
 type BusinessDeliveryQuery struct {
-	Project, Subscription, Status, Event, Before string
-	From, Until                                  time.Time
+	Project, Subscription, Channel, FlowName, Status, Event, Before string
+	From, Until                                                     time.Time
+	PageSize                                                        int
 }
 
-func (r *BusinessOutboundRepo) BusinessDeliveryPage(filter BusinessDeliveryQuery) ([]domain.BusinessDelivery, error) {
-	items := []domain.BusinessDelivery{}
-	q := r.DB.Model(&domain.BusinessDelivery{}).Where("project_id = ? AND subscription_id = ?", filter.Project, filter.Subscription)
+type BusinessDeliveryOverview struct {
+	domain.BusinessDelivery
+	DestinationID    string `json:"channelId,omitempty"`
+	SubscriptionRef  string `json:"subscriptionId"`
+	ChannelName      string `json:"channelName,omitempty"`
+	SubscriptionName string `json:"subscriptionName"`
+	FlowName         string `json:"flowName,omitempty"`
+	CanRetry         bool   `json:"canRetry"`
+}
+
+const businessDeliveryChannel = "COALESCE(d.channel_id,s.channel_id,'')"
+
+func (r *BusinessOutboundRepo) BusinessDeliveryPage(filter BusinessDeliveryQuery) ([]BusinessDeliveryOverview, error) {
+	items := []BusinessDeliveryOverview{}
+	q := r.DB.Table("business_deliveries AS d").Where("d.project_id = ?", filter.Project)
+	if filter.Subscription != "" {
+		q = q.Where("d.subscription_id = ?", filter.Subscription)
+	}
 	if filter.Before != "" {
 		var cursor domain.BusinessDelivery
-		if err := q.Session(&gorm.Session{}).Select("id", "created_at").Take(&cursor, "id = ?", filter.Before).Error; err != nil {
+		if err := q.Session(&gorm.Session{}).Select("d.id", "d.created_at").Take(&cursor, "d.id = ?", filter.Before).Error; err != nil {
 			return nil, err
 		}
-		q = q.Where("(created_at < ? OR (created_at = ? AND id < ?))", cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
+		q = q.Where("(d.created_at < ? OR (d.created_at = ? AND d.id < ?))", cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
+	}
+	q = q.Joins("JOIN business_subscriptions s ON s.id = d.subscription_id AND s.project_id = d.project_id").
+		Joins("LEFT JOIN business_flows f ON f.id = d.flow_id AND f.project_id = d.project_id").
+		Joins("LEFT JOIN business_notification_channels ch ON ch.id = " + businessDeliveryChannel)
+	if filter.Channel == "webhook" {
+		q = q.Where(businessDeliveryChannel + " = ''")
+	} else if filter.Channel != "" {
+		q = q.Where(businessDeliveryChannel+" = ?", filter.Channel)
+	}
+	if filter.FlowName != "" {
+		name := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(filter.FlowName))
+		q = q.Where("LOWER(f.name) LIKE ? ESCAPE '!'", "%"+name+"%")
 	}
 	if filter.Status != "" {
-		q = q.Where("status = ?", filter.Status)
+		q = q.Where("d.status = ?", filter.Status)
 	}
 	if filter.Event != "" {
-		q = q.Where("event = ?", filter.Event)
+		q = q.Where("d.event = ?", filter.Event)
 	}
 	if !filter.From.IsZero() {
-		q = q.Where("created_at >= ?", filter.From)
+		q = q.Where("d.created_at >= ?", filter.From)
 	}
 	if !filter.Until.IsZero() {
-		q = q.Where("created_at < ?", filter.Until)
+		q = q.Where("d.created_at < ?", filter.Until)
 	}
-	err := q.Order("created_at DESC,id DESC").Limit(31).Find(&items).Error
+	size := filter.PageSize
+	if size < 1 || size > 100 {
+		size = 30
+	}
+	err := q.Select("d.*, "+businessDeliveryChannel+" AS destination_id, d.subscription_id AS subscription_ref, s.name AS subscription_name, ch.name AS channel_name, f.name AS flow_name, CASE WHEN d.route_version = s.route_version AND s.disabled = ? AND d.status IN ('failed','unknown') THEN 1 ELSE 0 END AS can_retry", false).
+		Order("d.created_at DESC,d.id DESC").Limit(size + 1).Find(&items).Error
+	return items, err
+}
+
+// BusinessDeliveryChannels includes destinations previously used in the space.
+func (r *BusinessOutboundRepo) BusinessDeliveryChannels(project string) ([]domain.BusinessNotificationChannel, error) {
+	items := []domain.BusinessNotificationChannel{}
+	fromHistory := r.DB.Table("business_deliveries").Select("channel_id").Where("project_id = ?", project)
+	fromSettings := r.DB.Table("business_subscriptions").Select("channel_id").Where("project_id = ?", project)
+	err := r.DB.Select("id", "name").Where("id IN (?) OR id IN (?)", fromHistory, fromSettings).Order("name,id").Find(&items).Error
 	return items, err
 }
 

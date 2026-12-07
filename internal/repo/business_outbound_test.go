@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -127,5 +129,65 @@ func TestBusinessOutboundRunEventsAreScopedAndDeduplicated(t *testing.T) {
 				t.Fatalf("wrong delivery: %#v", item)
 			}
 		}
+	}
+}
+
+func TestBusinessDeliveryQueryPaginatesAndKeepsOriginalChannel(t *testing.T) {
+	store, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	original := domain.BusinessNotificationChannel{ID: "first-channel", Name: "原渠道"}
+	replacement := domain.BusinessNotificationChannel{ID: "new-channel", Name: "新渠道"}
+	for _, channel := range []domain.BusinessNotificationChannel{original, replacement} {
+		if err := store.DB.Create(&channel).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	flow := domain.BusinessFlow{ID: "delivery-flow", ProjectID: "delivery-space", Name: "月结复核"}
+	if err := store.DB.Create(&flow).Error; err != nil {
+		t.Fatal(err)
+	}
+	sub := domain.BusinessSubscription{ID: "delivery-settings", ProjectID: flow.ProjectID, Name: "月结通知", ChannelID: original.ID}
+	if err := store.CreateBusinessSubscription(&sub); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 33 {
+		status := "sent"
+		if i == 32 {
+			status = "failed"
+		}
+		// Pre-existing deliveries do not carry a channel snapshot.
+		if err := store.CreateBusinessTestDelivery(domain.BusinessDelivery{ID: fmt.Sprintf("delivery-%03d", i), SubscriptionID: sub.ID, ProjectID: flow.ProjectID, FlowID: flow.ID,
+			CreatedAt: now, Event: "run.succeeded", Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub.ChannelID = replacement.ID
+	if err := store.UpdateBusinessSubscription(&sub, domain.BusinessAuditEvent{Action: "notification.subscription.update"}); err != nil {
+		t.Fatal(err)
+	}
+	query := BusinessDeliveryQuery{Project: flow.ProjectID, Channel: original.ID, FlowName: "结复", From: now, Until: now.Add(time.Second)}
+	rows, err := store.BusinessDeliveryPage(query)
+	if err != nil || len(rows) != 31 {
+		t.Fatalf("first page: %d, %v", len(rows), err)
+	}
+	if row := rows[0]; row.ChannelName != original.Name || row.ID != "delivery-032" || row.CanRetry {
+		t.Fatalf("unexpected old-channel delivery: %+v", row)
+	}
+	if err := store.RetryBusinessDelivery(sub.ProjectID, sub.ID, rows[0].ID, now); !errors.Is(err, ErrBusinessRevision) {
+		t.Fatalf("should reject redirecting an old delivery, got %v", err)
+	}
+	query.Before = rows[29].ID
+	rows, err = store.BusinessDeliveryPage(query)
+	if err != nil || len(rows) != 3 || rows[0].ID != "delivery-002" {
+		t.Fatalf("second page: %+v, %v", rows, err)
+	}
+	query.Channel, query.Before = replacement.ID, ""
+	rows, err = store.BusinessDeliveryPage(query)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("new channel matched old deliveries: %+v, %v", rows, err)
 	}
 }

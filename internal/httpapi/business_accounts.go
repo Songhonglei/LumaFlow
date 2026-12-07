@@ -117,8 +117,12 @@ func (h *businessWorkflowHandlers) changeOwnPassword(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) changePassword(c *gin.Context, userID int64) {
-	var req struct{ CurrentPassword, NewPassword string }
+	var req struct{ CurrentPassword, NewPassword, ConfirmPassword string }
 	if !workBind(c, &req) {
+		return
+	}
+	if req.NewPassword != req.ConfirmPassword {
+		workAbort(c, 400, "两次输入的密码不一致")
 		return
 	}
 	if len(req.NewPassword) < 10 || len(req.NewPassword) > repo.MaxPasswordLength || len(req.CurrentPassword) > repo.MaxPasswordLength {
@@ -184,8 +188,12 @@ func (h *businessWorkflowHandlers) createPlatformUser(c *gin.Context) {
 	if !h.requirePlatform(c) || !workInteractive(c) {
 		return
 	}
-	var req struct{ Login, Password string }
+	var req struct{ Login, Password, ConfirmPassword string }
 	if !workBind(c, &req) {
+		return
+	}
+	if req.Password != req.ConfirmPassword {
+		workAbort(c, 400, "两次输入的密码不一致")
 		return
 	}
 	req.Login = strings.TrimSpace(req.Login)

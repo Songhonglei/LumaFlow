@@ -1,4 +1,4 @@
-import { button, e, field, opt, path, request, time } from "./components.js";
+import { button, e, field, opt, path, request, time, verifyPasswordConfirmation } from "./components.js";
 import { localFilterBar, matchesFilter, filterEmpty, mobileDetails } from "./lists.js";
 
 export const spaceRoles = {
@@ -311,13 +311,16 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
       render();
     }),
     "profile-password": () => dialog("修改密码",passwordField("currentPassword","当前密码") +
-      passwordField("newPassword","新密码") + '<p class="muted">保存后需要重新登录。</p>',"保存",async form => {
+      passwordField("newPassword","新密码") + passwordField("confirmPassword","确认新密码") +
+      '<p class="muted">保存后需要重新登录。</p>',"保存",async form => {
+        verifyPasswordConfirmation(form,"newPassword","confirmPassword");
         await request("/profile/password","POST",get(form));
         await login();
         notice("密码已更新，请重新登录");
       },actionOpts),
     "platform-user-create": () => dialog("新建账号",field("login","账号",{required:true,extra:'autocomplete="off"'}) +
-      passwordField("password","初始密码"),"创建",async form => {
+      passwordField("password","初始密码") + passwordField("confirmPassword","确认初始密码"),"创建",async form => {
+        verifyPasswordConfirmation(form,"password","confirmPassword");
         await request("/platform/users","POST",get(form));
         await platform();
         notice("账号已创建");
@@ -343,7 +346,9 @@ export function governanceActions({state,dialog,render,notice,refreshSpaces,logi
     },
     "platform-user-password": id => {
       const user = lookup(state.platformUsers,id);
-      dialog("重置密码",`<p>${e(user.displayName)} 需要使用新密码重新登录。</p>` + passwordField("newPassword","新密码"),"重置",async form => {
+      dialog("重置密码",`<p>${e(user.displayName)} 需要使用新密码重新登录。</p>` + passwordField("newPassword","新密码") +
+        passwordField("confirmPassword","确认新密码"),"重置",async form => {
+        verifyPasswordConfirmation(form,"newPassword","confirmPassword");
         await userAction(user,"password",get(form));
         notice("密码已重置");
       },actionOpts);

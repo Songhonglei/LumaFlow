@@ -1,6 +1,6 @@
-import { request, e, path, button, icon, brandName, wordmark, status, time, empty, opt, field, revealContentTab, selectContentTab } from "./components.js";
+import { request, e, path, button, icon, brandName, wordmark, status, time, empty, opt, field, revealContentTab, selectContentTab, verifyPasswordConfirmation } from "./components.js";
 import { blankFlow, addNode, editorBody, connectCanvas, types, flowProblems } from "./editor.js";
-import { outboundPage, workflowExtraActions } from "./workflow-extras.js";
+import { outboundPage, newDeliverySearch, workflowExtraActions } from "./workflow-extras.js";
 import { channelsView, monitorView, operationsActions } from "./operations.js";
 import { flowTemplates } from "./flow-templates.js";
 import { currentRunNode, runGraph, collapseSubflowNodes } from "./run-graph.js";
@@ -28,11 +28,11 @@ const openAccount = () => document.querySelector(supportsPopover ? "#account-pan
 const state = { user:null, setup:null, spaces:[], space:null, view:"home", homeTab:"todo", appId:"", recentFlows:[], review:{}, localFilters:{}, unread:0, flows:[], apps:[], webhooks:[], schedules:[], triggerTab:"webhook", notifications:[], outbound:[],
   catalog:{ members:[], connections:[], subflows:[] }, resources:null, platformResources:null, resourceKind:"", resourceTab:"external_agent", draft:null, selected:"", tab:"nodes", submission:null, run:null, results:null, runNode:"", runBack:"", runDetailTab:"records", error:"", loading:false, query:"" };
 const dailyNav = [["home","工作台","home"]];
-const queryNav = [["inbox","待办查询","inbox"],["runs","任务查询","files"]];
-const platformNav = [["platform-users","平台成员","users"],["platform-spaces","空间","apps"],
-  ["platform-resources","共享资源","link"],["platform-channels","通知渠道","link"],["platform-monitor","运行监控","shield"],["platform-audit","平台审计","files"]];
-const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台配置","apps"],["resources","流程资源","link"],
-  ["outbound","站外通知","link"],["space-monitor","运行监控","shield"],["members","成员","users"],["space-handover","待办交接","inbox"],["space-audit","空间审计","files"],["space-settings","空间设置","apps"]];
+const queryNav = [["inbox","待办查询","inbox"],["runs","任务查询","taskList"]];
+const platformNav = [["platform-users","平台成员","userBadge"],["platform-spaces","空间","building"],
+  ["platform-resources","共享资源","shared"],["platform-channels","通知渠道","send"],["platform-monitor","运行监控","dashboard"],["platform-audit","平台审计","archive"]];
+const settingsNav = [["flows","流程","flow"],["webhooks","触发器","play"],["apps","工作台配置","apps"],["resources","流程资源","database"],
+  ["outbound","通知管理","bell"],["space-monitor","运行监控","pulse"],["members","成员","users"],["space-handover","待办交接","handover"],["space-audit","空间审计","clipboardCheck"],["space-settings","空间设置","gear"]];
 let workSidebar, headerMarkup;
 const columnNames = { version:"版本", updatedAt:"更新时间", app:"工作台" };
 const spaceParams = () => "?projectId=" + path(state.space?.id || "");
@@ -188,6 +188,8 @@ function loginView() {
           extra:`autocomplete="${signup ? "new-password" : "current-password"}" autocapitalize="none" autocorrect="off" spellcheck="false" ${signup ? 'minlength="10" maxlength="72"' : ""}`,
           trailingAction:`<button type="button" class="button ghost password-visibility" aria-controls="login-password" aria-label="显示密码" title="显示密码">${icon("eye")}</button>`,
         })}
+        ${signup ? field("login-password-confirm","确认密码",{type:"password",required:true,
+          extra:'autocomplete="new-password" minlength="10" maxlength="72"'}) : ""}
         <button class="button primary" type="submit">${signup ? "创建账号" : "登录"}</button>
       </form>
       ${state.setup?.signupEnabled && !setup ? button(signup ? "返回登录" : "创建账号", "toggle-login", { kind:"text login-switch" }) : ""}
@@ -347,7 +349,7 @@ function render() {
   if (state.view === "space-settings" && managesSpace()) return layout(spaceSettingsView(state.space,state.members,heading,state.user.platformAdmin));
   if (state.view === "space-handover" && managesSpace()) return layout(spaceHandoverView(state.space,state.approvals,heading,localFilters("space-handover")));
   if (state.view === "space-audit" && managesSpace()) return layout(auditPage(false));
-  if (state.view === "outbound" && managesSpace()) return layout(outboundPage(state.outbound,state.flows,state.allowedChannels,heading,activeSpace()));
+  if (state.view === "outbound" && managesSpace()) return layout(outboundPage(state,heading,activeSpace()));
   if (state.view === "platform-channels" && state.user.platformAdmin) return layout(channelsView(state,heading));
   if (state.view === "platform-monitor" || state.view === "space-monitor") return layout(monitorView(state,heading));
   if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
@@ -1735,9 +1737,13 @@ async function navigateTo(id) {
   const base = "/spaces/" + path(space || "");
   const next = {};
   try {
-    if (id === "outbound") [next.outbound,next.allowedChannels,next.flows,next.members] = await Promise.all([
-      request(base + "/outbound"),request(base + "/notification-channels"),request("/flows" + spaceParams()),request(base + "/members"),
-    ]);
+    if (id === "outbound") {
+      [next.outbound,next.allowedChannels,next.flows,next.members] = await Promise.all([
+        request(base + "/outbound"),request(base + "/notification-channels"),request("/flows" + spaceParams()),request(base + "/members"),
+      ]);
+      next.outboundTab = "settings";
+      next.deliverySearch = newDeliverySearch();
+    }
     if (id === "platform-channels") [next.channels,next.platformSpaces,next.platformUsers] = await Promise.all([
       request("/platform/notification-channels"),request("/platform/spaces"),request("/platform/users"),
     ]);
@@ -2166,6 +2172,7 @@ app.addEventListener("keydown", event => {
   if (list.classList.contains("detail-tabs")) selectDetailTab(tabs[next]);
   else if (list.classList.contains("resource-tabs")) activateResourceTab(tabs[next]);
   else if (list.classList.contains("trigger-tabs")) activateTriggerTab(tabs[next]);
+  else if (list.classList.contains("outbound-tabs")) actions["outbound-tab"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
   else if (list.classList.contains("home-tabs")) actions["home-tab"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
 });
 
@@ -2205,6 +2212,12 @@ app.addEventListener("submit", async event => {
     return;
   }
   const form = event.target;
+  if (form.matches("[data-delivery-filters]")) {
+    event.preventDefault();
+    try { await actions["outbound-filter"](form); }
+    catch (error) { setNotice("",error.message); }
+    return;
+  }
   if (form.id === "subflow-search-form") {
     event.preventDefault();
     await searchSubflows(form);
@@ -2246,7 +2259,11 @@ app.addEventListener("submit", async event => {
   submit.disabled = true;
   const data = new FormData(form);
   try {
-    await request(form.dataset.register === "true" ? "/api/auth/register" : "/api/auth/password","POST",{login:data.get("login-name"),password:data.get("login-password")});
+    const signup = form.dataset.register === "true";
+    if (signup) verifyPasswordConfirmation(form,"login-password","login-password-confirm");
+    const credentials = {login:data.get("login-name"),password:data.get("login-password")};
+    if (signup) credentials.confirmPassword = data.get("login-password-confirm");
+    await request(signup ? "/api/auth/register" : "/api/auth/password","POST",credentials);
     setNotice(""); await login();
   } catch (error) { setNotice("",error.message); }
   finally { submit.disabled = false; }

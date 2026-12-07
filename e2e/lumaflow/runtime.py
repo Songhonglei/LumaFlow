@@ -33,7 +33,10 @@ class Client:
         return response.code, result
 
     def login(self, name, password, create=False):
-        self.call("/api/auth/" + ("register" if create else "password"), {"login": name, "password": password})
+        credentials = {"login": name, "password": password}
+        if create:
+            credentials["confirmPassword"] = password
+        self.call("/api/auth/" + ("register" if create else "password"), credentials)
         return self.call(WORK + "/session")[1]
 
 

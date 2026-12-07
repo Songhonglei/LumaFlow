@@ -102,6 +102,8 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.GET("/spaces/:id/notification-channels", h.outboundHandlers.channels)
 	group.GET("/spaces/:id/outbound", h.outboundHandlers.outbound)
 	group.POST("/spaces/:id/outbound", h.outboundHandlers.outbound)
+	group.PUT("/spaces/:id/outbound/:subscriptionId", h.outboundHandlers.outbound)
+	group.GET("/spaces/:id/outbound/deliveries", h.outboundHandlers.outboundDeliveries)
 	group.GET("/spaces/:id/outbound/:subscriptionId/:action", h.outboundHandlers.outboundAction)
 	group.POST("/spaces/:id/outbound/:subscriptionId/:action", h.outboundHandlers.outboundAction)
 	group.GET("/spaces/:id/notifications", h.listRunNotifications)

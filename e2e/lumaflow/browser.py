@@ -40,6 +40,7 @@ def sign_up(page, base, name):
         button(page, "创建账号").click()
     page.get_by_label("账号", exact=True).fill(name)
     page.get_by_label("密码", exact=True).fill(PASSWORD)
+    page.get_by_label("确认密码", exact=True).fill(PASSWORD)
     button(page, "创建账号").click()
     expect(page.get_by_label("工作空间", exact=True)).to_be_visible()
 

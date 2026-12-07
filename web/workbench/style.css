@@ -961,9 +961,6 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
   .submission-actions { position:static; }
 }
 
-.delivery-records table { width: 100%; text-align: left; border-collapse: collapse; }
-.delivery-records th, .delivery-records td { padding: .55rem .4rem; border-bottom: 1px solid var(--line); }
-.delivery-records small { display: block; }
 
 .operation-toolbar, .operation-filters {
   display:flex; flex-wrap:wrap; align-items:end; gap:10px; padding:12px 16px;
@@ -982,4 +979,46 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 
 @media (max-width:690px) {
   .run-entry,.previous-nodes { padding-inline:13px; }
+}
+
+.notification-tab-head {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding-inline:16px; border-block-end:1px solid var(--line);
+}
+.notification-tab-head .content-tabs { border-block-end:0; }
+.notification-tab-head .content-tabs button { padding-block:13px; }
+.notification-tab-head > .button { flex:none; }
+.notification-filter-controls { display:contents; }
+.notification-filters .field:has(#channelId) { flex-basis:11rem; }
+.notification-filters .field:has(input[type="datetime-local"]) { flex-basis:13rem; }
+.notification-filters .delivery-filter-error { flex-basis:100%; color:var(--bad); }
+.notification-table { container-type:inline-size; min-inline-size:0; }
+.notification-table td > small { display:block; color:var(--sub); }
+@media (min-width:731px) {
+  .delivery-results .notification-table { max-block-size:clamp(18rem,55vh,42rem); }
+}
+@container (width < 580px) {
+  .notification-table :is(table,tbody) { display:block; }
+  .notification-table thead { display:none; }
+  .notification-table tbody tr {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 14px;
+    padding:12px 14px; border-block-end:1px solid var(--line);
+  }
+  .notification-table :is(th,td) { position:static; width:auto; border:0; padding:0 !important; }
+  .notification-table tbody th,.notification-table td:is(:last-child,[data-label="说明"],[data-label="事件"]) { grid-column:1 / -1; }
+  .notification-table td[data-label]::before {
+    content:attr(data-label);
+    display:block; color:var(--sub); font-size:.8rem;
+  }
+  .notification-table td[data-no-detail],
+  .notification-table td:last-child:not(:has(.button)) { display:none; }
+}
+.notification-scope { padding:8px 16px; }
+.notification-pager { border-block-start:1px solid var(--line); }
+@media (max-width:480px) {
+  .notification-tab-head { padding-inline:10px; gap:4px; }
+  .notification-tab-head .content-tabs { gap:4px; }
+  .notification-filters .field:has(#channelId) { flex-basis:calc(50% - 5px); }
+  .notification-filters .field:has(input[type="datetime-local"]) { flex-basis:100%; }
+  .notification-filters input[type="datetime-local"] { min-inline-size:0; width:100%; }
 }

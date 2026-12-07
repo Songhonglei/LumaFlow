@@ -124,13 +124,69 @@ func (h *businessOutboundHandlers) outbound(c *gin.Context) {
 			return
 		}
 	}
-	item := domain.BusinessSubscription{ID: uuid.NewString(), ProjectID: p.ID, Name: strings.TrimSpace(input.Name),
+	item := domain.BusinessSubscription{ID: c.Param("subscriptionId"), ProjectID: p.ID, Name: strings.TrimSpace(input.Name),
 		ChannelID: input.ChannelID, Endpoint: input.Endpoint, FlowID: input.FlowID, KeyID: input.KeyID, Events: input.Events}
+	if c.Request.Method == http.MethodPut {
+		if err := h.repo.UpdateBusinessSubscription(&item, h.auditEvent(c, p.ID, item.ID, "notification.subscription.update")); err != nil {
+			workError(c, err)
+			return
+		}
+		c.JSON(200, item)
+		return
+	}
+	item.ID = uuid.NewString()
 	if err := h.repo.CreateBusinessSubscriptionWithAudit(&item, h.auditEvent(c, p.ID, item.ID, "notification.subscription.create")); err != nil {
 		workError(c, err)
 		return
 	}
 	c.JSON(201, item)
+}
+
+func (h *businessOutboundHandlers) outboundDeliveries(c *gin.Context) {
+	p, ok := h.workflow.managedSpace(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	h.deliveryPage(c, p.ID, c.Query("subscriptionId"), true)
+}
+
+func (h *businessOutboundHandlers) deliveryPage(c *gin.Context, project, subscription string, listChannels bool) {
+	from, until, ok := workDateRange(c)
+	if !ok {
+		return
+	}
+	size, _, ok := workPageSize(c, 30)
+	if !ok {
+		return
+	}
+	query := repo.BusinessDeliveryQuery{
+		PageSize: size, Project: project, Subscription: subscription, Channel: c.Query("channelId"), FlowName: strings.TrimSpace(c.Query("flowName")),
+		Before: c.Query("before"), Event: c.Query("event"), Status: c.Query("status"), From: from, Until: until,
+	}
+	if len([]rune(query.FlowName)) > 160 {
+		workAbort(c, 400, "流程名称不能超过 160 个字符")
+		return
+	}
+	items, err := h.repo.BusinessDeliveryPage(query)
+	if err != nil {
+		workError(c, err)
+		return
+	}
+	var next string
+	if len(items) > size {
+		items = items[:size]
+		next = items[size-1].ID
+	}
+	out := gin.H{"items": items, "next": next, "pageSize": size}
+	if listChannels && query.Before == "" {
+		channels, err := h.repo.BusinessDeliveryChannels(project)
+		if err != nil {
+			workError(c, err)
+			return
+		}
+		out["channels"] = channels
+	}
+	c.JSON(200, out)
 }
 
 func (h *businessOutboundHandlers) outboundAction(c *gin.Context) {
@@ -154,22 +210,7 @@ func (h *businessOutboundHandlers) outboundAction(c *gin.Context) {
 			return
 		}
 		if c.Query("paged") == "true" {
-			from, until, ok := workDateRange(c)
-			if !ok {
-				return
-			}
-			items, err := h.repo.BusinessDeliveryPage(repo.BusinessDeliveryQuery{Project: p.ID, Subscription: sub.ID, Before: c.Query("before"),
-				Event: c.Query("event"), Status: c.Query("status"), From: from, Until: until})
-			if err != nil {
-				workError(c, err)
-				return
-			}
-			var next string
-			if len(items) > 30 {
-				items = items[:30]
-				next = items[29].ID
-			}
-			c.JSON(200, gin.H{"items": items, "next": next})
+			h.deliveryPage(c, p.ID, sub.ID, false)
 			return
 		}
 		items, err := h.repo.BusinessDeliveries(p.ID, sub.ID)
@@ -215,7 +256,7 @@ func (h *businessOutboundHandlers) outboundAction(c *gin.Context) {
 				}
 			}
 			err = h.repo.CreateBusinessTestDelivery(domain.BusinessDelivery{ID: uuid.NewString(), SubscriptionID: sub.ID,
-				ProjectID: p.ID, RecipientID: req.UserID, Event: "subscription.test", Status: "pending", DueAt: now, CreatedAt: now})
+				ProjectID: p.ID, FlowID: sub.FlowID, ChannelID: &sub.ChannelID, RouteVersion: sub.RouteVersion, RecipientID: req.UserID, Event: "subscription.test", Status: "pending", DueAt: now, CreatedAt: now})
 		} else {
 			var input struct{ ID string }
 			if !workBind(c, &input) {
@@ -354,6 +395,8 @@ func (h *businessOutboundHandlers) deliverBusinessNotifications(ctx context.Cont
 		space, active := h.repo.Project(item.ProjectID)
 		key := outboundKey(sub.ProjectID, sub.Endpoint, sub.KeyID)
 		switch {
+		case err == nil && item.RouteVersion != sub.RouteVersion:
+			status, message = "skipped", "通知渠道已变更"
 		case err == nil && (sub.Disabled || !active || space.BusinessFrozen || space.ArchivedAt != nil):
 			status, message = "pending", "订阅或空间已暂停"
 		case err == nil && sub.ChannelID != "" && item.Status == "sending":
@@ -589,7 +632,7 @@ func (h *businessOutboundHandlers) deliverChannel(ctx context.Context, client *h
 				return true
 			}
 			current, subErr := h.repo.BusinessSubscription(space.ID, sub.ID)
-			return subErr == nil && !current.Disabled
+			return subErr == nil && !current.Disabled && current.RouteVersion == sub.RouteVersion
 		}
 	}
 	return business.SendChannel(ctx, client, channel.Kind, cfg, message, now)

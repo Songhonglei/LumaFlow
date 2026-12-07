@@ -212,46 +212,51 @@ export function operationsActions({state,dialog,render,notice}) {
   function rulesForm() {
     const platform = state.view === "platform-monitor";
     const all = state.monitorRules;
+    const defaults = new Map(all.filter(rule => !rule.spaceId).map(rule => [rule.kind,rule]));
+    const shown = platform ? all : [
+      ...[...defaults.values()].map(rule => all.find(item => item.spaceId === state.space.id && !item.flowId && item.kind === rule.kind) || rule),
+      ...all.filter(rule => rule.spaceId === state.space.id && rule.flowId),
+    ];
     const scope = platform ? "" : state.space.id;
     const spaces = new Map(state.monitorSpaces.map(space => [space.id,space.name]));
     const target = monitorPath(state) + "/rules";
-    const panel = dialog("告警规则",table("当前规则",["空间","流程","规则","阈值（分钟）","状态"],all.map(rule =>
-      `<tr>${cell(rule.spaceId ? spaces.get(rule.spaceId) || rule.spaceId : "平台默认")}${cell(rule.flowId || "全部")}
+    const panel = dialog("告警规则",table("当前规则",[...(platform ? ["空间"] : []),"流程","规则","阈值（分钟）","状态"],shown.map(rule =>
+      `<tr>${platform ? cell(rule.spaceId ? spaces.get(rule.spaceId) || rule.spaceId : "全部空间") : ""}${cell(rule.flowId || "全部")}
         ${cell(ruleLabels[rule.kind])}${cell(rule.minutes)}${cell(rule.enabled ? "已启用" : "已关闭")}</tr>`)) +
-      (platform ? field("spaceId","适用空间",{options:opt("","平台默认") + state.monitorSpaces.filter(row => row.state === "active").map(row => opt(row.id,row.name)).join("")}) : "") +
+      (platform ? field("ruleSpaceId","适用空间",{options:opt("","全部空间","") + state.monitorSpaces.filter(row => row.state === "active").map(row => opt(row.id,row.name)).join("")}) : "") +
       `<div data-monitor-rule-flow></div>` +
-      field("kind","规则",{options:choices(ruleLabels)}) +
-      field("minutes","阈值（分钟）",{type:"number",value:120,required:true,extra:'min="1" max="1051200"'}) +
-      '<label class="check"><input type="checkbox" name="enabled" checked>启用规则</label>',
+      field("ruleKind","规则",{options:choices(ruleLabels)}) +
+      field("ruleMinutes","阈值（分钟）",{type:"number",value:120,required:true,extra:'min="1" max="1051200"'}) +
+      '<label class="check"><input type="checkbox" name="ruleEnabled" checked>启用规则</label>',
     "保存",async form => {
       const values = new FormData(form);
-      await request(target,"PUT",{spaceId:values.get("spaceId") || scope,flowId:values.get("flowId") || "",
-        kind:values.get("kind"),minutes:Number(values.get("minutes")),enabled:values.has("enabled")});
+      await request(target,"PUT",{...(platform ? {spaceId:values.get("ruleSpaceId") || ""} : {}),flowId:values.get("ruleFlowId") || "",
+        kind:values.get("ruleKind"),minutes:Number(values.get("ruleMinutes")),enabled:values.has("ruleEnabled")});
       state.monitorRules = await request(target);
       notice("告警规则已保存");
     },{resourceForm:true});
     const refresh = () => {
-      const space = panel.querySelector("#spaceId")?.value ?? scope;
-      const flow = panel.querySelector("#flowId")?.value ?? "";
-      const kind = panel.querySelector("#kind").value;
+      const space = panel.querySelector("#ruleSpaceId")?.value ?? scope;
+      const flow = panel.querySelector("#ruleFlowId")?.value ?? "";
+      const kind = panel.querySelector("#ruleKind").value;
       const current = all.find(rule => rule.spaceId === space && rule.flowId === flow && rule.kind === kind) ||
         all.find(rule => rule.spaceId === space && !rule.flowId && rule.kind === kind) ||
         all.find(rule => !rule.spaceId && rule.kind === kind);
-      panel.querySelector("#minutes").value = current.minutes;
-      panel.querySelector("[name=enabled]").checked = current.enabled;
+      panel.querySelector("#ruleMinutes").value = current.minutes;
+      panel.querySelector("[name=ruleEnabled]").checked = current.enabled;
     };
     const flows = async () => {
-      const space = panel.querySelector("#spaceId")?.value ?? scope;
+      const space = panel.querySelector("#ruleSpaceId")?.value ?? scope;
       const target = panel.querySelector("[data-monitor-rule-flow]");
       const items = space ? await request("/flows?projectId=" + path(space)) : [];
-      if (!panel.open || space !== (panel.querySelector("#spaceId")?.value ?? scope)) return;
-      target.innerHTML = space ? field("flowId","适用流程",{options:opt("","全部流程") + items.map(row => opt(row.id,row.name)).join("")}) : "";
+      if (!panel.open || space !== (panel.querySelector("#ruleSpaceId")?.value ?? scope)) return;
+      target.innerHTML = space ? field("ruleFlowId","适用流程",{options:opt("","全部流程") + items.map(row => opt(row.id,row.name)).join("")}) : "";
       target.querySelector("select")?.addEventListener("change",refresh);
       refresh();
     };
     const showFlows = () => flows().catch(error => { panel.querySelector(".dialog-error").textContent = error.message; });
-    panel.querySelector("#spaceId")?.addEventListener("change",showFlows);
-    panel.querySelector("#kind").addEventListener("change",refresh);
+    panel.querySelector("#ruleSpaceId")?.addEventListener("change",showFlows);
+    panel.querySelector("#ruleKind").addEventListener("change",refresh);
     showFlows();
   }
 
