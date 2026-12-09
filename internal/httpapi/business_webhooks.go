@@ -120,7 +120,7 @@ func (h *businessWorkflowHandlers) createWebhook(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	for _, node := range release.Definition.Nodes {
+	for _, node := range release.ExecutionDefinition().Nodes {
 		if node.Type == "approval" && node.Assignee == actor.ID {
 			workAbort(c, http.StatusBadRequest, "请先为该流程指定其他审批人并发布。Webhook 创建者是任务发起人，不能审批自己的任务")
 			return

@@ -2,6 +2,7 @@ package repo
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,8 +30,11 @@ func enqueueBusinessNotification(tx *gorm.DB, notice domain.BusinessNotification
 }
 
 func enqueueBusinessRunOutcome(tx *gorm.DB, run domain.Run, event domain.RunEvent, seq int64) error {
+	if run.WorkflowSnapshot.Business && run.WorkflowSnapshot.Version > 0 && event.Type == "node.started" {
+		return recordBusinessFlowActivity(tx, run.WorkflowSnapshot.BusinessSubflowEntries[event.NodeID], event.Timestamp)
+	}
 	if !run.WorkflowSnapshot.Business || run.WorkflowSnapshot.Version < 1 || run.ExecutionContext.ResponsibleUserID <= 0 ||
-		(event.Type != "run.succeeded" && event.Type != "run.failed") {
+		(event.Type != "run.succeeded" && event.Type != "run.failed" && event.Type != "gate.waiting") {
 		return nil
 	}
 	suffix, found := strings.CutPrefix(run.ID, "luma-")
@@ -45,10 +49,28 @@ func enqueueBusinessRunOutcome(tx *gorm.DB, run domain.Run, event domain.RunEven
 	if err != nil || attempt < 1 {
 		return nil
 	}
+	id := suffix[:last]
+	flowID := strings.TrimSuffix(run.WorkflowSnapshot.ID, "-v"+strconv.Itoa(run.WorkflowSnapshot.Version))
+	eventKey := fmt.Sprintf("%s:%d", run.ID, seq)
+	kind := event.Type
+	if kind == "gate.waiting" {
+		if !slices.ContainsFunc(run.WorkflowSnapshot.Nodes, func(node domain.WorkflowNode) bool {
+			return node.ID == event.NodeID && node.Type == "approval"
+		}) {
+			return nil
+		}
+		kind = "approval.waiting"
+	}
+	if err := enqueueBusinessDelivery(tx, run.WorkflowSnapshot.ProjectID, flowID, id, event.NodeID, kind, eventKey, attempt, event.Timestamp); err != nil {
+		return err
+	}
+	if kind == "approval.waiting" {
+		return nil
+	}
 	return enqueueBusinessNotification(tx, domain.BusinessNotification{
 		ProjectID: run.WorkflowSnapshot.ProjectID, OwnerID: run.ExecutionContext.ResponsibleUserID, RunID: suffix[:last],
 		Name: run.WorkflowSnapshot.Name, Attempt: attempt, Status: strings.TrimPrefix(event.Type, "run."),
-		EventKey: fmt.Sprintf("%s:%d", run.ID, seq), CreatedAt: event.Timestamp,
+		EventKey: eventKey, CreatedAt: event.Timestamp,
 	})
 }
 

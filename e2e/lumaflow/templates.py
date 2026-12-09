@@ -83,7 +83,11 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
     evidence = get(owner, base, pending["evidence"][0]["url"])
     assert evidence["exceptions"] == [{"subject": "A", "account": "1001", "balance": "-2.50", "line": 2}]
     open_inbox(reviewer, project, name)
-    expect(reviewer.get_by_role("cell", name="-2.50", exact=True)).to_be_visible()
+    results = reviewer.get_by_role("tabpanel", name="运行记录", exact=True)
+    previous = results.locator("#result-previous")
+    expect(previous.get_by_role("cell", name="-2.50", exact=True)).not_to_be_visible()
+    previous.locator("summary").click()
+    expect(previous.get_by_role("cell", name="-2.50", exact=True)).to_be_visible()
     decide_ui(reviewer, "退回", "请更新科目余额")
     wait_run(owner, base, run, {"needs_input"})
 

@@ -83,7 +83,8 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
     address=probe.getsockname()[0]
 direct=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 assert direct.open('http://'+address+':'+sys.argv[1]+'/api/health').status==200
-request=urllib.request.Request(base+'/api/auth/register',data=json.dumps({'login':'install-test-admin','password':secrets.token_urlsafe(24)}).encode(),headers={'Content-Type':'application/json','Origin':base})
+password=secrets.token_urlsafe(24)
+request=urllib.request.Request(base+'/api/auth/register',data=json.dumps({'login':'install-test-admin','password':password,'confirmPassword':password}).encode(),headers={'Content-Type':'application/json','Origin':base})
 response=urllib.request.urlopen(request)
 cookie=response.headers['Set-Cookie'].split(';')[0]
 result=json.load(response)

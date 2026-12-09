@@ -2,7 +2,7 @@ import { e, field, button, opt, icon, empty } from "./components.js";
 
 const nodeTypes = {
   script:["脚本", "code"], approval:["人工审批", "check"], condition:["条件", "branch"], api:["业务 API", "link"],
-  external_agent:["Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
+  subflow:["子流程", "flow"], external_agent:["Agent", "agent"], mcp:["MCP 工具", "link"], llm:["模型 API", "agent"],
 };
 export const types = nodeTypes;
 const fieldTypes = { text:"文本", number:"数字", date:"日期", boolean:"是／否", enum:"下拉选项", attachment:"文本附件", document:"合同原件" };
@@ -52,6 +52,7 @@ function references(draft, node) {
     ...draft.fields.map(f => [`input.${f.key}`, `表单 · ${f.label}`]),
     ...(node.after || []).flatMap(id => {
       const step = draft.nodes.find(n => n.id === id);
+      if (step?.type === "subflow") return Object.keys(step.outputs || {}).map(key => [`${id}.${key}`,`${step.name} · ${key}`]);
       return step ? [[`${id}.count`, `${step.name} · count`], [`${id}.matched`, `${step.name} · matched`], [`${id}.text`, `${step.name} · text`]] : [];
     }),
   ];
@@ -78,6 +79,66 @@ function resourceOptions(items, selected, hint) {
     items.map(item => opt(item.id,item.name,selected)).join("");
 }
 
+function subflowMappingSources(draft, node, fieldType) {
+  return references(draft,node).filter(([ref]) => {
+    const [scope, key] = ref.split(".");
+    if (scope === "input") {
+      const source = draft.fields.find(item => item.key === key);
+      return source?.type === fieldType || fieldType === "text" && ["date","enum"].includes(source?.type);
+    }
+    const upstream = draft.nodes.find(item => item.id === scope);
+    if (upstream?.type === "subflow") return true;
+    const types = {count:"number",matched:"boolean",text:"text"};
+    const supported = {script:"count",condition:"matched",llm:"text"};
+    return (supported[upstream?.type] === key || !supported[upstream?.type]) && types[key] === fieldType &&
+      !["approval","agent"].includes(upstream?.type);
+  });
+}
+
+function subflowMappings(draft, node, details) {
+  if (!details) return "";
+  const mappings = item => {
+    const fixed = Object.hasOwn(node.constants || {},item.key);
+    const selected = fixed ? "__constant" : node.mapping?.[item.key] || "";
+    const refs = subflowMappingSources(draft,node,item.type);
+    const options = refs.some(([ref]) => ref === selected) || !selected || fixed ? refs : [...refs,[selected,"需重新选择 · " + selected]];
+    const help = !fixed && !selected && options.find(([key]) => key === "input." + item.key) ? "可使用同名表单字段。" : "";
+    let constantChoices;
+    if (item.type === "enum") constantChoices = opt("","请选择") + (item.options || []).map(value => opt(value,value,node.constants?.[item.key])).join("");
+    if (item.type === "boolean") constantChoices = opt("","请选择",String(node.constants?.[item.key] ?? "")) + opt("true","是",String(node.constants?.[item.key])) + opt("false","否",String(node.constants?.[item.key]));
+    return field("child-in-" + item.key,item.label + (item.required ? "（必填）" : ""),{
+      options:opt("","请选择",selected) + options.map(([ref,label]) => opt(ref,label,selected)).join("") +
+        (["document","attachment"].includes(item.type) ? "" : opt("__constant","固定值",selected)),
+      help,extra:`data-child-input="${e(item.key)}"`,
+    }) + (fixed ? field("child-fixed-" + item.key,"固定值",{
+      value:node.constants[item.key] == null ? "" : String(node.constants[item.key]),options:constantChoices,
+      type:item.type === "text" ? "text" : item.type,
+      extra:`data-child-fixed="${e(item.key)}" data-value-type="${e(item.type)}" ${item.type === "number" ? 'step="any"' : ""}`,
+    }) : "");
+  };
+  const required = (details.fields || []).filter(item => item.required).map(mappings).join("");
+  const optional = (details.fields || []).filter(item => !item.required).map(mappings).join("");
+  const sources = (details.outputs || []).flatMap(item => Object.entries(item.results || {}).map(([result,type]) =>
+    [item.id + "." + result,item.name + " · " + result]));
+  const dynamic = (details.outputs || []).some(item => !item.results);
+  const outputs = Object.entries(node.outputs || {}).map(([key,value],i) => {
+    const known = sources.some(([ref]) => ref === value);
+    const options = opt("","请选择",known ? value : (value ? "__custom" : "")) +
+      sources.map(([ref,label]) => opt(ref,label,value)).join("") +
+      (dynamic || value && !known ? opt("__custom","指定连接的结果字段",value && !known ? "__custom" : "") : "");
+    return `<div class="row mapping">
+      ${field("child-out-key-" + i,"输出编码",{value:key,extra:`data-output-key="${e(key)}" pattern="[a-z][a-z0-9_]{0,39}"`})}
+      ${field("child-out-source-" + i,"结果来自",{options,extra:`data-output-source="${e(key)}"`})}
+      ${value && !known ? field("child-out-ref-" + i,"节点编码.结果字段",{value:value === "__custom" ? "" : value,extra:`data-output-ref="${e(key)}"`}) : ""}
+      ${button("移除","remove-output",{id:key,kind:"text"})}
+    </div>`;
+  }).join("");
+  return `<section><h3>输入映射</h3>${required || (optional ? "" : '<p class="muted">无需输入</p>')}
+    ${optional ? `<details data-optional-mapping><summary>可选输入</summary>${optional}</details>` : ""}</section>
+    <section><h3>输出映射</h3>${outputs}
+    ${sources.length || dynamic ? button("添加输出","add-output",{glyph:"plus",kind:"text"}) : '<p class="muted">子流程没有可映射的输出节点</p>'}</section>`;
+}
+
 function inspector(draft, node, catalog) {
   if (!node) return `<aside class="panel inspector">${empty("选择一个节点", "在画布上选择节点以配置参数。")}</aside>`;
   const others = draft.nodes.filter(n => n.id !== node.id);
@@ -86,6 +147,21 @@ function inspector(draft, node, catalog) {
   let config = "";
   if (node.type === "script") {
     config = field("node-config", "脚本模板", { options:opt("summary", "汇总字段", node.config) + opt("negative_balances", "负余额检查（示例）", node.config) });
+  } else if (node.type === "subflow") {
+    const selected = (catalog.subflows || []).find(item => item.id === node.config && item.flowId !== draft.id);
+    const placeholder = node.config && !selected ? "原子流程不可用，请重新搜索" : "输入至少 2 个字符";
+    config = `<search><form id="subflow-search-form" aria-label="搜索子流程" data-selected-name="${e(selected?.flowName || "")}">
+      <div class="field"><label for="subflow-search">子流程</label>
+      <div class="subflow-picker">
+        <input id="subflow-search" name="subflow-search" type="text" role="combobox" aria-autocomplete="list"
+          aria-expanded="false" aria-controls="subflow-options" autocomplete="off"
+          placeholder="${placeholder}" value="${e(selected?.flowName || "")}">
+        <button type="submit" class="button icon subflow-search-button" aria-label="搜索子流程" title="搜索子流程"
+          tabindex="-1">${icon("search")}</button>
+        <ul id="subflow-options" class="subflow-options" role="listbox" aria-label="匹配的子流程" hidden></ul>
+      </div>
+      <p id="subflow-search-status" class="field-help" role="status"></p></div>
+    </form></search>`;
   } else if (node.type === "approval") {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
   } else if (node.type !== "condition") {
@@ -100,14 +176,15 @@ function inspector(draft, node, catalog) {
     config = field("node-field", "比较字段", { options:opt("", "请选择", node.field) + refs.map(([id, name]) => opt(id, name, node.field)).join("") })
       + field("node-equals", "等于", { value:node.equals, help:"命中时走命中路线，其余走默认路线。" });
   }
-  return `<aside class="panel inspector"><h2>节点设置</h2><section>
+  return `<aside class="panel inspector"><header class="inspector-head"><h2>节点设置</h2>
+    ${button("移除节点", "remove-node", { kind:"text error" })}</header><section>
     ${field("node-name", "节点名称", { value:node.name, required:true })}${config}
     ${branch ? field("node-route", "分支路线", { options:opt("", "请选择", node.route) + opt("true", "命中", node.route) + opt("false", "默认", node.route) }) : ""}
     <details ${chosen.length || branch ? "open" : ""}><summary id="dependencies">前置节点${chosen.length ? ` · ${chosen.length}` : ""}</summary>
       ${others.length ? others.map(other => `<label class="check"><input type="checkbox" data-parent="${e(other.id)}" ${chosen.includes(other.id) ? "checked" : ""}>${e(other.name)}</label>`).join("") : '<p class="muted">当前没有其他节点。</p>'}
     </details></section>
+    ${node.type === "subflow" ? subflowMappings(draft,node,catalog.subflowDetails?.[node.config]) : ""}
     ${["script","api","external_agent","mcp","llm"].includes(node.type) ? mappingFields(draft, node) : ""}
-    ${button("移除节点", "remove-node", { kind:"text error" })}
     </aside>`;
 }
 

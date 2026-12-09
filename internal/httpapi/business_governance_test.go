@@ -243,8 +243,8 @@ func TestWorkCredentialChangeRevokesAccess(t *testing.T) {
 	if me["displayName"] != "材料复核员" || me["email"] != "reviewer@example.test" || me["disabled"] != false || me["platformAdmin"] != false || me["hasPassword"] != true {
 		t.Fatalf("unexpected profile: %+v", me)
 	}
-	requestJSONAuthed[map[string]any](t, h, user, "POST", workAPI+"/profile/password", map[string]any{"currentPassword": "fixture-wrong", "newPassword": "fixture-new-credential"}, 400)
-	workNoContent(t, h, user, "POST", workAPI+"/profile/password", map[string]any{"currentPassword": "fixture-credential", "newPassword": "fixture-new-credential"})
+	requestJSONAuthed[map[string]any](t, h, user, "POST", workAPI+"/profile/password", map[string]any{"currentPassword": "fixture-wrong", "newPassword": "fixture-new-credential", "confirmPassword": "fixture-new-credential"}, 400)
+	workNoContent(t, h, user, "POST", workAPI+"/profile/password", map[string]any{"currentPassword": "fixture-credential", "newPassword": "fixture-new-credential", "confirmPassword": "fixture-new-credential"})
 	if store.CheckLocalPassword(user.ID, "fixture-credential") || !store.CheckLocalPassword(user.ID, "fixture-new-credential") {
 		t.Fatal("password was not replaced")
 	}
@@ -373,9 +373,11 @@ func TestWorkPlatformMemberProvisioning(t *testing.T) {
 	}
 	h := New(store, engine.New(store, runtime.NewManager(filepath.Join(t.TempDir(), "workspaces"))), tracker.NewService(), "", "")
 	const users = workAPI + "/platform/users"
-	provision := map[string]string{"login": "platform-fixture-user", "password": "fixture-credential"}
+	provision := map[string]string{"login": "platform-fixture-user", "password": "fixture-credential", "confirmPassword": "fixture-credential"}
 	requestJSONAuthed[map[string]any](t, h, platform, "POST", users,
-		map[string]string{"login": "platform-fixture-super", "password": "fixture-credential"}, 400)
+		map[string]string{"login": "platform-fixture-super", "password": "fixture-credential", "confirmPassword": "fixture-credential"}, 400)
+	requestJSONAuthed[map[string]any](t, h, platform, "POST", users,
+		map[string]string{"login": provision["login"], "password": provision["password"], "confirmPassword": "fixture-mismatch"}, 400)
 	created := requestJSONAuthed[map[string]any](t, h, platform, "POST", users, provision, 201)
 	if created["name"] != provision["login"] || created["disabled"] != false {
 		t.Fatalf("incorrect new account: %+v", created)
@@ -384,7 +386,12 @@ func TestWorkPlatformMemberProvisioning(t *testing.T) {
 	member, _ := store.UserByLoginName(provision["login"])
 	requestJSONAuthed[map[string]any](t, h, member, "POST", users, provision, 403)
 	path := users + "/" + strconv.FormatInt(member.ID, 10)
-	workNoContent(t, h, platform, "POST", path+"/password", map[string]string{"newPassword": "fixture-reset-password"})
+	requestJSONAuthed[map[string]any](t, h, platform, "POST", path+"/password",
+		map[string]string{"newPassword": "fixture-reset-password", "confirmPassword": "fixture-mismatch"}, 400)
+	if !store.CheckLocalPassword(member.ID, provision["password"]) {
+		t.Fatal("mismatch changed the account password")
+	}
+	workNoContent(t, h, platform, "POST", path+"/password", map[string]string{"newPassword": "fixture-reset-password", "confirmPassword": "fixture-reset-password"})
 	if store.CheckLocalPassword(member.ID, provision["password"]) || !store.CheckLocalPassword(member.ID, "fixture-reset-password") {
 		t.Fatal("administrator reset did not replace the local credential")
 	}

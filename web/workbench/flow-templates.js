@@ -12,6 +12,16 @@ export const flowTemplates = {
       { id:"review", name:"财务复核", type:"approval", after:["check"] },
     ],
   },
+  monthly_check: {
+    name: "月结资料校验",
+    description: "提取月结负余额检查结果，可供多个父流程复用。",
+    fields: [
+      { key:"file", label:"科目余额", type:"attachment", required:true },
+    ],
+    nodes: [
+      { id:"check", name:"检查负余额", type:"script", config:"negative_balances", mapping:{file:"input.file"} },
+    ],
+  },
   materials: {
     name: "材料审核",
     description: "根据材料状态分流，再由指定人员复核。",

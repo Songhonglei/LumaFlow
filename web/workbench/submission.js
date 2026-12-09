@@ -63,7 +63,7 @@ export function formField(field, value, paired = false) {
     const prior = typeof value === "string" ? value : "";
     return `<div class="field attachment-field" ${fieldAttrs}>
       <div class="submission-label"><span id="${name}-label">${label}</span>${mark}</div>
-      <span id="${name}-help" class="field-help">${original ? "支持 PDF 或 DOCX。合同原件合计不超过 5 MiB。" : "支持 UTF-8 文本或 CSV，单文件不超过 64 KiB。"}</span>
+      <span id="${name}-help" class="field-help">${original ? "支持 PDF 或 DOCX。合同原件合计不超过 5 MiB。" : "支持 UTF-8 文本或 CSV，单文件不超过 64 KB。"}</span>
       <div class="attachment-area">
         <input type="file" class="sr-only" id="${name}" name="${name}" aria-invalid="false" aria-labelledby="${name}-label"
           aria-describedby="${name}-help" accept="${original ? ".pdf,.docx" : ".csv,.txt,.md,.json,text/plain,text/csv"}"
@@ -101,7 +101,7 @@ export function fieldProblem(field) {
       if (file.size > documentLimit) return "文件超过 5 MiB，请选用较小的文件。";
       if (!/\.(pdf|docx)$/i.test(file.name.trim())) return "请选择 PDF 或 DOCX 原件。";
     } else {
-      if (file.size > fileLimit) return "文件超过 64 KiB，请选用较小的文件。";
+      if (file.size > fileLimit) return "文件超过 64 KB，请选用较小的文件。";
       if (/\.(pdf|docx?)$/i.test(file.name.trim())) return "仅支持 UTF-8 文本或 CSV。";
     }
     if (encoder.encode(file.name).length > 160) return "文件名太长，请缩短文件名后重新选择。";

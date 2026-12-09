@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,10 @@ func (h *tokenHandlers) userAccessAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodOptions || c.FullPath() == workWebhookRoute {
 			c.Next()
+			return
+		}
+		if raw, ok := bearerToken(c.Request); ok && strings.HasPrefix(raw, "lfp_") && !strings.HasPrefix(c.FullPath(), workAPI+"/") {
+			workAbort(c, 403, "Agent Token 仅适用于 Luma Flow 业务接口")
 			return
 		}
 		// Always attach the signed-in actor when present. LocalInvoker and
@@ -117,9 +122,13 @@ func (d deps) readRequestUser(r *http.Request, allowBearer bool) (*auth.User, bo
 		if raw, ok := bearerToken(r); ok {
 			sum := sha256.Sum256([]byte(raw))
 			token, valid := d.repo.ActiveAPITokenByHash(hex.EncodeToString(sum[:]), time.Now().UTC())
-			if valid {
+			if valid && (token.WorkScope == "" || strings.HasPrefix(r.URL.Path, workAPI+"/")) {
 				if stored, exists := d.repo.User(token.UserID); exists {
-					return domainUserToAuth(stored), true
+					user := domainUserToAuth(stored)
+					if token.WorkScope != "" {
+						user.AuthTime = token.CreatedAt
+					}
+					return user, true
 				}
 			}
 			return nil, false
@@ -234,11 +243,17 @@ func (h *tokenHandlers) authTokens(c *gin.Context) {
 
 	switch c.Request.Method {
 	case http.MethodGet:
-		c.JSON(http.StatusOK, h.repo.APITokens(user.ID))
+		tokens := h.repo.APITokens(user.ID)
+		if c.FullPath() == workAPI+"/agent-tokens" {
+			tokens = slices.DeleteFunc(tokens, func(token domain.APIToken) bool { return token.WorkScope == "" })
+		}
+		c.JSON(http.StatusOK, tokens)
 	case http.MethodPost:
 		var input struct {
 			Name          string `json:"name"`
 			ExpiresInDays int    `json:"expiresInDays"`
+			WorkScope     string `json:"workScope"`
+			SpaceID       string `json:"spaceId"`
 		}
 		if !decode(c, &input) {
 			return
@@ -260,10 +275,23 @@ func (h *tokenHandlers) authTokens(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, map[string]string{"error": "有效期必须在 1 到 365 天之间"})
 			return
 		}
+		if c.GetBool("requireWorkScope") || input.WorkScope != "" || input.SpaceID != "" {
+			space, exists := h.repo.Project(input.SpaceID)
+			role := workSpaceRole(space, user.ID)
+			if os.Getenv("LUMAFLOW_ENABLED") != "1" || !exists || workState(space) != "active" || role == "" ||
+				(input.WorkScope != "read" && input.WorkScope != "submit" && input.WorkScope != "approve") ||
+				(input.WorkScope != "read" && !space.HasWritableMember(user.ID)) || !workTokenOrigin(c) {
+				workAbort(c, 403, "请在工作台选择自己有权限的空间和操作范围")
+				return
+			}
+		}
 		plain, err := newAPIToken()
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, map[string]string{"error": "生成 Token 失败"})
 			return
+		}
+		if input.WorkScope != "" {
+			plain = "lfp_" + strings.TrimPrefix(plain, "afp_")
 		}
 		now := time.Now().UTC()
 		expires := now.Add(time.Duration(days) * 24 * time.Hour)
@@ -273,7 +301,7 @@ func (h *tokenHandlers) authTokens(c *gin.Context) {
 			UserID:    user.ID,
 			Name:      name,
 			Prefix:    tokenPrefix(plain),
-			TokenHash: hex.EncodeToString(sum[:]),
+			TokenHash: hex.EncodeToString(sum[:]), WorkSpaceID: input.SpaceID, WorkScope: input.WorkScope,
 			ExpiresAt: &expires,
 			CreatedAt: now,
 		}
@@ -295,6 +323,10 @@ func (h *tokenHandlers) authToken(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	if id == "" {
 		c.JSON(http.StatusBadRequest, map[string]string{"error": "Token ID 不能为空"})
+		return
+	}
+	if strings.HasPrefix(c.FullPath(), workAPI+"/") && !workTokenOrigin(c) {
+		workAbort(c, 403, "请在工作台撤销 Token")
 		return
 	}
 	if !h.repo.RevokeAPIToken(id, user.ID, time.Now().UTC()) {

@@ -33,3 +33,24 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 确认公共索引的项目名及版本状态。在 TestPyPI 和 PyPI 各自的账户中，将项目 `lumaflow-sdk` 的 GitHub Trusted Publisher 指向 `Songhonglei/LumaFlow` 和 `lumaflow-python.yml`，环境分别填写 `testpypi` 和 `pypi`。两处索引分别配置。 [PyPI 首次发布配置](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
 
 在 GitHub Actions 的 **Luma Flow Python SDK** 手动运行 `main` 上的工作流。使用默认选项试发到 TestPyPI，验证安装后，从同一个 `main` 提交选择 `publish_to_pypi` 运行正式发布。工作流会重新核对 TestPyPI 文件的 SHA-256，再将通过核对的产物上传到 PyPI。 [发布工作流](../.github/workflows/lumaflow-python.yml)
+
+## CLI 与 Agent
+
+Luma Flow v0.3.0 的 `lumaflow-sdk 0.3.0` 提供 `lumaflow` 命令。可从同一候选提交构建安装包，也可直接从源码安装。操作端需要 Python 3.11 或更新版本。准备 [Agent 授权](lumaflow-operations.md#agent-授权)，将部署地址配置为 `LUMAFLOW_URL`，将使用的 Token 注入 `LUMAFLOW_TOKEN`。
+
+```bash
+python3 -m pip install ./sdk/python
+lumaflow whoami --json
+lumaflow apps
+lumaflow flows list --app APP_ID
+lumaflow flows describe --app APP_ID RELEASE_ID
+lumaflow run start --app APP_ID --release RELEASE_ID --input form.json --idempotency-key REQUEST_ID
+lumaflow inbox list --status waiting
+lumaflow approval show RUN_ID
+lumaflow approval approve RUN_ID --node NODE_ID --attempt 1 --node-attempt 1 --wait 20
+lumaflow run get RUN_ID
+```
+
+`--input -` 从标准输入读取。文本附件和原件都可用 `--file FIELD=PATH`。CLI 按已发布表单类型编码。补件用 `run resubmit RUN_ID --attempt N`，保留现有附件用 `--keep FIELD`。审批退回使用 `approval return`，同时传入退回原因 `--note`。任务及待办列表用 `--before` 继续读取上一页返回的 `next`。
+
+命令默认在标准输出返回 JSON。错误在标准错误返回 JSON。退出码 `0` 表示查询成功、提单已受理或审批已生效，`2` 表示输入错误，`3` 表示授权失败，`4` 表示冲突，`5` 表示连接或协议异常，`6` 表示审批决定已保存、仍待生效，其他 API 错误返回 `1`。中断后可沿用原提单编号和输入，审批需用同一节点和尝试号先读回状态。

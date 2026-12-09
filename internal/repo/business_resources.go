@@ -61,7 +61,7 @@ func (r *BusinessWorkflowRepo) BusinessResourceReferences(projectID string) (map
 		return nil, err
 	}
 	var releases []domain.BusinessRelease
-	if err := r.db.Select("definition").Where("project_id = ?", projectID).Find(&releases).Error; err != nil {
+	if err := r.db.Select("definition", "workflow").Where("project_id = ?", projectID).Find(&releases).Error; err != nil {
 		return nil, err
 	}
 	references := make(map[BusinessResourceKey]bool)
@@ -77,7 +77,7 @@ func (r *BusinessWorkflowRepo) BusinessResourceReferences(projectID string) (map
 		add(flow)
 	}
 	for _, release := range releases {
-		add(release.Definition)
+		add(release.ExecutionDefinition())
 	}
 	return references, nil
 }

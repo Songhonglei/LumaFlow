@@ -31,17 +31,19 @@ type BusinessField struct {
 }
 
 type BusinessNode struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Type     string            `json:"type"`
-	Config   string            `json:"config,omitempty"`
-	Prompt   string            `json:"prompt,omitempty"`
-	Assignee int64             `json:"assignee,omitempty"`
-	Mapping  map[string]string `json:"mapping,omitempty"`
-	After    []string          `json:"after,omitempty"`
-	Route    string            `json:"route,omitempty"`
-	Field    string            `json:"field,omitempty"`
-	Equals   string            `json:"equals,omitempty"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Type      string            `json:"type"`
+	Config    string            `json:"config,omitempty"`
+	Prompt    string            `json:"prompt,omitempty"`
+	Assignee  int64             `json:"assignee,omitempty"`
+	Constants map[string]any    `json:"constants,omitempty"`
+	Outputs   map[string]string `json:"outputs,omitempty"`
+	Mapping   map[string]string `json:"mapping,omitempty"`
+	After     []string          `json:"after,omitempty"`
+	Route     string            `json:"route,omitempty"`
+	Field     string            `json:"field,omitempty"`
+	Equals    string            `json:"equals,omitempty"`
 }
 
 // BusinessRelease freezes form, workflow and execution definitions.
@@ -53,6 +55,14 @@ type BusinessRelease struct {
 	Definition BusinessFlow       `json:"definition" gorm:"serializer:json;type:mediumtext"`
 	Workflow   WorkflowDefinition `json:"-" gorm:"serializer:json;type:mediumtext"`
 	CreatedAt  time.Time          `json:"createdAt"`
+}
+
+func (r BusinessRelease) ExecutionDefinition() BusinessFlow {
+	definition := r.Definition
+	if len(r.Workflow.BusinessExecutionNodes) != 0 {
+		definition.Nodes = r.Workflow.BusinessExecutionNodes
+	}
+	return definition
 }
 
 type BusinessApp struct {

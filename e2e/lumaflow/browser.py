@@ -40,6 +40,7 @@ def sign_up(page, base, name):
         button(page, "创建账号").click()
     page.get_by_label("账号", exact=True).fill(name)
     page.get_by_label("密码", exact=True).fill(PASSWORD)
+    page.get_by_label("确认密码", exact=True).fill(PASSWORD)
     button(page, "创建账号").click()
     expect(page.get_by_label("工作空间", exact=True)).to_be_visible()
 
@@ -295,19 +296,25 @@ def main():
         reviewer.route(route_pattern, lambda route: route.fulfill(status=503,json={"error":"synthetic failure"}))
         open_inbox(reviewer,project,"月结异常检查")
         detail_tabs = reviewer.get_by_role("tablist",name="任务详情")
-        expect(detail_tabs.get_by_role("tab")).to_have_text(["申请详情","审批记录"])
+        expect(detail_tabs.get_by_role("tab")).to_have_text(["运行记录","申请详情","审批记录"])
         application = detail_tabs.get_by_role("tab",name="申请详情")
         approval = detail_tabs.get_by_role("tab",name="审批记录")
-        expect(application).to_have_attribute("aria-selected","true")
+        records = detail_tabs.get_by_role("tab",name="运行记录")
+        expect(records).to_have_attribute("aria-selected","true")
+        records.press("ArrowRight")
+        expect(application).to_be_focused()
         expect(reviewer.get_by_role("tabpanel",name="申请详情")).to_contain_text("SYNTHETIC-A")
         expect(reviewer.get_by_role("tabpanel",name="审批记录")).to_have_count(0)
         application.press("ArrowRight")
         expect(approval).to_be_focused()
         expect(reviewer.get_by_role("tabpanel",name="审批记录")).to_contain_text("暂无审批记录")
         approval.press("Home")
-        expect(application).to_be_focused()
-        expect(application).to_have_attribute("aria-selected","true")
-        results = reviewer.get_by_role("region",name="运行结果",exact=True)
+        expect(records).to_be_focused()
+        expect(records).to_have_attribute("aria-selected","true")
+        results = reviewer.get_by_role("tabpanel",name="运行记录",exact=True)
+        earlier = results.locator("#result-previous")
+        assert earlier.get_attribute("open") is None
+        earlier.locator("summary").first.click()
         expect(results.get_by_text("结果加载失败")).to_be_visible()
         reviewer.unroute(route_pattern)
         results.get_by_role("button",name="重试").click()
@@ -372,15 +379,19 @@ def main():
         assert first["nodes"][4]["after"] == ["step_3","step_4"]
         assert first["nodes"][3]["route"] == "false"
         open_inbox(reviewer,project,"通用材料审核")
-        expect(application).to_have_attribute("aria-selected","true")
-        expect(results.get_by_text("请核对证明材料与提交部门。")).to_be_visible()
-        result_table = results.get_by_role("table",name="本次运行结果")
-        expect(result_table.locator(":scope > thead th")).to_have_text(["节点名称","结果描述"])
+        expect(records).to_have_attribute("aria-selected","true")
+        expect(results.locator(".run-entry").get_by_role("heading",name="材料复核")).to_be_visible()
+        earlier = results.locator("#result-previous")
+        assert earlier.get_attribute("open") is None
+        earlier.locator("summary").first.click()
         current_order = ["查材料清单","补件分流","首轮材料摘要","证据核验","生成说明"]
-        expect(result_table.locator(":scope > tbody > tr > th")).to_have_text(current_order)
-        expect(results.get_by_text("证据核验完成",exact=True)).to_be_visible()
-        expect(results.get_by_text("所需材料",exact=True)).to_be_visible()
-        expect(results.get_by_text("证明材料",exact=True)).to_be_visible()
+        expect(earlier.locator(".previous-nodes > li > header > strong")).to_have_text(
+            ["查材料清单","补件分流","首轮材料摘要","Agent 审核","证据核验","生成说明"]
+        )
+        expect(earlier.get_by_text("请核对证明材料与提交部门。")).to_be_visible()
+        expect(earlier.get_by_text("证据核验完成",exact=True)).to_be_visible()
+        expect(earlier.get_by_text("所需材料",exact=True)).to_be_visible()
+        expect(earlier.get_by_text("证明材料",exact=True)).to_be_visible()
         graph = reviewer.get_by_role("region",name="任务流程图")
         expect(graph.locator(".canvas-links > path")).to_have_count(7)
         expect(graph.locator(".canvas-links > path[data-route=false]")).to_have_count(1)
@@ -396,8 +407,8 @@ def main():
         expect(reviewer.get_by_role("tabpanel",name="审批记录")).to_be_visible()
         application.click()
         expect(reviewer.get_by_role("tabpanel",name="申请详情")).to_contain_text("proof.txt")
-        expect(result_table.locator(":scope > thead th")).to_have_text(["节点名称","结果描述"])
-        assert result_table.evaluate("(table) => table.scrollWidth <= table.clientWidth")
+        records.click()
+        assert results.evaluate("(panel) => panel.scrollWidth <= panel.clientWidth + 1")
         assert graph.evaluate("(element) => element.scrollWidth > element.clientWidth")
         reviewer.set_viewport_size({"width":1440,"height":900})
         decide_ui(reviewer,"退回","请补交证明材料")
@@ -421,19 +432,18 @@ def main():
         assert second["attempt"] == 2 and len(second["decisions"]) == 1
         assert {i["attempt"] for i in second["evidence"]} == {1,2}
         open_inbox(reviewer,project,"通用材料审核")
-        expect(application).to_have_attribute("aria-selected","true")
+        expect(records).to_have_attribute("aria-selected","true")
         approval.click()
         expect(reviewer.get_by_role("tabpanel",name="审批记录")).to_contain_text("请补交证明材料")
         reviewer.locator(".detail").screenshot(path=out / "LumaFlow审批记录标签-PC.png",animations="disabled")
+        records.click()
         history = results.locator("#result-history")
         expect(history.locator("summary").first).to_contain_text("历史结果")
         assert history.get_attribute("open") is None
         history.locator("summary").first.click()
         archived = history.get_by_role("table",name="第 1 次运行结果")
         expect(archived.locator(":scope > tbody > tr > th")).to_have_text(current_order)
-        expect(result_table.locator(":scope > tbody > tr > th")).to_have_text(
-            ["查材料清单","补件分流","Agent 审核","证据核验","生成说明"]
-        )
+        expect(results.locator(".run-entry").get_by_role("heading",name="材料复核")).to_be_visible()
         summary_result = archived.get_by_role("row").filter(has=reviewer.get_by_role("rowheader",name="首轮材料摘要",exact=True))
         expect(summary_result.get_by_text("补件",exact=True)).to_be_visible()
         decide_ui(reviewer,"批准","补充材料已核对")
@@ -544,7 +554,7 @@ def main():
         expect(owner.get_by_role("heading",name="登录工作台")).to_be_visible()
         assert not errors, errors
         checks.extend(["通栏品牌、去掉重复页名、缩小标题、两个工作台入口按分组区分",
-                       "运行结果固定两列，按流程图排序，历史各次沿用相同顺序，加载失败可重试",
+                       "运行记录聚焦当前节点，前序节点和历史结果按流程顺序展开，加载失败可重试",
                        "申请详情默认显示、审批记录居右、键盘切换及审批更新后保留标签",
                        "发起表单：按名称搜索流程、定位必填项、附件大小校验、拖入与移除、失败保留、补交沿用附件",
                        "紧凑空间选择，长名称可完整读取；头像打开账户弹层，支持键盘、外部点击关闭和退出登录",

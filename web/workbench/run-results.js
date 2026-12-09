@@ -1,4 +1,4 @@
-import { button, e, empty } from "./components.js";
+import { button, e, empty, status } from "./components.js";
 import { rowsFor } from "./editor.js";
 
 const labels = {
@@ -66,10 +66,28 @@ export function resultBody(entry, url, fields) {
   return formatResult(entry.data,fields);
 }
 
-export function businessResults(run, view) {
-  const items = run.evidence || [];
-  const current = items.filter(item => item.attempt === run.attempt);
-  const past = items.filter(item => item.attempt < run.attempt);
+function resultArtifacts(entries, run, view) {
+  return entries.map(item => `<div class="result-item" data-result="${e(item.url)}">
+    <div class="result-body" aria-live="polite">${resultBody(view.cache.get(item.url),item.url,run.fields || [])}</div>
+  </div>`).join("");
+}
+
+function nodeDescription(node, entries, run, view) {
+  const receipt = (label,value) => `<div class="row document-receipt">${label} <code>${e(value)}</code>
+    ${button("复制","copy-receipt",{kind:"text",extra:`data-receipt="${e(value)}" aria-label="复制${label}"`})}</div>`;
+  const note = node.note || (node.status === "waiting_approval" ? "等待审批" :
+    node.status === "running" ? "正在执行" : "暂无结果");
+  return (node.note || !entries.length ? `<p class="muted">${e(note)}</p>` : "") +
+    (node.externalReceipt?.connection ? `<p class="muted">连接 ${e(node.externalReceipt.connection)}</p>` : "") +
+    (node.externalReceipt?.jobId ? receipt("外部任务号",node.externalReceipt.jobId) : "") +
+    (node.receipt ? receipt("外部请求编号",node.receipt) : "") +
+    resultArtifacts(entries,run,view);
+}
+
+export function businessResults(run, view, selected, actions = "") {
+  const evidence = run.evidence || [];
+  const current = evidence.filter(item => item.attempt === run.attempt);
+  const past = evidence.filter(item => item.attempt < run.attempt);
   const nodes = rowsFor(run.nodes || []).flat();
   const table = (entries, title) => {
     const ordered = new Map(nodes.map(node => [node.id,{name:node.name,outputs:[]}]));
@@ -82,20 +100,33 @@ export function businessResults(run, view) {
       <colgroup><col class="result-node-column"><col></colgroup>
       <thead><tr><th scope="col">节点名称</th><th scope="col">结果描述</th></tr></thead>
       <tbody>${[...ordered.values()].filter(node => node.outputs.length).map(node => `<tr>
-        <th scope="row">${e(node.name)}</th>
-        <td>${node.outputs.map(item => `<div class="result-item" data-result="${e(item.url)}">
-          <div class="result-body" aria-live="polite">${resultBody(view.cache.get(item.url),item.url,run.fields || [])}</div>
-        </div>`).join("")}</td>
+        <th scope="row">${e(node.name)}</th><td>${resultArtifacts(node.outputs,run,view)}</td>
       </tr>`).join("")}</tbody>
     </table>`;
   };
+  const index = nodes.findIndex(node => node.id === selected?.id);
+  const previous = index > 0 ? nodes.slice(0,index) : [];
+  const expanded = view.expandedDescription === selected?.id;
   const attempts = [...new Set(past.map(item => item.attempt))].sort((a,b) => b - a);
-  return `<section class="panel run-results" aria-labelledby="results-title">
-    <header class="panel-head"><h2 id="results-title">运行结果</h2></header>
-    ${current.length ? table(current,"本次运行结果") : empty("本次暂无结果")}
-    ${past.length ? `<details class="result-history" id="result-history" ${view.historyOpen ? "open" : ""}>
+  return `<div class="run-results">
+    ${previous.length ? `<details class="result-history" id="result-previous" ${view.openPrevious === selected.id ? "open" : ""}>
+      <summary>更多之前节点 <span class="muted">${previous.length} 个</span></summary>
+      <ul class="previous-nodes">${previous.map(node => `<li>
+        <header><strong>${e(node.name)}</strong>${status(node.status)}</header>
+        ${nodeDescription(node,current.filter(item => item.nodeId === node.id),run,view)}
+      </li>`).join("")}</ul>
+    </details>` : ""}
+    ${selected ? `<article class="run-entry">
+      <header class="run-entry-heading"><h2>${e(selected.name)}</h2>${status(selected.status)}${actions}</header>
+      <div id="run-node-description" class="run-entry-description" data-expanded="${expanded}">
+        ${nodeDescription(selected,current.filter(item => item.nodeId === selected.id),run,view)}
+      </div>
+      <button type="button" class="button text run-entry-more" data-action="toggle-run-description" data-id="${e(selected.id)}"
+        aria-controls="run-node-description" aria-expanded="${expanded}" hidden>${expanded ? "收起" : "展示全部"}</button>
+    </article>` : (current.length ? table(current,"本次运行结果") : empty("本次暂无运行记录"))}
+    ${attempts.length ? `<details class="result-history" id="result-history" ${view.historyOpen ? "open" : ""}>
       <summary>历史结果 <span class="muted">${past.length} 项</span></summary>
       ${attempts.map(attempt => `<section class="result-attempt"><h3>第 ${e(attempt)} 次运行</h3>
         ${table(past.filter(item => item.attempt === attempt),`第 ${attempt} 次运行结果`)}</section>`).join("")}</details>` : ""}
-  </section>`;
+  </div>`;
 }

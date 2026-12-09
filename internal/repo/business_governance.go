@@ -3,6 +3,7 @@ package repo
 import (
 	"agentflow/internal/access"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,28 +28,41 @@ type BusinessAuditFilter struct {
 
 func (r *BusinessWorkflowRepo) BusinessAudit(filter BusinessAuditFilter) ([]domain.BusinessAuditEvent, error) {
 	rows := []domain.BusinessAuditEvent{}
-	q := r.db.Order("id DESC").Limit(filter.Limit)
+	const targetName = `COALESCE(ch.name, sub.name, flow.name, alert.flow_name,
+		CASE WHEN audit.action LIKE 'monitor.rule.%' THEN CASE audit.detail
+			WHEN 'stalled' THEN '节点无进展'
+			WHEN 'approval_overdue' THEN '审批超时'
+			WHEN 'approval_apply' THEN '审批生效异常'
+			WHEN 'idle' THEN '流程闲置'
+		END END, '')`
+	q := r.db.Table("business_audit_events AS audit").
+		Select("audit.*, " + targetName + " AS target_name").
+		Joins("LEFT JOIN business_notification_channels ch ON ch.id = audit.target AND audit.project_id = '' AND audit.action LIKE 'notification.channel.%'").
+		Joins("LEFT JOIN business_subscriptions sub ON sub.id = audit.target AND sub.project_id = audit.project_id AND audit.action LIKE 'notification.subscription.%'").
+		Joins("LEFT JOIN business_flows flow ON flow.id = audit.target AND flow.project_id = audit.project_id AND (audit.action LIKE 'flow.%' OR audit.action LIKE 'monitor.rule.%')").
+		Joins("LEFT JOIN business_monitor_alerts alert ON alert.id = audit.target AND alert.project_id = audit.project_id AND audit.action IN ('monitor.acknowledge', 'monitor.snooze', 'monitor.resolve')").
+		Order("audit.id DESC").Limit(filter.Limit)
 	if filter.Project != "" {
-		q = q.Where("project_id = ?", filter.Project)
+		q = q.Where("audit.project_id = ?", filter.Project)
 	}
 	if filter.Action != "" {
-		q = q.Where("action = ?", filter.Action)
+		q = q.Where("audit.action = ?", filter.Action)
 	}
 	if filter.Actors != nil {
-		q = q.Where("actor_id IN ?", filter.Actors)
+		q = q.Where("audit.actor_id IN ?", filter.Actors)
 	}
 	if filter.Target != "" {
 		keyword := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(filter.Target)) + "%"
-		q = q.Where("(LOWER(target) LIKE ? ESCAPE '!' OR LOWER(detail) LIKE ? ESCAPE '!')", keyword, keyword)
+		q = q.Where("(LOWER(audit.target) LIKE ? ESCAPE '!' OR LOWER(audit.detail) LIKE ? ESCAPE '!' OR LOWER("+targetName+") LIKE ? ESCAPE '!')", keyword, keyword, keyword)
 	}
 	if !filter.From.IsZero() {
-		q = q.Where("created_at >= ?", filter.From)
+		q = q.Where("audit.created_at >= ?", filter.From)
 	}
 	if !filter.Until.IsZero() {
-		q = q.Where("created_at < ?", filter.Until)
+		q = q.Where("audit.created_at < ?", filter.Until)
 	}
 	if filter.Before > 0 {
-		q = q.Where("id < ?", filter.Before)
+		q = q.Where("audit.id < ?", filter.Before)
 	}
 	err := q.Find(&rows).Error
 	return rows, err
@@ -184,7 +198,7 @@ func (r *ProjectsRepo) GovernBusinessSpace(id string, event domain.BusinessAudit
 	})
 }
 
-func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID string, event domain.BusinessAuditEvent, check func(*BusinessWorkflowRepo, *domain.BusinessRun) error) error {
+func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID, nodeID string, event domain.BusinessAuditEvent, check func(*BusinessWorkflowRepo, *domain.BusinessRun) error) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var run domain.BusinessRun
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&run, "id = ?", id).Error; err != nil {
@@ -203,7 +217,24 @@ func (r *BusinessWorkflowRepo) ReassignBusinessApproval(id, decisionID string, e
 		if err := tx.Select("approval_assignees").Updates(&run).Error; err != nil {
 			return err
 		}
-		return tx.Create(&event).Error
+		event.CreatedAt = time.Now().UTC()
+		if err := tx.Create(&event).Error; err != nil {
+			return err
+		}
+		var release domain.BusinessRelease
+		if err := tx.Select("flow_id", "number").Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
+			return err
+		}
+		if release.Number == 0 {
+			return nil
+		}
+		if err := tx.Model(&domain.BusinessDelivery{}).Where("project_id = ? AND run_id = ? AND node_id = ? AND attempt = ? AND status = ? AND event IN ?", run.ProjectID, run.ID, nodeID, run.Attempt, "pending", []string{"approval.waiting", "approval.reassigned", "approval.overdue"}).
+			Where("subscription_id IN (?)", tx.Table("business_subscriptions AS s").Select("s.id").
+				Joins("JOIN business_notification_channels c ON c.id = s.channel_id").Where("c.kind IN ?", []string{"feishu_direct", "wecom_direct"})).
+			Update("status", "skipped").Error; err != nil {
+			return err
+		}
+		return enqueueBusinessDelivery(tx, run.ProjectID, release.FlowID, run.ID, nodeID, "approval.reassigned", fmt.Sprintf("assignment:%d", event.ID), run.Attempt, event.CreatedAt)
 	})
 }
 

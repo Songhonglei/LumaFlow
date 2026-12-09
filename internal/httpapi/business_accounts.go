@@ -8,6 +8,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"net/mail"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -36,7 +37,11 @@ func (h *businessWorkflowHandlers) profile(c *gin.Context) {
 	out := profileView(actor.ID, actor.LoginName, profile)
 	out["hasPassword"] = h.repo.HasLocalPassword(actor.ID)
 	out["platformAdmin"] = h.isPlatformAdmin(c.Request)
-	out["superAdmin"] = repo.IsBusinessSuperAdmin(actor.LoginName)
+	superAdmin := repo.IsBusinessSuperAdmin(actor.LoginName)
+	out["superAdmin"] = superAdmin
+	if superAdmin {
+		out["workEmail"], out["workMobile"] = profile.WorkEmail, profile.WorkMobile
+	}
 	out["canCreateSpace"] = h.canCreateSpace(c)
 	c.JSON(200, out)
 }
@@ -117,8 +122,12 @@ func (h *businessWorkflowHandlers) changeOwnPassword(c *gin.Context) {
 }
 
 func (h *businessWorkflowHandlers) changePassword(c *gin.Context, userID int64) {
-	var req struct{ CurrentPassword, NewPassword string }
+	var req struct{ CurrentPassword, NewPassword, ConfirmPassword string }
 	if !workBind(c, &req) {
+		return
+	}
+	if req.NewPassword != req.ConfirmPassword {
+		workAbort(c, 400, "两次输入的密码不一致")
 		return
 	}
 	if len(req.NewPassword) < 10 || len(req.NewPassword) > repo.MaxPasswordLength || len(req.CurrentPassword) > repo.MaxPasswordLength {
@@ -171,7 +180,9 @@ func (h *businessWorkflowHandlers) platformUsers(c *gin.Context) {
 	}
 	out := make([]gin.H, 0, len(accounts))
 	for _, account := range accounts {
-		user := profileView(account.UserID, account.LoginName, profiles[account.UserID])
+		profile := profiles[account.UserID]
+		user := profileView(account.UserID, account.LoginName, profile)
+		user["workEmail"], user["workMobile"] = profile.WorkEmail, profile.WorkMobile
 		user["admin"], user["hasPassword"] = account.Admin, account.Password
 		user["pinned"] = repo.IsAllowlistedPlatformAdmin(account.LoginName)
 		user["superAdmin"] = repo.IsBusinessSuperAdmin(account.LoginName)
@@ -184,8 +195,12 @@ func (h *businessWorkflowHandlers) createPlatformUser(c *gin.Context) {
 	if !h.requirePlatform(c) || !workInteractive(c) {
 		return
 	}
-	var req struct{ Login, Password string }
+	var req struct{ Login, Password, ConfirmPassword string }
 	if !workBind(c, &req) {
+		return
+	}
+	if req.Password != req.ConfirmPassword {
+		workAbort(c, 400, "两次输入的密码不一致")
 		return
 	}
 	req.Login = strings.TrimSpace(req.Login)
@@ -219,8 +234,18 @@ func (h *businessWorkflowHandlers) changePlatformUser(c *gin.Context) {
 		workAbort(c, 404, "找不到该账号")
 		return
 	}
-	if repo.IsBusinessSuperAdmin(user.LoginName) {
-		workAbort(c, 403, "超级管理员由部署配置管理，请使用其账户设置修改资料和密码")
+	actor := workActor(c)
+	superAdmin := repo.IsBusinessSuperAdmin(user.LoginName)
+	if superAdmin && actor.ID != user.ID {
+		workAbort(c, 403, "仅超级管理员本人可修改此账号")
+		return
+	}
+	if c.Param("action") == "directory" {
+		h.saveDirectoryContact(c, user)
+		return
+	}
+	if superAdmin {
+		workAbort(c, 403, "请在账户设置中修改资料和密码")
 		return
 	}
 	if c.Param("action") == "profile" {
@@ -276,6 +301,38 @@ func (h *businessWorkflowHandlers) changePlatformUser(c *gin.Context) {
 			workAbort(c, 409, err.Error())
 			return
 		}
+		workError(c, err)
+		return
+	}
+	c.Status(204)
+}
+
+var directoryMobile = regexp.MustCompile(`^\+?[0-9]{6,20}$`)
+
+func (h *businessWorkflowHandlers) saveDirectoryContact(c *gin.Context, user domain.User) {
+	actor := workActor(c)
+	if h.repo.IsPlatformAdmin(user.LoginName) && actor.ID != user.ID && !repo.IsBusinessSuperAdmin(actor.LoginName) {
+		workAbort(c, 403, "仅超级管理员可调整其他管理员的工作联系方式")
+		return
+	}
+	var input struct{ WorkEmail, WorkMobile string }
+	if !workBind(c, &input) {
+		return
+	}
+	email := strings.TrimSpace(input.WorkEmail)
+	mobile := strings.TrimSpace(input.WorkMobile)
+	if email != "" {
+		address, err := mail.ParseAddress(email)
+		if err != nil || address.Address != email || len(email) > 254 {
+			workAbort(c, 400, "请输入有效的工作邮箱")
+			return
+		}
+	}
+	if mobile != "" && !directoryMobile.MatchString(mobile) {
+		workAbort(c, 400, "请输入有效的工作手机号")
+		return
+	}
+	if err := h.repo.SaveBusinessDirectoryContact(user.ID, actor.ID, email, mobile); err != nil {
 		workError(c, err)
 		return
 	}

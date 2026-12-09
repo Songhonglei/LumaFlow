@@ -36,7 +36,7 @@ func (r *TokensRepo) PutAPIToken(token domain.APIToken) error {
 	}
 	return r.DB.Create(&apiTokenRow{
 		ID: token.ID, UserID: token.UserID, Name: token.Name, Prefix: token.Prefix,
-		TokenHash: token.TokenHash, LastUsedAt: token.LastUsedAt, ExpiresAt: token.ExpiresAt,
+		WorkSpaceID: token.WorkSpaceID, WorkScope: token.WorkScope, TokenHash: token.TokenHash, LastUsedAt: token.LastUsedAt, ExpiresAt: token.ExpiresAt,
 		Created: token.CreatedAt, RevokedAt: token.RevokedAt,
 	}).Error
 }
@@ -79,7 +79,7 @@ func (r *TokensRepo) RevokeAPIToken(id string, userID int64, now time.Time) bool
 }
 
 func (r apiTokenRow) toDomain() domain.APIToken {
-	token := domain.APIToken{ID: r.ID, UserID: r.UserID, Name: r.Name, Prefix: r.Prefix, TokenHash: r.TokenHash, CreatedAt: r.Created}
+	token := domain.APIToken{ID: r.ID, UserID: r.UserID, Name: r.Name, Prefix: r.Prefix, WorkSpaceID: r.WorkSpaceID, WorkScope: r.WorkScope, TokenHash: r.TokenHash, CreatedAt: r.Created}
 	if r.LastUsedAt != nil {
 		t := *r.LastUsedAt
 		token.LastUsedAt = &t

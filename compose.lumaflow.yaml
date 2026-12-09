@@ -7,7 +7,9 @@ services:
     command:
       - mysql -h mysql -u loopforge loopforge < /migrations/042_run_artifacts_content_mediumtext.sql
         && mysql -h mysql -u loopforge loopforge < /migrations/049_lumaflow_run_input_mediumtext.sql
-        && exec mysql -h mysql -u loopforge loopforge < /migrations/050_lumaflow_business_work.sql
+        && mysql -h mysql -u loopforge loopforge < /migrations/050_lumaflow_business_work.sql
+        && mysql -h mysql -u loopforge loopforge < /migrations/052_lumaflow_operations.sql
+        && exec mysql -h mysql -u loopforge loopforge < /migrations/053_lumaflow_delivery_query.sql
     volumes:
       - type: bind
         source: ./migrations/049_lumaflow_run_input_mediumtext.sql
@@ -21,6 +23,18 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ./migrations/052_lumaflow_operations.sql
+        target: /migrations/052_lumaflow_operations.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./migrations/053_lumaflow_delivery_query.sql
+        target: /migrations/053_lumaflow_delivery_query.sql
+        read_only: true
+        bind:
+          create_host_path: false
   platform:
     image: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}
     build:
@@ -29,7 +43,7 @@ services:
       args:
         LOOPFORGE_COMMIT: ${LOOPFORGE_COMMIT:-}
         LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}
-        LOOPFORGE_RELEASE_VERSION: v0.2.0
+        LOOPFORGE_RELEASE_VERSION: v0.3.0
         CODEBUDDY_PACKAGE: ${CODEBUDDY_PACKAGE-}
     environment:
       AGENTFLOW_ISOLATED_IMAGE: ${LUMAFLOW_IMAGE:-lumaflow-platform:local}

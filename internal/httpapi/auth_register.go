@@ -88,11 +88,16 @@ func (h *authHandlers) authRegister(c *gin.Context) {
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	var input struct {
-		Login    string `json:"login"`
-		Password string `json:"password"`
+		Login           string `json:"login"`
+		Password        string `json:"password"`
+		ConfirmPassword string `json:"confirmPassword"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid registration request"})
+		return
+	}
+	if (os.Getenv("LUMAFLOW_ENABLED") == "1" || input.ConfirmPassword != "") && input.Password != input.ConfirmPassword {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "两次输入的密码不一致"})
 		return
 	}
 	input.Login = strings.TrimSpace(input.Login)

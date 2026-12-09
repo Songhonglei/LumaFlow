@@ -2,14 +2,12 @@ package business
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -163,6 +161,7 @@ type Catalog struct {
 	CanApprove  func(int64) bool
 	Shared      map[string]SharedResourceSnapshot
 	SandboxID   string
+	Subflow     func(string) (domain.BusinessRelease, error)
 }
 
 type SharedResourceSnapshot struct {
@@ -224,8 +223,11 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 		if len(node.After) == 0 && node.Route != "" {
 			return wf, fmt.Errorf("节点 %q 缺少对应的条件节点", node.Name)
 		}
-		if len(node.Mapping) > 32 || len(node.Prompt) > 8000 {
+		if len(node.Mapping)+len(node.Constants) > 32 || len(node.Prompt) > 8000 {
 			return wf, fmt.Errorf("节点 %q 的映射或任务说明过长", node.Name)
+		}
+		if len(node.Constants) > 0 && node.Type != "subflow" {
+			return wf, fmt.Errorf("节点「%s」不支持静态输入", node.Name)
 		}
 		for key, ref := range node.Mapping {
 			if !identifier.MatchString(key) || !validRef(ref, fields, sources) {
@@ -236,6 +238,10 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 		var conn Connection
 		shared, sharedFound := c.Shared[node.Config]
 		switch node.Type {
+		case "subflow":
+			if c.Subflow == nil || node.Config == "" {
+				return wf, fmt.Errorf("节点「%s」需要选择已发布的子流程版本", node.Name)
+			}
 		case "approval":
 			if node.Assignee <= 0 || !c.CanApprove(node.Assignee) {
 				return wf, fmt.Errorf("节点 %q 需要指定工作空间中的审批人", node.Name)
@@ -274,8 +280,7 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 			spec.ArtifactOutputs = []domain.ArtifactContract{{Name: node.ID + "-result", Path: "luma/" + node.ID + ".json", MediaType: "application/json", Required: true}}
 		}
 		if spec.Type == "script" {
-			config, _ := json.Marshal(scriptConfiguration{Node: node, Connection: conn, Defaults: shared.Parameters})
-			spec.Script = "config_b64 = " + strconv.Quote(base64.StdEncoding.EncodeToString(config)) + "\n" + nodeScript
+			spec.Script = businessNodeScript(scriptConfiguration{Node: node, Connection: conn, Defaults: shared.Parameters})
 		}
 		wf.Nodes = append(wf.Nodes, spec)
 	}
@@ -295,7 +300,7 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 	if len(done) != len(nodes) {
 		return wf, fmt.Errorf("流程中有循环，请检查前置节点")
 	}
-	return wf, nil
+	return c.expandSubflows(flow, wf)
 }
 
 func dependenciesComplete(sources []string, done map[string]bool) bool {
@@ -368,7 +373,7 @@ func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]a
 				return nil, fmt.Errorf("请检查「%s」的文件名和附件格式", field.Label)
 			}
 			if len(content) > attachmentLimit {
-				return nil, fmt.Errorf("「%s」的文件超过 64 KiB，请选用较小的文件", field.Label)
+				return nil, fmt.Errorf("「%s」的文件超过 64 KB，请选用较小的文件", field.Label)
 			}
 			lowerName := strings.ToLower(strings.TrimSpace(name))
 			pdfHeader := strings.Index(content, "%PDF-")

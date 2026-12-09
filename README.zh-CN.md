@@ -43,7 +43,7 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
 )
 ```
 
-打开 [业务工作台](http://127.0.0.1:8090/work/)，创建首个管理员和一个独立的复核账号。按[月结演示步骤](docs/lumaflow-self-host.md#快速开始)发布模板、提交合成 CSV、复核异常。两套内置模板均可在没有模型凭据的情况下运行。
+打开 [业务工作台](http://127.0.0.1:8090/work/)，创建首个管理员和一个独立的复核账号。按[月结演示步骤](docs/lumaflow-self-host.md#快速开始)发布模板、提交合成 CSV、复核异常。内置流程模板可在没有模型凭据的情况下运行。
 
 ## Python SDK
 
@@ -63,6 +63,7 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | [Webhook](docs/lumaflow-webhooks.md) | 版本绑定、入参、密钥和幂等投递 |
 | [用户与权限](docs/lumaflow-governance.md) · [配置超级管理员](docs/lumaflow-self-host.md#配置超级管理员) | 角色权限与账号配置 |
 | [依赖说明](docs/lumaflow-dependencies.md) | 必需组件、可选集成、内嵌代码和许可 |
+| [v0.3 开发版说明](docs/lumaflow-operations.md) | 站外通知、子流程、运行监控与 Agent 授权 |
 | [路线图](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | 当前进度和 Python 接入指南 |
 
 执行底座来自 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/tree/v0.4.3)。[MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [CI](https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml)

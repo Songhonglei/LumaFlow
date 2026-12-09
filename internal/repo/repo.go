@@ -173,10 +173,17 @@ type AnalyticsRepo struct {
 
 // Store 组合各领域 Repo。领域 Repo 以匿名指针嵌入（未导出类型）：包外仅能
 // 通过提升的方法调用，与现有调用形态完全兼容（方法提升对未导出类型同样生效）。
+type BusinessOutboundRepo struct {
+	*deps
+	users *UsersRepo
+}
+
 type Store struct {
 	*deps
 	*CatalogRepo
 	*BusinessWorkflowRepo
+	*BusinessOutboundRepo
+	*BusinessMonitorRepo
 	*ProjectsRepo
 	*ProjectCredentialsRepo
 	*BusinessDomainsRepo
@@ -226,6 +233,8 @@ func newStore(db *gorm.DB) *Store {
 	s.RunnersRepo = &RunnersRepo{deps: d, projects: s.ProjectsRepo}
 	s.RunsRepo = &RunsRepo{deps: d, assistant: s.AssistantRepo, issues: s.IssuesRepo, catalog: s.CatalogRepo, runners: s.RunnersRepo, notifications: s.NotificationsRepo}
 	s.BusinessWorkflowRepo = &BusinessWorkflowRepo{db: db}
+	s.BusinessOutboundRepo = &BusinessOutboundRepo{deps: d, users: s.UsersRepo}
+	s.BusinessMonitorRepo = &BusinessMonitorRepo{deps: d}
 	s.DeliveryRepo = &DeliveryRepo{deps: d, issues: s.IssuesRepo, tasks: s.TasksRepo, catalog: s.CatalogRepo, runs: s.RunsRepo}
 	s.InsightsRepo = &InsightsRepo{deps: d}
 	s.AnalyticsRepo = &AnalyticsRepo{deps: d, runs: s.RunsRepo, catalog: s.CatalogRepo, delivery: s.DeliveryRepo, issues: s.IssuesRepo, tasks: s.TasksRepo, projects: s.ProjectsRepo, insights: s.InsightsRepo}

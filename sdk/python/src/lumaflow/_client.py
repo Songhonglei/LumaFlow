@@ -58,13 +58,13 @@ class LumaFlowClient:
         return _objects(payload.get("workflows"))
 
     def start_run(
-        self, app_id: str, release_id: str, inputs: Mapping[str, Any], *, idempotency_key: str
+        self, app_id: str, release_id: str, inputs: Mapping[str, Any], *, idempotency_key: str, documents: bool = False
     ) -> JSONObject:
         """Submit a task and return its run summary. Persist the key for retries."""
         payload = request_json(
             self._base + "/runs", self._authorization, self._timeout, 202,
             body={"appId": app_id, "releaseId": release_id, "input": dict(inputs)},
-            idempotency_key=idempotency_key,
+            idempotency_key=idempotency_key, require_idempotency=True, documents=documents,
         )
         run = _object(payload)
         _run_id(run)
@@ -81,12 +81,41 @@ class LumaFlowClient:
         return _object(self._get(f"/runs/{_segment(run_id)}/evidence/{_segment(artifact_id)}?attempt={attempt}"))
 
 
+    def identity(self) -> JSONObject:
+        return _object(self._get("/agent"))
+
+    def list_runs(self, space_id: str, **filters: Any) -> JSONObject:
+        query = {"projectId": space_id, "pageSize": 20, **filters}
+        return _object(self._get("/runs?" + urlencode(query)))
+
+    def resubmit_run(
+        self, run_id: str, attempt: int, inputs: Mapping[str, Any], *,
+        keep: list[str] | None = None, documents: bool = False,
+    ) -> JSONObject:
+        return _object(request_json(
+            self._base + f"/runs/{_segment(run_id)}/resubmit",
+            self._authorization, self._timeout, 202,
+            body={"attempt": attempt, "input": dict(inputs), "keepAttachments": keep or []},
+            documents=documents,
+        ))
+
+    def decide(
+        self, run_id: str, *, node_id: str, attempt: int, node_attempt: int, action: str, note: str,
+    ) -> JSONObject:
+        if action not in {"approve", "return"} or (action == "return" and not note.strip()):
+            raise ValueError("Use approve or return. Returning a task requires a reason.")
+        return _object(request_json(
+            self._base + f"/runs/{_segment(run_id)}/decision",
+            self._authorization, self._timeout, 200,
+            body={"nodeId": node_id, "attempt": attempt, "nodeAttempt": node_attempt, "action": action, "note": note},
+        ))
+
 def trigger_webhook(
     url: str, token: str, inputs: Mapping[str, Any], *, idempotency_key: str, timeout: float = 30.0
 ) -> str:
     """Deliver an event using a scoped Webhook key and return the accepted run ID."""
     payload = request_json(
         http_url(url), bearer(token), timeout_seconds(timeout), 202,
-        body={"input": dict(inputs)}, idempotency_key=idempotency_key,
+        body={"input": dict(inputs)}, idempotency_key=idempotency_key, require_idempotency=True,
     )
     return _run_id(_object(payload))
