@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -142,4 +143,67 @@ func TestBusinessMonitorRuleDuplicateMoveAndSoftDelete(t *testing.T) {
 	}
 	assertWorkStatus(t, f.handler, f.admin, "POST", base+"/status", scoped, 404)
 	assertWorkStatus(t, f.handler, f.admin, "DELETE", base, moved, 204)
+}
+
+func TestBusinessMonitorAlertFilteringAndActions(t *testing.T) {
+	f := seedWorkQueries(t)
+	base := workAPI + "/platform/monitor"
+	now := time.Now().UTC().Truncate(time.Second)
+	for i := range 52 {
+		alert := domain.BusinessMonitorAlert{
+			ID: fmt.Sprintf("candidate-%02d", i), ProjectID: f.project, FlowID: f.flow, FlowName: "月结 Check",
+			Kind: domain.MonitorStalled, Status: "open", Severity: "high", OpenedAt: now, ObservedSince: now,
+		}
+		if err := f.store.DB.Create(&alert).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := domain.BusinessMonitorAlert{ID: "foreign", ProjectID: f.other, FlowName: "月结 Check",
+		Kind: domain.MonitorStalled, Status: "open", Severity: "high", OpenedAt: now}
+	if err := f.store.DB.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{
+		"spaceId": {f.project}, "flowId": {f.flow}, "flowName": {"check"}, "kind": {domain.MonitorStalled}, "severity": {"high"},
+		"from": {now.Add(-time.Hour).Format(time.RFC3339)}, "until": {now.Add(time.Hour).Format(time.RFC3339)},
+	}
+	type alertPage struct {
+		Items []domain.BusinessMonitorAlert
+		Next  string
+	}
+	first := requestJSONAuthed[alertPage](t, f.handler, f.admin, "GET", base+"?"+query.Encode(), nil, 200)
+	if len(first.Items) != 50 || first.Next != "candidate-49" {
+		t.Fatalf("wrong cursor or first page size: %q / %d", first.Next, len(first.Items))
+	}
+	query.Set("after", first.Next)
+	next := requestJSONAuthed[alertPage](t, f.handler, f.admin, "GET", base+"?"+query.Encode(), nil, 200)
+	if len(next.Items) != 2 || next.Items[0].ID != "candidate-50" || next.Next != "" {
+		t.Fatalf("wrong second page: %+v", next)
+	}
+	assertWorkStatus(t, f.handler, f.admin, "GET", base+"?from=bad-date", nil, 400)
+	assertWorkStatus(t, f.handler, f.admin, "GET", base+"/rules?page=0", nil, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", base+"/rules", map[string]any{"kind": "bad", "minutes": 1}, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", base+"/rules", map[string]any{"kind": domain.MonitorStalled, "minutes": 0}, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", base+"/rules", map[string]any{"kind": domain.MonitorStalled, "minutes": 10, "spaceId": "missing"}, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", base+"/rules", map[string]any{"kind": domain.MonitorStalled, "minutes": 10, "spaceId": f.other, "flowId": f.flow}, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", base+"/rules/status", map[string]any{"kind": domain.MonitorStalled}, 400)
+
+	path := base + "/alerts/candidate-00"
+	assertWorkStatus(t, f.handler, f.admin, "POST", path, map[string]any{"action": "snooze", "snoozeMinutes": 0}, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", path, map[string]any{"action": "snooze", "snoozeMinutes": 10, "note": "等待复核"}, 204)
+	type details struct {
+		Alert   domain.BusinessMonitorAlert
+		History []domain.BusinessAuditEvent
+	}
+	snoozed := requestJSONAuthed[details](t, f.handler, f.admin, "GET", path, nil, 200)
+	if snoozed.Alert.SnoozedUntil == nil || len(snoozed.History) != 1 || snoozed.History[0].Action != "monitor.snooze" {
+		t.Fatalf("snooze did not persist with its history: %+v", snoozed)
+	}
+	assertWorkStatus(t, f.handler, f.admin, "POST", path, map[string]string{"action": "resolve"}, 400)
+	assertWorkStatus(t, f.handler, f.admin, "POST", path, map[string]string{"action": "resolve", "note": "已核对"}, 204)
+	assertWorkStatus(t, f.handler, f.admin, "POST", path, map[string]string{"action": "acknowledge"}, 409)
+	closed := requestJSONAuthed[details](t, f.handler, f.admin, "GET", path, nil, 200)
+	if closed.Alert.Status != "closed" || closed.Alert.SnoozedUntil != nil || len(closed.History) != 2 {
+		t.Fatalf("resolution did not persist with its history: %+v", closed)
+	}
 }

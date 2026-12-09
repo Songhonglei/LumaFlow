@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"agentflow/internal/domain"
 )
@@ -26,6 +27,13 @@ func TestBusinessAgentCredentialKeepsSpaceAndApprovalScopes(t *testing.T) {
 	}
 	reader := issue(fixture.admin, fixture.project, "read")
 	reviewer := issue(fixture.reviewer, fixture.project, "approve")
+	submitter := issue(fixture.admin, fixture.project, "submit")
+	assertWorkStatus(t, fixture.handler, fixture.viewer, "POST", workAPI+"/agent-tokens", map[string]any{
+		"name": "viewer write", "spaceId": fixture.project, "workScope": "submit",
+	}, 403)
+	assertWorkStatus(t, fixture.handler, fixture.viewer, "POST", workAPI+"/agent-tokens", map[string]any{
+		"name": "cross-space read", "spaceId": fixture.other, "workScope": "read",
+	}, 403)
 	bearer := func(token, method, path string, input any, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		data, _ := json.Marshal(input)
@@ -39,6 +47,19 @@ func TestBusinessAgentCredentialKeepsSpaceAndApprovalScopes(t *testing.T) {
 		}
 		return rec
 	}
+	identity := bearer(reader.Token, "GET", workAPI+"/agent", nil, 200)
+	var account struct {
+		Account, Scope, SpaceID, CredentialID string
+	}
+	if err := json.Unmarshal(identity.Body.Bytes(), &account); err != nil ||
+		account.Account != fixture.admin.LoginName || account.Scope != "read" ||
+		account.SpaceID != fixture.project || account.CredentialID != reader.Metadata.ID {
+		t.Fatalf("unexpected scoped identity: %+v, %v", account, err)
+	}
+	personal := requestJSONAuthed[map[string]any](t, fixture.handler, fixture.admin, "GET", workAPI+"/agent", nil, 200)
+	if personal["scope"] != "personal" || personal["credentialId"] != nil {
+		t.Fatalf("unexpected interactive scope: %+v", personal)
+	}
 	data := bearer(reader.Token, "GET", workAPI+"/spaces", nil, 200).Body.String()
 	if strings.Contains(data, fixture.other) || !strings.Contains(data, fixture.project) {
 		t.Fatalf("scoped spaces leaked: %s", data)
@@ -48,6 +69,18 @@ func TestBusinessAgentCredentialKeepsSpaceAndApprovalScopes(t *testing.T) {
 	bearer(reader.Token, "GET", "/api/projects", nil, 403)
 	bearer(reader.Token, "POST", workAPI+"/runs", map[string]any{}, 403)
 	bearer(reviewer.Token, "POST", workAPI+"/runs", map[string]any{}, 403)
+	seed, err := fixture.store.BusinessRun(fixture.oldRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{"appId": seed.AppID, "releaseId": seed.ReleaseID, "input": map[string]string{"period": "2026-11-30"}}
+	// Submission is authorized, so the request reaches the idempotency check.
+	bearer(submitter.Token, "POST", workAPI+"/runs", payload, 400)
+	if err := fixture.store.DB.Model(&domain.APIToken{}).Where("id = ?", submitter.Metadata.ID).
+		Update("expires_at", time.Now().UTC().Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	bearer(submitter.Token, "GET", workAPI+"/agent", nil, 401)
 	decision := map[string]any{"action": "approve", "nodeId": "review", "attempt": 1, "nodeAttempt": 1}
 	target := workAPI + "/runs/" + fixture.oldRun + "/decision"
 	bearer(reader.Token, "POST", target, decision, 403)
