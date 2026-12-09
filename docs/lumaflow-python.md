@@ -36,7 +36,7 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 
 ## CLI 与 Agent
 
-Luma Flow v0.3.0 可用本仓库的 Python SDK 安装 `lumaflow` 命令。操作端需要 Python 3.11 或更新版本。准备 [Agent 授权](lumaflow-operations.md#agent-授权)，将部署地址配置为 `LUMAFLOW_URL`，将使用的 Token 注入 `LUMAFLOW_TOKEN`。
+Luma Flow v0.3.0 的 `lumaflow-sdk 0.3.0` 提供 `lumaflow` 命令。可从同一候选提交构建安装包，也可直接从源码安装。操作端需要 Python 3.11 或更新版本。准备 [Agent 授权](lumaflow-operations.md#agent-授权)，将部署地址配置为 `LUMAFLOW_URL`，将使用的 Token 注入 `LUMAFLOW_TOKEN`。
 
 ```bash
 python3 -m pip install ./sdk/python

@@ -77,14 +77,35 @@ func (h *businessOutboundHandlers) outbound(c *gin.Context) {
 		c.JSON(200, items)
 		return
 	}
+	if !workInteractive(c) {
+		return
+	}
+	if c.Request.Method == http.MethodDelete {
+		id := c.Param("subscriptionId")
+		if err := h.repo.DeleteBusinessSubscription(p.ID, id, h.auditEvent(c, p.ID, id, "notification.subscription.delete")); err != nil {
+			workError(c, err)
+			return
+		}
+		c.Status(204)
+		return
+	}
 	var input struct {
-		Name, Endpoint, FlowID, KeyID, ChannelID string
-		Events                                   []string
+		ID, Name, Endpoint, FlowID, KeyID, ChannelID string
+		Events                                       []string
 	}
 	if !workBind(c, &input) {
 		return
 	}
-	if !workInteractive(c) {
+	if c.FullPath() == workAPI+"/spaces/:id/outbound/check" {
+		conflict, err := h.repo.BusinessSubscriptionDuplicate(domain.BusinessSubscription{
+			ID: input.ID, ProjectID: p.ID, Name: input.Name, ChannelID: input.ChannelID,
+			Endpoint: strings.TrimSpace(input.Endpoint), FlowID: input.FlowID, Events: input.Events,
+		})
+		if err != nil {
+			workError(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"duplicate": conflict.Name || conflict.Delivery, "message": conflict.Error(), "conflicts": conflict.Messages()})
 		return
 	}
 	input.Endpoint = strings.TrimSpace(input.Endpoint)
@@ -258,6 +279,13 @@ func (h *businessOutboundHandlers) outboundAction(c *gin.Context) {
 			err = h.repo.CreateBusinessTestDelivery(domain.BusinessDelivery{ID: uuid.NewString(), SubscriptionID: sub.ID,
 				ProjectID: p.ID, FlowID: sub.FlowID, ChannelID: &sub.ChannelID, RouteVersion: sub.RouteVersion, RecipientID: req.UserID, Event: "subscription.test", Status: "pending", DueAt: now, CreatedAt: now})
 		} else {
+			if sub.ChannelID != "" {
+				channel, err := h.repo.BusinessNotificationChannel(sub.ChannelID)
+				if err != nil || channel.Disabled || !slices.Contains(channel.Spaces, p.ID) {
+					workAbort(c, 409, "通知渠道不可用")
+					return
+				}
+			}
 			var input struct{ ID string }
 			if !workBind(c, &input) {
 				return
@@ -395,6 +423,8 @@ func (h *businessOutboundHandlers) deliverBusinessNotifications(ctx context.Cont
 		space, active := h.repo.Project(item.ProjectID)
 		key := outboundKey(sub.ProjectID, sub.Endpoint, sub.KeyID)
 		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			status, message = "skipped", "通知设置已删除"
 		case err == nil && item.RouteVersion != sub.RouteVersion:
 			status, message = "skipped", "通知渠道已变更"
 		case err == nil && (sub.Disabled || !active || space.BusinessFrozen || space.ArchivedAt != nil):
@@ -464,12 +494,26 @@ func (h *businessOutboundHandlers) channels(c *gin.Context) {
 	var req struct {
 		ID, Kind, Name string
 		Spaces         []string
-		Disabled       bool
+		Disabled       *bool
 		Credential     *business.ChannelCredential
 	}
 	if !workBind(c, &req) {
 		return
 	}
+	if c.FullPath() == workAPI+"/platform/notification-channels/check" {
+		duplicate, err := h.repo.BusinessChannelDuplicate(req.ID, req.Name)
+		if err != nil {
+			workError(c, err)
+			return
+		}
+		workDuplicateCheck(c, duplicate, repo.ErrBusinessChannelDuplicate)
+		return
+	}
+	if req.Disabled != nil {
+		workAbort(c, 400, "请在渠道列表启用或停用渠道")
+		return
+	}
+
 	if req.Credential != nil {
 		normalized := business.NormalizeChannelCredential(req.Kind, *req.Credential)
 		req.Credential = &normalized
@@ -504,8 +548,8 @@ func (h *businessOutboundHandlers) channels(c *gin.Context) {
 			return
 		}
 	}
-	channel := domain.BusinessNotificationChannel{ID: req.ID, Name: strings.TrimSpace(req.Name), Kind: req.Kind, Spaces: req.Spaces, Disabled: req.Disabled}
-	if err := h.repo.SaveBusinessNotificationChannel(channel, req.Credential, h.auditEvent(c, "", channel.ID, "notification.channel.save")); err != nil {
+	channel := domain.BusinessNotificationChannel{ID: req.ID, Name: strings.TrimSpace(req.Name), Kind: req.Kind, Spaces: req.Spaces}
+	if err := h.repo.SaveBusinessNotificationChannel(&channel, req.Credential, newChannel, h.auditEvent(c, "", channel.ID, "notification.channel.save")); err != nil {
 		if errors.Is(err, repo.ErrCredentialKeyMissing) {
 			workAbort(c, 503, "请先配置平台凭据加密密钥")
 			return
@@ -516,46 +560,33 @@ func (h *businessOutboundHandlers) channels(c *gin.Context) {
 	c.JSON(200, channel)
 }
 
-func (h *businessOutboundHandlers) channelRecipients(c *gin.Context) {
-	if !h.isPlatformAdmin(c.Request) {
-		workAbort(c, 403, "需要平台管理员权限")
+func (h *businessOutboundHandlers) channelStatus(c *gin.Context) {
+	if !h.workflow.requirePlatform(c) || !workInteractive(c) {
 		return
 	}
-	channel, err := h.repo.BusinessNotificationChannel(c.Param("channelId"))
-	if err != nil {
-		workError(c, err)
-		return
-	}
-	if !business.DirectChannel(channel.Kind) {
-		workAbort(c, 400, "仅私聊渠道使用成员绑定")
-		return
-	}
-	if c.Request.Method == http.MethodGet {
-		items, err := h.repo.BusinessChannelRecipients(channel.ID)
-		if err != nil {
+	if c.Request.Method == http.MethodDelete {
+		id := c.Param("channelId")
+		if err := h.repo.DeleteBusinessNotificationChannel(id, h.auditEvent(c, "", id, "notification.channel.delete")); err != nil {
 			workError(c, err)
 			return
 		}
-		c.JSON(200, items)
+		c.Status(204)
 		return
 	}
-	if !workInteractive(c) {
-		return
-	}
-	var req struct {
-		UserID     int64
-		ExternalID string
-	}
+	var req struct{ Disabled *bool }
 	if !workBind(c, &req) {
 		return
 	}
-	req.ExternalID = strings.TrimSpace(req.ExternalID)
-	if req.UserID <= 0 || (req.ExternalID != "" && (!h.repo.BusinessAccountEnabled(req.UserID) || !business.ValidChannelRecipient(channel.Kind, req.ExternalID))) {
-		workAbort(c, 400, "请检查成员和应用内用户编号")
+	if req.Disabled == nil {
+		workAbort(c, 400, "请选择渠道状态")
 		return
 	}
-	row := domain.BusinessNotificationRecipient{ChannelID: channel.ID, UserID: req.UserID, ExternalID: req.ExternalID}
-	if err := h.repo.SaveBusinessChannelRecipient(channel, row, h.auditEvent(c, "", channel.ID, "notification.recipient.save")); err != nil {
+	id := c.Param("channelId")
+	action := "notification.channel.enable"
+	if *req.Disabled {
+		action = "notification.channel.disable"
+	}
+	if err := h.repo.SetBusinessNotificationChannelStatus(id, *req.Disabled, h.auditEvent(c, "", id, action)); err != nil {
 		workError(c, err)
 		return
 	}
@@ -564,6 +595,9 @@ func (h *businessOutboundHandlers) channelRecipients(c *gin.Context) {
 
 func (h *businessOutboundHandlers) deliverChannel(ctx context.Context, client *http.Client, sub domain.BusinessSubscription, item domain.BusinessDelivery, space domain.Project, now time.Time) business.ChannelDelivery {
 	channel, err := h.repo.BusinessNotificationChannel(sub.ChannelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return business.ChannelDelivery{Status: "skipped", Reason: "通知渠道已删除"}
+	}
 	if err != nil || channel.Disabled || !slices.Contains(channel.Spaces, space.ID) {
 		return business.ChannelDelivery{Status: "failed", Reason: "渠道已停用或空间授权已撤回"}
 	}
@@ -585,6 +619,15 @@ func (h *businessOutboundHandlers) deliverChannel(ctx context.Context, client *h
 	if item.RunID != "" {
 		message.Text += "\n任务 " + item.RunID
 	}
+	routeCurrent := func() bool {
+		live, err := h.repo.BusinessNotificationChannel(channel.ID)
+		if err != nil || live.Disabled || live.Credential != channel.Credential || !slices.Contains(live.Spaces, space.ID) {
+			return false
+		}
+		current, subErr := h.repo.BusinessSubscription(space.ID, sub.ID)
+		return subErr == nil && !current.Disabled && current.RouteVersion == sub.RouteVersion
+	}
+	message.RecipientCurrent = routeCurrent
 	if business.DirectChannel(channel.Kind) {
 		userID := item.RecipientID
 		if item.RunID != "" {
@@ -604,35 +647,24 @@ func (h *businessOutboundHandlers) deliverChannel(ctx context.Context, client *h
 		if !space.HasWritableMember(userID) || !h.repo.BusinessAccountEnabled(userID) {
 			return business.ChannelDelivery{Status: "failed", Reason: "审批人已停用或没有空间权限"}
 		}
-		recipient, err := h.repo.BusinessChannelRecipient(channel.ID, userID)
-		if err != nil {
-			return business.ChannelDelivery{Status: "failed", Reason: "审批人尚未绑定此应用"}
+		contact, ok := h.notificationContact(userID)
+		if !ok || !contact.Available(channel.Kind) {
+			return business.ChannelDelivery{Status: "failed", Reason: "收件人缺少工作联系方式，请到平台成员设置"}
 		}
 		if message.URL == "" {
 			return business.ChannelDelivery{Status: "failed", Reason: "请配置可访问的应用地址"}
 		}
-		message.Recipient = recipient.ExternalID
+		message.Contact = contact
 		message.RecipientCurrent = func() bool {
 			if item.RunID != "" && h.currentNotificationApprover(item) != userID {
 				return false
 			}
 			p, found := h.repo.Project(space.ID)
-			if !found || p.BusinessFrozen || p.ArchivedAt != nil || !p.HasWritableMember(userID) || !h.repo.BusinessAccountEnabled(userID) {
+			if !found || p.BusinessFrozen || p.ArchivedAt != nil || !p.HasWritableMember(userID) {
 				return false
 			}
-			live, err := h.repo.BusinessNotificationChannel(channel.ID)
-			if err != nil || live.Disabled || live.Credential != channel.Credential || !slices.Contains(live.Spaces, space.ID) {
-				return false
-			}
-			binding, err := h.repo.BusinessChannelRecipient(channel.ID, userID)
-			if err != nil || binding.ExternalID != recipient.ExternalID {
-				return false
-			}
-			if sub.ID == "" {
-				return true
-			}
-			current, subErr := h.repo.BusinessSubscription(space.ID, sub.ID)
-			return subErr == nil && !current.Disabled && current.RouteVersion == sub.RouteVersion
+			liveContact, ok := h.notificationContact(userID)
+			return ok && liveContact == contact && routeCurrent()
 		}
 	}
 	return business.SendChannel(ctx, client, channel.Kind, cfg, message, now)
@@ -667,19 +699,22 @@ func (h *businessOutboundHandlers) currentNotificationApprover(item domain.Busin
 	return 0
 }
 
+func (h *businessOutboundHandlers) notificationContact(userID int64) (business.ChannelContact, bool) {
+	profile, err := h.repo.BusinessProfile(userID)
+	return business.ChannelContact{Email: profile.WorkEmail, Mobile: profile.WorkMobile}, err == nil && userID > 0 && !profile.Disabled
+}
+
 func (h *businessOutboundHandlers) testChannel(c *gin.Context) {
-	if !h.isPlatformAdmin(c.Request) {
-		workAbort(c, 403, "需要平台管理员权限")
+	if !h.workflow.requirePlatform(c) || !workInteractive(c) {
 		return
 	}
-	if !workInteractive(c) {
-		return
-	}
-	var req struct {
-		SpaceID string
-		UserID  int64
-	}
+	var req struct{ Text string }
 	if !workBind(c, &req) {
+		return
+	}
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" || len([]rune(req.Text)) > 500 {
+		workAbort(c, 400, "请输入 1 至 500 字的试发消息")
 		return
 	}
 	channel, err := h.repo.BusinessNotificationChannel(c.Param("channelId"))
@@ -687,25 +722,45 @@ func (h *businessOutboundHandlers) testChannel(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	space, ok := h.repo.Project(req.SpaceID)
-	if !ok || workState(space) != "active" || channel.Disabled || !slices.Contains(channel.Spaces, space.ID) {
-		workAbort(c, 400, "请选择渠道已授权的使用中空间")
+	if channel.Disabled {
+		workAbort(c, 409, "请先启用渠道")
 		return
 	}
-	if business.DirectChannel(channel.Kind) && (!space.HasWritableMember(req.UserID) || !h.repo.BusinessAccountEnabled(req.UserID)) {
-		workAbort(c, 400, "请选择该空间内可处理任务的成员")
+	if !business.DirectChannel(channel.Kind) && channel.Kind != business.DingTalkGroup {
+		workAbort(c, 400, "该渠道只支持群通知，请使用私聊渠道向自己试发")
 		return
 	}
-	now := time.Now().UTC()
-	result := h.deliverChannel(c.Request.Context(), outboundClient, domain.BusinessSubscription{ChannelID: channel.ID},
-		domain.BusinessDelivery{ID: uuid.NewString(), ProjectID: space.ID, Event: "subscription.test", RecipientID: req.UserID, CreatedAt: now}, space, now)
-	if result.Status == "pending" {
-		result.Status = "failed"
-	}
-	event := h.auditEvent(c, space.ID, channel.ID, "notification.channel.test")
+	actor := workActor(c).ID
+	result := h.sendChannelTest(c.Request.Context(), outboundClient, channel, actor, req.Text)
+	event := h.auditEvent(c, "", channel.ID, "notification.channel.test")
 	event.Detail = result.Status
 	if err := h.repo.RecordBusinessAudit(event); err != nil {
 		log.Printf("Luma Flow: could not record channel test audit")
 	}
 	c.JSON(200, gin.H{"status": result.Status, "code": result.Code, "reason": result.Reason})
+}
+
+func (h *businessOutboundHandlers) sendChannelTest(ctx context.Context, client *http.Client, channel domain.BusinessNotificationChannel, actor int64, text string) business.ChannelDelivery {
+	cfg, err := h.repo.BusinessChannelCredential(channel)
+	if err != nil {
+		return business.ChannelDelivery{Status: "failed", Reason: "无法读取渠道凭据"}
+	}
+	kind := channel.Kind
+	if kind == business.DingTalkGroup {
+		kind = business.DingTalkDirect
+	}
+	contact, ok := h.notificationContact(actor)
+	if !ok || !contact.Available(kind) {
+		return business.ChannelDelivery{Status: "failed", Reason: "请先在平台成员设置自己的工作联系方式"}
+	}
+	message := business.ChannelMessage{ID: uuid.NewString(), Text: text, Contact: contact, RecipientCurrent: func() bool {
+		live, err := h.repo.BusinessNotificationChannel(channel.ID)
+		current, active := h.notificationContact(actor)
+		return active && current == contact && err == nil && !live.Disabled && live.Credential == channel.Credential
+	}}
+	result := business.SendChannel(ctx, client, kind, cfg, message, time.Now().UTC())
+	if result.Status == "pending" {
+		result.Status = "failed"
+	}
+	return result
 }

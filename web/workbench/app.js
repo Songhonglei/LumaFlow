@@ -1,4 +1,4 @@
-import { request, e, path, button, icon, brandName, wordmark, status, time, empty, opt, field, revealContentTab, selectContentTab, verifyPasswordConfirmation } from "./components.js";
+import { request, e, path, button, icon, brandName, wordmark, status, time, empty, opt, field, revealContentTab, selectContentTab, verifyPasswordConfirmation, passwordVisibility } from "./components.js";
 import { blankFlow, addNode, editorBody, connectCanvas, types, flowProblems } from "./editor.js";
 import { outboundPage, newDeliverySearch, workflowExtraActions } from "./workflow-extras.js";
 import { channelsView, monitorView, operationsActions } from "./operations.js";
@@ -44,7 +44,7 @@ const listState = (view = currentReview()) => state.review[view] ||= {
   filters:{pageSize:"20"}, cursors:[""], result:null, error:"", loading:false,
 };
 const localFilters = key => state.localFilters[key] || {};
-const localFilterKey = view => view === "webhooks" ? "webhook" : view;
+const localFilterKey = (view,tab = state.triggerTab) => view === "webhooks" ? tab : view;
 const localFilterKeys = ["q","owner","role","status","scope","flow","assignee"];
 
 function reviewEndpoint(view) {
@@ -186,25 +186,15 @@ function loginView() {
         ${field("login-password", "密码", {
           required:true, type:"password",
           extra:`autocomplete="${signup ? "new-password" : "current-password"}" autocapitalize="none" autocorrect="off" spellcheck="false" ${signup ? 'minlength="10" maxlength="72"' : ""}`,
-          trailingAction:`<button type="button" class="button ghost password-visibility" aria-controls="login-password" aria-label="显示密码" title="显示密码">${icon("eye")}</button>`,
+          trailingAction:passwordVisibility("login-password"),
         })}
         ${signup ? field("login-password-confirm","确认密码",{type:"password",required:true,
-          extra:'autocomplete="new-password" minlength="10" maxlength="72"'}) : ""}
+          extra:'autocomplete="new-password" minlength="10" maxlength="72"',trailingAction:passwordVisibility("login-password-confirm")}) : ""}
         <button class="button primary" type="submit">${signup ? "创建账号" : "登录"}</button>
       </form>
       ${state.setup?.signupEnabled && !setup ? button(signup ? "返回登录" : "创建账号", "toggle-login", { kind:"text login-switch" }) : ""}
     </section></main>
   </div>`;
-  const password = app.querySelector("#login-password");
-  const visibility = app.querySelector(".password-visibility");
-  visibility.addEventListener("click", () => {
-    const show = password.type === "password";
-    password.type = show ? "text" : "password";
-    const label = show ? "隐藏密码" : "显示密码";
-    visibility.setAttribute("aria-label", label);
-    visibility.title = label;
-    visibility.innerHTML = icon(show ? "eye-off" : "eye");
-  });
 }
 
 function themeButton() {
@@ -350,7 +340,7 @@ function render() {
   if (state.view === "space-handover" && managesSpace()) return layout(spaceHandoverView(state.space,state.approvals,heading,localFilters("space-handover")));
   if (state.view === "space-audit" && managesSpace()) return layout(auditPage(false));
   if (state.view === "outbound" && managesSpace()) return layout(outboundPage(state,heading,activeSpace()));
-  if (state.view === "platform-channels" && state.user.platformAdmin) return layout(channelsView(state,heading));
+  if (state.view === "platform-channels" && state.user.platformAdmin) return layout(channelsView(state,heading,localFilters("platform-channels")));
   if (state.view === "platform-monitor" || state.view === "space-monitor") return layout(monitorView(state,heading));
   if (state.view === "resources" && canDesign() && state.resources) return layout(resourcesPage());
   if (state.view === "inbox" || state.view === "runs") return layout(queryPage());
@@ -391,24 +381,50 @@ function startButton() {
   return canStart() && launchFlows().length ? button("发起任务","start",{kind:"primary",glyph:"plus"}) : "";
 }
 
+function workbenchColumns(workbench) {
+  const fields = new Map();
+  const selected = [];
+  for (const key of workbench?.columns || ["updatedAt"]) {
+    if (!key.startsWith("field:")) { selected.push(key); continue; }
+    const [,first,scoped] = key.split(":");
+    const matches = Object.entries(workbench.columnFields || {}).flatMap(([flowId,items]) =>
+      items.filter(field => scoped ? flowId === first && field.key === scoped : field.key === first)
+        .map(field => ({...field,flowId})));
+    if (!matches.length) continue;
+    const sameMeaning = matches.every(item => item.label === matches[0].label && item.type === matches[0].type);
+    if (!scoped && sameMeaning) fields.set(key,{label:matches[0].label,matches});
+    else for (const match of matches) {
+      fields.set("field:" + match.flowId + ":" + match.key,{
+        label:match.label + " · " + workbench.flowNames[match.flowId],matches:[match],
+      });
+    }
+    selected.push(...(!scoped && sameMeaning ? [key] : matches.map(item => "field:" + item.flowId + ":" + item.key)));
+  }
+  return {fields,extra:[...new Set(selected)]};
+}
+
+function workbenchFieldValue(run, column) {
+  const field = column?.matches.find(item => item.flowId === run.flowId);
+  if (!field || run.summaryLabels?.[field.key] !== field.label ||
+      (run.summaryTypes?.[field.key] && run.summaryTypes[field.key] !== field.type)) return "—";
+  return run.summary?.[field.key] ?? "—";
+}
+
 function runTable(runs, emptyTitle, tableName, {history = false, pending = false, aggregate = false, workbench = null} = {}) {
   if (!runs.length) return empty(emptyTitle);
-  const extra = workbench?.columns || ["updatedAt"];
+  const {fields,extra} = workbenchColumns(workbench);
   const columns = [...new Set(["name","status",...(aggregate ? ["project"] : []),
     ...(aggregate || pending ? ["originator","handler"] : []),...(pending ? ["waiting"] : []),...(history ? ["source"] : []),...extra,"actions"])];
   const header = { name:"任务", status:"状态", actions:"操作", source:"来源", originator:"发起人",
     handler:"当前处理人", waiting:"已等待", project:"空间", ...columnNames };
-  for (const key of extra.filter(id => id.startsWith("field:"))) {
-    const fieldKey = key.slice(6);
-    header[key] = runs.find(run => run.summaryLabels?.[fieldKey])?.summaryLabels?.[fieldKey] || fieldKey;
-  }
+  for (const [key,column] of fields) header[key] = column.label;
   const cells = (run, key) => {
     const handlers = (run.currentHandlers || []).map(person => personName(person)).join("、") || "—";
     if (key === "name") {
       const values = extra.filter(id => id !== "source" && id !== "waiting").map(id => [
         header[id], id === "app" ? state.apps.find(item => item.id === run.appId)?.name || "—" :
           id === "updatedAt" ? time(run.updatedAt || run.createdAt) :
-          id === "version" ? run.version ? "v" + run.version : "试跑" : run.summary?.[id.slice(6)] ?? "—",
+          id === "version" ? run.version ? "v" + run.version : "试跑" : workbenchFieldValue(run,fields.get(id)),
       ]);
       if (history) values.unshift(["来源",sourceLabels[runSource(run)]]);
       if (pending || aggregate) values.unshift(["当前处理人",handlers]);
@@ -428,7 +444,7 @@ function runTable(runs, emptyTitle, tableName, {history = false, pending = false
     if (key === "handler") content = e(handlers);
     if (key === "project") content = e(run.projectName || "—");
     if (key === "waiting") content = e(waitTime(run.pendingSince));
-    if (key.startsWith("field:")) content = e(run.summary?.[key.slice(6)] ?? "—");
+    if (key.startsWith("field:")) content = e(workbenchFieldValue(run,fields.get(key)));
     if (key === "actions") {
       const canResubmit = pending && run.isOwner && run.status === "needs_input" &&
         state.spaces.some(space => space.id === run.projectId && space.state === "active");
@@ -456,8 +472,8 @@ function homePage() {
     <button type="button" class="shortcut" data-action="start-quick" data-id="${e(flow.id)}" aria-label="发起 ${e(flow.name)}">
       ${icon("flow")}<span class="shortcut-name" title="${e(flow.name)}">${e(flow.name)}</span>${icon("right")}
     </button></li>`).join("");
-  const entryPanel = canStart() ? `<section class="panel home-shortcuts" aria-label="快捷入口">${panelHead("快捷入口")}
-    ${entries ? `<ul class="shortcut-list">${entries}</ul>` : empty("暂无可发起流程")}</section>` : "";
+  const entryPanel = canStart() ? `<section class="panel home-shortcuts" aria-label="快捷入口">${panelHead("快捷入口",flows.length > 4 ? button("查看全部","start",{kind:"text",extra:`aria-label="查看全部 ${flows.length} 个流程"`}) : "")}
+    ${entries ? `<ul class="shortcut-list" aria-label="最近使用的流程" tabindex="0">${entries}</ul>` : empty("暂无可发起流程")}</section>` : "";
   return `<header class="page-head home-title"><h1>工作台</h1>${picker}</header>
   <div class="workgrid${entryPanel ? "" : " single"}">
     <div class="home-tasks">
@@ -483,7 +499,7 @@ function flowsPage() {
       <td data-secondary>${e(flow.ownerName || "待分配")}</td>
       <td><span class="status" data-status="${stateLabel === "published" ? "succeeded" : "pending"}">${flowStates[stateLabel]}</span></td>
       <td data-secondary>${version}</td><td data-secondary>${e(time(flow.updatedAt,true))}</td>
-      <td><div class="row">${activeSpace() ? button("编辑","edit-flow",{id:flow.id,kind:"text"}) : ""}${button("事项","flow-runs",{id:flow.id,kind:"text"})}${button("导出模板","export-template",{id:flow.id,kind:"text"})}</div></td></tr>`;
+      <td><div class="row">${activeSpace() ? button("编辑","edit-flow",{id:flow.id,kind:"text"}) : ""}${button("查看任务","flow-runs",{id:flow.id,kind:"text"})}${button("导出模板","export-template",{id:flow.id,kind:"text"})}</div></td></tr>`;
   }).join("");
   return heading("流程", "", activeSpace() ? `<div class="row">${button("从模板创建","template-flow")}${button("导入模板","import-template")}${button("新建","new-flow",{kind:"primary",glyph:"plus"})}</div>` : "") +
     `<section class="panel">${localFilterBar("flows",filters,"搜索流程",[
@@ -527,7 +543,10 @@ function scheduleFrequency(cron = "") {
 }
 
 function schedulePanel() {
-  const rows = state.schedules.map(schedule => {
+  const filters = localFilters("schedule");
+  const rows = state.schedules.filter(item => matchesFilter(filters,[item.name,item.flowName],{
+    status:item.disabled ? "disabled" : "enabled",
+  })).map(schedule => {
     const frequency = scheduleFrequency(schedule.cron);
     const next = schedule.disabled ? "—" : scheduleTime(schedule.nextAt,schedule.timeZone);
     const version = schedule.flowName + " · v" + schedule.version;
@@ -542,7 +561,7 @@ function schedulePanel() {
   return `<section class="panel member-list" role="region" aria-label="定时触发列表" tabindex="0">${rows ?
     `<table class="webhook-table"><thead><tr><th scope="col">名称</th><th scope="col" data-secondary>流程版本</th><th scope="col" data-secondary>频率</th><th scope="col" data-secondary>时区</th>
     <th scope="col" data-secondary>下次执行</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table>` :
-    empty("还没有定时触发")}</section>`;
+    empty(filterEmpty(filters,"还没有定时触发"))}</section>`;
 }
 
 function showScheduleDetail(id) {
@@ -678,7 +697,9 @@ function webhooksPage() {
   const published = state.flows.some(flow => flow.version > 0);
   const tabs = [
     {id:"webhook",label:"Webhook",createLabel:"新建 Webhook",content:webhookPanel()},
-    {id:"schedule",label:"定时触发",createLabel:"新建定时触发",content:schedulePanel()},
+    {id:"schedule",label:"定时触发",createLabel:"新建定时触发",content:localFilterBar("schedule",localFilters("schedule"),"搜索定时触发",[
+      ["status","状态",[["enabled","已启用"],["disabled","已停用"]],"全部状态"],
+    ],"schedule-")+schedulePanel()},
   ];
   return heading("触发器") + `<section class="panel tabbed-panel trigger-panels">
     <div class="content-tabs trigger-tabs" role="tablist" aria-label="触发方式">
@@ -894,11 +915,13 @@ function chooseFlowTemplate() {
 }
 
 function appsPage() {
-  const rows = state.apps.map(item => `<li class="start-item"><span class="tile-icon">${icon("apps")}</span>
+  const filters = localFilters("apps");
+  const rows = state.apps.filter(item => matchesFilter(filters,[item.name])).map(item => `<li class="start-item"><span class="tile-icon">${icon("apps")}</span>
     <div><h3>${e(item.name)}</h3><p class="muted">${e(item.description || `${item.flows?.length || 0} 条流程`)}</p></div>
     ${activeSpace() ? button("编辑","edit-app",{id:item.id,kind:"text",glyph:"right"}) : ""}</li>`).join("");
   return heading("工作台配置", "", activeSpace() ? button("新建","new-app",{kind:"primary",glyph:"plus"}) : "") +
-    `<section class="panel">${rows ? `<ul class="start-list">${rows}</ul>` : empty("还没有工作台")}</section>`;
+    `<section class="panel">${localFilterBar("apps",filters,"搜索工作台")}
+      ${rows ? `<ul class="start-list">${rows}</ul>` : empty(filterEmpty(filters,"还没有工作台"))}</section>`;
 }
 
 function resourcesPage() {
@@ -925,6 +948,7 @@ function detailTabs(records, info, decisions) {
 
 function selectDetailTab(selected) {
   state.runDetailTab = selected.dataset.tab;
+  writeRoute(true);
   for (const tab of selected.parentElement.querySelectorAll('[role="tab"]')) {
     const active = tab === selected;
     tab.setAttribute("aria-selected",String(active));
@@ -1029,14 +1053,14 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blo
   item.className = resourceForm ? "dialog resource-dialog" : "dialog";
   item.setAttribute("aria-labelledby","dialog-title");
   item.innerHTML = `<div class="panel-head"><h2 id="dialog-title">${e(title)}</h2><button type="button" class="button ghost" aria-label="关闭">${icon("close")}</button></div>
-    <form method="post">${resourceForm ? '<div class="dialog-fields">' : ""}<div class="dialog-error" role="alert"></div>${markup}${resourceForm ? "</div>" : ""}<div class="row end"><button type="button" class="button secondary" data-close>取消</button><button class="button primary" type="submit">${e(submitLabel)}</button></div></form>`;
+    <form method="post">${resourceForm ? '<div class="dialog-fields">' : ""}<div class="dialog-error" role="alert"></div>${markup}${resourceForm ? "</div>" : ""}${onSubmit ? `<div class="row end"><button type="button" class="button secondary" data-close>取消</button><button class="button primary" type="submit">${e(submitLabel)}</button></div>` : ""}</form>`;
   document.body.append(item);
   const form = item.querySelector("form");
   const submit = form.querySelector('[type="submit"]');
   const closeButtons = item.querySelectorAll('button[type="button"][aria-label="关闭"], [data-close]');
   closeButtons.forEach(button => button.addEventListener("click",() => item.close()));
   if (blockDismissWhileSubmitting) item.addEventListener("cancel",event => {
-    if (submit.disabled) event.preventDefault();
+    if (submit?.disabled) event.preventDefault();
   });
   item.addEventListener("close",() => {
     item.remove();
@@ -1045,6 +1069,7 @@ function dialog(title, markup, submitLabel, onSubmit, {resourceForm = false, blo
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (!submit) return;
     submit.disabled = true;
     if (pendingLabel) submit.textContent = pendingLabel;
     if (blockDismissWhileSubmitting) closeButtons.forEach(button => { button.disabled = true; });
@@ -1197,12 +1222,12 @@ async function refreshLists() {
   if (canDesign()) state.flows = (await request("/flows" + spaceParams())) ?? [];
 }
 
-async function showRun(id, source = state.view, submission = null) {
+async function showRun(id, source = state.view, submission = null, tab = "records") {
   const run = await request("/runs/" + path(id));
   if (submission && (state.view !== "submission" || state.submission !== submission)) return;
   if (["runs","inbox"].includes(source) && run.projectId && run.projectId !== state.space?.id) await loadSpace(run.projectId);
   if (source !== "detail") state.runBack = source;
-  if (submission || source !== "detail" || state.run?.id !== run.id) state.runDetailTab = "records";
+  if (submission || source !== "detail" || state.run?.id !== run.id) state.runDetailTab = tab;
   if (state.run?.id !== run.id || state.run?.attempt !== run.attempt) state.runNode = "";
   state.run = run;
   state.submission = null;
@@ -1211,6 +1236,15 @@ async function showRun(id, source = state.view, submission = null) {
   } else if (submission) {
     frame("detail",{push:false});
   } else render();
+  if (source !== "detail" || submission) requestAnimationFrame(() => {
+    if (state.view !== "detail" || state.run?.id !== id) return;
+    const canvas = document.getElementById("run-canvas");
+    const node = canvas?.querySelector("[aria-pressed=true]");
+    if (!node || canvas.scrollWidth <= canvas.clientWidth) return;
+    const outer = canvas.getBoundingClientRect();
+    const selected = node.getBoundingClientRect();
+    canvas.scrollLeft += selected.left + selected.width / 2 - (outer.left + outer.width / 2);
+  });
 }
 
 function drawConnections() {
@@ -1238,6 +1272,10 @@ compactViewport.addEventListener("change",() => {
 
 const routes = new Set(["home","inbox","runs","flows","editor","detail","apps","webhooks","resources","members",
   "space-settings","space-handover","space-audit","platform-users","platform-spaces","platform-resources","platform-audit","notifications","profile","outbound","platform-channels","platform-monitor","space-monitor"]);
+const deliveryFilterKeys = ["channelId","flowName","status","start","end","pageSize"];
+const monitorFilterKeys = ["spaceId","flowName","kind","severity","status","from","until"];
+const routeFilters = (params,keys) => Object.fromEntries(keys.filter(key => params.has("filter-" + key))
+  .map(key => [key,params.get("filter-" + key)]));
 let restoringRoute = false;
 history.scrollRestoration = "manual";
 
@@ -1265,6 +1303,17 @@ function writeRoute(replace = false, from = "") {
   }
   if (state.view === "webhooks" && state.triggerTab !== "webhook") params.set("tab",state.triggerTab);
   if (["resources","platform-resources"].includes(state.view) && state.resourceTab !== Object.keys(resourceKinds)[0]) params.set("tab",state.resourceTab);
+  let operationFilters;
+  if (state.view === "outbound" && state.outboundTab === "deliveries") {
+    params.set("tab","deliveries");
+    operationFilters = state.deliverySearch?.filters;
+  }
+  if (state.view.endsWith("-monitor")) {
+    if (state.monitorTab !== "alerts") params.set("tab",state.monitorTab);
+    if (state.monitorTab !== "rules") operationFilters = state.monitorFilters;
+  }
+  if (state.view === "detail" && state.runDetailTab !== "records") params.set("tab",state.runDetailTab);
+  for (const [key,value] of Object.entries(operationFilters || {})) if (value) params.set("filter-" + key,value);
   const page = reviewViews.includes(currentReview()) ? listState() : null;
   if (page) {
     for (const [key,value] of Object.entries(page.filters)) if (value) params.set(key,value);
@@ -1274,7 +1323,9 @@ function writeRoute(replace = false, from = "") {
   const hash = "#" + state.view + (params.size ? "?" + params : "");
   const current = history.state;
   const same = hash === location.hash;
-  const data = {route:hash,cursors:page?.cursors,from:from || (same ? current?.from : ""),scroll:0,tableScroll:0};
+  const previousSource = state.view === "detail" && (replace || same) && current?.route?.startsWith("#detail")
+    ? current.from : "";
+  const data = {route:hash,cursors:page?.cursors,from:from || previousSource,scroll:0,tableScroll:0};
   if (replace || same) history.replaceState(data,"",hash);
   else {
     if (current?.route === location.hash) history.replaceState({...current,scroll:scrollY,tableScroll:app.querySelector(".list,.member-list")?.scrollTop || 0},"");
@@ -1304,9 +1355,12 @@ async function restoreRoute({view, params, saved}) {
     }
     const filters = {};
     for (const key of localFilterKeys) if (params.has("list-" + key)) filters[key] = params.get("list-" + key);
-    state.localFilters[localFilterKey(view)] = filters;
     if (view === "webhooks") state.triggerTab = params.get("tab") === "schedule" ? "schedule" : "webhook";
-    if (view === "detail" && params.has("id")) await showRun(params.get("id"),saved?.from || "home");
+    state.localFilters[localFilterKey(view)] = filters;
+    if (view === "detail" && params.has("id")) {
+      const tab = params.get("tab");
+      await showRun(params.get("id"),saved?.from || "home",null,["application","decisions"].includes(tab) ? tab : "records");
+    }
     else if (view === "editor" && params.has("id")) {
       await navigateTo("flows");
       await actions["edit-flow"](params.get("id"));
@@ -1315,6 +1369,11 @@ async function restoreRoute({view, params, saved}) {
       await navigateTo(view);
       if (view.endsWith("-monitor") && params.has("alert")) await actions["monitor-alert"](params.get("alert"));
       const tab = params.get("tab");
+      if (view === "outbound" && tab === "deliveries") await actions["outbound-restore"](routeFilters(params,deliveryFilterKeys));
+      if (view.endsWith("-monitor")) {
+        const filters = routeFilters(params,monitorFilterKeys);
+        if (tab || Object.keys(filters).length) await actions["monitor-restore"]({tab,filters});
+      }
       if (["resources","platform-resources"].includes(view) && Object.hasOwn(resourceKinds,tab)) {
         state.resourceTab = tab;
         render();
@@ -1422,11 +1481,20 @@ function appDialog(existing = {}) {
   const choices = () => {
     const ids = new FormData(form).getAll("flow");
     const columns = new Map(Object.entries(columnNames));
+    const legacy = new Map();
     for (const flow of flows.filter(flow => ids.includes(flow.id))) {
       for (const field of flow.publishedFields || []) {
-        if (!["document","attachment"].includes(field.type)) columns.set("field:" + field.key,field.label);
+        if (["document","attachment"].includes(field.type)) continue;
+        columns.set("field:" + flow.id + ":" + field.key,field.label + " · " + (flow.publishedName || flow.name));
+        const key = "field:" + field.key;
+        if (selected.has(key)) {
+          const labels = legacy.get(key) || new Set();
+          labels.add(field.label);
+          legacy.set(key,labels);
+        }
       }
     }
+    for (const [key,labels] of legacy) columns.set(key,[...labels].join(" / ") + "（原配置）");
     return columns;
   };
   const controls = form.querySelector("[data-app-columns]");
@@ -1744,15 +1812,18 @@ async function navigateTo(id) {
       next.outboundTab = "settings";
       next.deliverySearch = newDeliverySearch();
     }
-    if (id === "platform-channels") [next.channels,next.platformSpaces,next.platformUsers] = await Promise.all([
-      request("/platform/notification-channels"),request("/platform/spaces"),request("/platform/users"),
+    if (id === "platform-channels") [next.channels,next.platformSpaces] = await Promise.all([
+      request("/platform/notification-channels"),request("/platform/spaces"),
     ]);
     if (id === "platform-monitor" || id === "space-monitor") {
       const monitor = id === "platform-monitor" ? "/platform/monitor" : base + "/monitor";
-      [next.monitor,next.monitorRules,next.monitorSpaces] = await Promise.all([
-        request(monitor + "?kind=runtime"),request(monitor + "/rules"),id === "platform-monitor" ? request("/platform/spaces") : state.spaces,
+      [next.monitor,next.monitorSpaces] = await Promise.all([
+        request(monitor + "?kind=runtime"),id === "platform-monitor" ? request("/platform/spaces") : state.spaces,
       ]);
+      next.monitorTab = "alerts";
+      next.monitorRules = null;
       next.monitorFilters = {kind:"runtime"};
+      next.monitorTabFilters = {};
       next.monitorCursors = [""];
     }
     if (id === "resources") {
@@ -1828,13 +1899,6 @@ async function changeReview(update, reveal = false) {
 const actions = {
   ...governanceActions({state,dialog,render,notice:setNotice,refreshSpaces:refreshGovernanceSpaces,login,saveDraft}),
   "copy-receipt": (_,element) => copyText(element.dataset.receipt,"编号"),
-  "reveal-password": (_,element) => {
-    const input = document.getElementById(element.getAttribute("aria-controls"));
-    const visible = input.type === "password";
-    input.type = visible ? "text" : "password";
-    element.textContent = visible ? "隐藏密码" : "显示密码";
-    element.setAttribute("aria-pressed",String(visible));
-  },
   "copy-run-link": () => copyText(location.href,"链接"),
   "toggle-review-advanced": (_,control) => {
     const open = control.getAttribute("aria-expanded") !== "true";
@@ -1934,6 +1998,7 @@ const actions = {
     const scroll = document.getElementById("run-canvas")?.scrollLeft;
     state.runNode = id;
     state.runDetailTab = "records";
+    writeRoute(true);
     state.results.openPrevious = "";
     state.results.expandedDescription = "";
     render();
@@ -1947,7 +2012,7 @@ const actions = {
       return frame("editor");
     }
     if (history.state?.from && history.length > 1) return history.back();
-    return actions.navigate(["home","runs","inbox","notifications","webhooks","space-handover"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
+    return actions.navigate(["home","runs","inbox","notifications","webhooks","space-handover","outbound"].includes(state.runBack) ? state.runBack : (state.run.isOwner ? "runs" : "inbox"));
   },
   "new-space": () => dialog("新建工作空间",field("new-space-name","空间名称",{required:true}),"创建",form => saveBeforeLeaving(async () => {
     const source = state.view;
@@ -1962,8 +2027,8 @@ const actions = {
     if (await refreshNewFlowCatalog(projectID)) openFlowEditor(blankFlow(projectID));
   },
   "template-flow": chooseFlowTemplate,
-  ...workflowExtraActions({state,dialog,render,notice:setNotice,openFlowEditor,refreshNewFlowCatalog}),
-  ...operationsActions({state,dialog,render,notice:setNotice}),
+  ...workflowExtraActions({state,dialog,render,notice:setNotice,openFlowEditor,refreshNewFlowCatalog,writeRoute}),
+  ...operationsActions({state,dialog,render,notice:setNotice,writeRoute}),
   "new-schedule": newSchedule,
   "schedule-detail": showScheduleDetail,
   "schedule-status": changeScheduleStatus,
@@ -2100,8 +2165,21 @@ const actions = {
     render();
   },
   "remove-node": () => {
-    state.draft.nodes = state.draft.nodes.filter(node => node.id !== state.selected).map(node => ({...node, after:node.after?.filter(id => id !== state.selected)}));
-    state.selected = state.draft.nodes.at(-1)?.id || ""; render();
+    const draft = state.draft;
+    const node = draft?.nodes.find(item => item.id === state.selected);
+    if (!node) return;
+    const panel = dialog("移除节点",`<p>移除「${e(node.name)}」会同时断开与它相连的连线。</p>`,"移除",() => {
+      if (state.draft !== draft || state.view !== "editor") return;
+      draft.nodes = draft.nodes.filter(item => item.id !== node.id)
+        .map(item => ({...item, after:item.after?.filter(id => id !== node.id)}));
+      state.selected = draft.nodes.at(-1)?.id || "";
+      render();
+      panel.addEventListener("close",() => {
+        const target = app.querySelector(".node[aria-pressed=true]") || app.querySelector(".toolbox button");
+        target?.focus();
+      },{once:true});
+      loadSubflowConfig().catch(error => setNotice("",error.message));
+    });
   },
   "add-map": () => {
     const node = state.draft.nodes.find(item => item.id === state.selected);
@@ -2172,6 +2250,7 @@ app.addEventListener("keydown", event => {
   if (list.classList.contains("detail-tabs")) selectDetailTab(tabs[next]);
   else if (list.classList.contains("resource-tabs")) activateResourceTab(tabs[next]);
   else if (list.classList.contains("trigger-tabs")) activateTriggerTab(tabs[next]);
+  else if (list.classList.contains("monitor-tabs")) actions["monitor-tab"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
   else if (list.classList.contains("outbound-tabs")) actions["outbound-tab"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
   else if (list.classList.contains("home-tabs")) actions["home-tab"](tabs[next].dataset.id).catch(error => setNotice("",error.message));
 });
@@ -2207,7 +2286,7 @@ app.addEventListener("click", async event => {
 app.addEventListener("submit", async event => {
   if (event.target.matches("[data-monitor-filters]")) {
     event.preventDefault();
-    try { await actions["monitor-filter"](new FormData(event.target)); }
+    try { await actions["monitor-filter"](event.target); }
     catch (error) { setNotice("",error.message); }
     return;
   }
@@ -2271,37 +2350,138 @@ app.addEventListener("submit", async event => {
 
 const validSubflowQuery = value => [...value.trim()].length >= 2;
 
-async function searchSubflows(form) {
+function closeSubflowOptions(form, restore = false) {
   const input = form.elements["subflow-search"];
-  const query = input.value.trim();
-  if (!validSubflowQuery(query) || form.getAttribute("aria-busy") === "true") return;
-  const draft = state.draft;
-  const selected = state.selected;
-  const submit = form.querySelector('[type="submit"]');
-  const status = document.getElementById("subflow-search-status");
-  const select = document.getElementById("node-subflow");
-  form.setAttribute("aria-busy","true");
-  submit.disabled = true;
-  status.textContent = "搜索中…";
-  try {
-    const scope = draft.id ? "?flowId=" + path(draft.id) : "";
-    const catalog = await request("/spaces/" + path(draft.projectId) + "/catalog" + scope);
-    if (!form.isConnected || state.draft !== draft || state.selected !== selected || input.value.trim() !== query) return;
-    const options = (catalog.subflows || []).filter(item =>
-      item.active && item.flowId !== draft.id && item.flowName.toLowerCase().includes(query.toLowerCase()));
-    state.catalog.subflows = catalog.subflows || [];
-    select.innerHTML = opt("","请选择子流程","") + options.map(item => opt(item.id,item.flowName,"")).join("");
-    select.disabled = !options.length;
-    status.textContent = options.length ? `找到 ${options.length} 个流程` : "没有匹配的子流程";
-    if (options.length) select.focus();
-  } catch (error) {
-    if (form.isConnected && input.value.trim() === query) status.textContent = error.message;
-  } finally {
-    form.removeAttribute("aria-busy");
-    submit.disabled = !validSubflowQuery(input.value);
+  form.querySelector("#subflow-options").hidden = true;
+  input.setAttribute("aria-expanded","false");
+  input.removeAttribute("aria-activedescendant");
+  if (restore) {
+    input.value = form.dataset.selectedName;
+    form.querySelector("[role=status]").textContent = "";
+    form.querySelector("[type=submit]").disabled = form.getAttribute("aria-busy") === "true";
   }
 }
 
+async function searchSubflows(form) {
+  const input = form.elements["subflow-search"];
+  const query = input.value.trim();
+  if (form.getAttribute("aria-busy") === "true") return;
+  const status = form.querySelector("[role=status]");
+  if (!validSubflowQuery(query)) {
+    closeSubflowOptions(form);
+    status.textContent = "输入至少 2 个字符后再搜索。";
+    input.focus({preventScroll:true});
+    return;
+  }
+  const draft = state.draft;
+  const selected = state.selected;
+  const submit = form.querySelector('[type="submit"]');
+  const list = form.querySelector("#subflow-options");
+  closeSubflowOptions(form);
+  input.focus({preventScroll:true});
+  form.setAttribute("aria-busy","true");
+  submit.disabled = true;
+  status.textContent = "搜索中…";
+  const current = () => form.isConnected && state.draft === draft && state.selected === selected &&
+    input.value.trim() === query && form.contains(document.activeElement);
+  try {
+    const scope = draft.id ? "?flowId=" + path(draft.id) : "";
+    const catalog = await request("/spaces/" + path(draft.projectId) + "/catalog" + scope);
+    if (!current()) return;
+    const options = (catalog.subflows || []).filter(item =>
+      item.active && item.flowId !== draft.id && item.flowName.toLowerCase().includes(query.toLowerCase()));
+    state.catalog.subflows = catalog.subflows || [];
+    list.innerHTML = options.map((item,index) => `<li id="subflow-option-${index}" role="option"
+      aria-selected="false" data-release="${e(item.id)}">${e(item.flowName)}</li>`).join("");
+    list.hidden = !options.length;
+    input.setAttribute("aria-expanded",String(options.length > 0));
+    const picker = list.parentElement;
+    const bounds = picker.getBoundingClientRect();
+    const viewportBottom = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : innerHeight;
+    picker.toggleAttribute("data-open-above",viewportBottom - bounds.bottom < list.offsetHeight + 8 && bounds.top > list.offsetHeight + 8);
+    status.textContent = options.length ? `找到 ${options.length} 个流程` : "没有匹配的子流程";
+  } catch (error) {
+    if (current()) status.textContent = error.message;
+  } finally {
+    form.removeAttribute("aria-busy");
+    submit.disabled = false;
+  }
+}
+
+async function chooseSubflow(form, id) {
+  if (form.getAttribute("aria-busy") === "true") return;
+  const draft = state.draft;
+  const node = draft?.nodes.find(item => item.id === state.selected);
+  const target = state.catalog.subflows?.find(item => item.id === id);
+  if (node?.type !== "subflow" || !target?.active || target.flowId === draft.id) return;
+  const input = form.elements["subflow-search"];
+  const status = form.querySelector("[role=status]");
+  closeSubflowOptions(form);
+  input.focus({preventScroll:true});
+  form.setAttribute("aria-busy","true");
+  status.textContent = "正在读取子流程…";
+  try {
+    const details = state.catalog.subflowDetails?.[id] ||
+      await request("/spaces/" + path(draft.projectId) + "/subflows/" + path(id));
+    if (!form.isConnected || state.draft !== draft || state.selected !== node.id) return;
+    const previous = node.config;
+    const previousFlow = state.catalog.subflows?.find(item => item.id === previous)?.flowId;
+    node.config = id;
+    if (previousFlow !== target.flowId) {
+      node.mapping = {};
+      node.constants = {};
+      node.outputs = {};
+    }
+    (state.catalog.subflowDetails ||= {})[id] = details;
+    await loadSubflowConfig(input.id,previous);
+  } catch (error) {
+    if (form.isConnected) status.textContent = error.message;
+  } finally {
+    form.removeAttribute("aria-busy");
+    form.querySelector("[type=submit]").disabled = false;
+  }
+}
+
+app.addEventListener("keydown", event => {
+  const input = event.target;
+  if (input.id !== "subflow-search" || event.isComposing) return;
+  const form = input.form;
+  const list = form.querySelector("#subflow-options");
+  const options = list.hidden ? [] : [...list.children];
+  const active = options.findIndex(item => item.id === input.getAttribute("aria-activedescendant"));
+  if (event.key === "Tab") {
+    closeSubflowOptions(form,true);
+  } else if (event.key === "Escape" && (!list.hidden || input.value !== form.dataset.selectedName)) {
+    event.preventDefault();
+    closeSubflowOptions(form,true);
+  } else if (event.key === "Enter" && active >= 0) {
+    event.preventDefault();
+    chooseSubflow(form,options[active].dataset.release);
+  } else if (["ArrowDown","ArrowUp"].includes(event.key) && validSubflowQuery(input.value)) {
+    event.preventDefault();
+    if (!options.length) {
+      searchSubflows(form);
+      return;
+    }
+    const next = event.key === "ArrowDown" ? (active + 1) % options.length :
+      active <= 0 ? options.length - 1 : active - 1;
+    options.forEach((item,index) => item.setAttribute("aria-selected",String(next === index)));
+    input.setAttribute("aria-activedescendant",options[next].id);
+    options[next].scrollIntoView({block:"nearest"});
+  }
+});
+document.addEventListener("pointerdown",event => {
+  const form = app.querySelector("#subflow-search-form");
+  if (!form) return;
+  if (!form.contains(event.target)) closeSubflowOptions(form,true);
+  else if (event.pointerType === "mouse" && event.target.closest("#subflow-options [role=option], .subflow-search-button")) {
+    event.preventDefault();
+  }
+});
+app.addEventListener("click",event => {
+  const entry = event.target.closest("#subflow-options [role=option]");
+  if (entry) chooseSubflow(entry.closest("form"),entry.dataset.release);
+});
 async function loadSubflowConfig(focus = "", previous = "") {
   const draft = state.draft;
   const node = draft?.nodes.find(item => item.id === state.selected);
@@ -2337,6 +2517,7 @@ async function loadSubflowConfig(focus = "", previous = "") {
 const nodeProps = {"node-name":"name","node-config":"config","node-assignee":"assignee","node-prompt":"prompt","node-field":"field","node-equals":"equals","node-route":"route"};
 app.addEventListener("input", event => {
   const element = event.target;
+  if (element.matches('[data-monitor-filters] input[type="date"]')) actions["monitor-date-edited"](element.form);
   if (element.form?.matches("[data-review-filter]")) element.form.dataset.edited = "";
   if (element.matches('[data-review-filter] input[type="date"]')) {
     const error = element.form.querySelector(".list-filter-error");
@@ -2354,9 +2535,9 @@ app.addEventListener("input", event => {
   }
   if (element.id === "flow-name") state.draft.name = element.value;
   if (element.id === "subflow-search") {
-    element.form.querySelector('[type="submit"]').disabled = !validSubflowQuery(element.value) || element.form.getAttribute("aria-busy") === "true";
-    document.getElementById("node-subflow").disabled = true;
-    document.getElementById("subflow-search-status").textContent = "";
+    element.form.querySelector('[type="submit"]').disabled = element.form.getAttribute("aria-busy") === "true";
+    closeSubflowOptions(element.form);
+    element.form.querySelector("[role=status]").textContent = "";
   }
   if (element.dataset.fieldIndex !== undefined) {
     const item = state.draft.fields[Number(element.dataset.fieldIndex)];
@@ -2394,20 +2575,6 @@ app.addEventListener("change", async event => {
       }
       const node = state.draft.nodes.find(item => item.id === state.selected);
       if (!node) return;
-      if (element.id === "node-subflow") {
-        const target = state.catalog.subflows?.find(item => item.id === element.value);
-        if (!target?.active || target.flowId === state.draft.id) return;
-        const previous = node.config;
-        const child = id => state.catalog.subflows?.find(item => item.id === id)?.flowId;
-        node.config = element.value;
-        if (!node.config || child(previous) !== child(node.config)) {
-          node.mapping = {};
-          node.constants = {};
-          node.outputs = {};
-        }
-        if (node.config) await loadSubflowConfig("subflow-search",previous);
-        else render();
-      }
       if (element.dataset.childInput) {
         const key = element.dataset.childInput;
         node.constants ||= {};

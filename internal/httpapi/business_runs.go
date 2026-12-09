@@ -693,15 +693,16 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 	if run.WebhookID != "" {
 		out["webhookId"] = run.WebhookID
 	}
-	summary, summaryLabels := map[string]any{}, map[string]string{}
+	summary, summaryLabels, summaryTypes := map[string]any{}, map[string]string{}, map[string]string{}
 	for _, field := range release.Definition.Fields {
 		if field.Type == "attachment" || field.Type == "document" {
 			continue
 		}
 		summary[field.Key] = run.Input[field.Key]
 		summaryLabels[field.Key] = field.Label
+		summaryTypes[field.Key] = field.Type
 	}
-	out["summary"], out["summaryLabels"] = summary, summaryLabels
+	out["summary"], out["summaryLabels"], out["summaryTypes"] = summary, summaryLabels, summaryTypes
 	if !detail {
 		return out
 	}

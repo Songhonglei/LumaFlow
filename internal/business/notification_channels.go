@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	DingTalkGroup = "dingtalk_group"
-	FeishuGroup   = "feishu_group"
-	WeComGroup    = "wecom_group"
-	FeishuDirect  = "feishu_direct"
-	WeComDirect   = "wecom_direct"
+	DingTalkDirect = "dingtalk_direct"
+	DingTalkGroup  = "dingtalk_group"
+	FeishuGroup    = "feishu_group"
+	WeComGroup     = "wecom_group"
+	FeishuDirect   = "feishu_direct"
+	WeComDirect    = "wecom_direct"
 )
 
 // ChannelCredential is encrypted as a unit. Webhooks store the key portion
@@ -33,9 +34,11 @@ type ChannelCredential struct {
 
 var channelIdentifier = regexp.MustCompile(`^[a-zA-Z0-9_.=+/-]{1,256}$`)
 
-func DirectChannel(kind string) bool { return kind == FeishuDirect || kind == WeComDirect }
+func DirectChannel(kind string) bool {
+	return kind == FeishuDirect || kind == WeComDirect || kind == DingTalkDirect
+}
 
-func ValidChannelRecipient(kind, value string) bool {
+func validChannelRecipient(kind, value string) bool {
 	return channelIdentifier.MatchString(value) && (kind != FeishuDirect || strings.HasPrefix(value, "ou_"))
 }
 
@@ -80,6 +83,8 @@ func ValidChannel(kind string, cfg ChannelCredential) bool {
 	case DingTalkGroup:
 		return channelIdentifier.MatchString(cfg.AppID) && cfg.Secret != "" &&
 			channelIdentifier.MatchString(cfg.RobotCode) && channelIdentifier.MatchString(cfg.Target)
+	case DingTalkDirect:
+		return channelIdentifier.MatchString(cfg.AppID) && cfg.Secret != "" && channelIdentifier.MatchString(cfg.RobotCode)
 	case FeishuDirect:
 		return strings.HasPrefix(cfg.AppID, "cli_") && channelIdentifier.MatchString(cfg.AppID) && cfg.Secret != ""
 	case WeComDirect:
@@ -90,9 +95,21 @@ func ValidChannel(kind string, cfg ChannelCredential) bool {
 	}
 }
 
+type ChannelContact struct {
+	Email, Mobile string
+}
+
+func (c ChannelContact) Available(kind string) bool {
+	if kind == DingTalkDirect {
+		return c.Mobile != ""
+	}
+	return c.Email != ""
+}
+
 type ChannelMessage struct {
-	ID, Title, Text, URL, Recipient string
-	RecipientCurrent                func() bool
+	ID, Title, Text, URL string
+	Contact              ChannelContact
+	RecipientCurrent     func() bool
 }
 
 type ChannelDelivery struct {
@@ -169,9 +186,63 @@ func feishuCard(message ChannelMessage) map[string]any {
 	return map[string]any{"header": map[string]any{"title": map[string]string{"tag": "plain_text", "content": message.Title}}, "elements": contents}
 }
 
+func resolveChannelRecipient(ctx context.Context, client *http.Client, kind, token string, contact ChannelContact) (string, ChannelDelivery) {
+	var reply map[string]json.RawMessage
+	var result ChannelDelivery
+	var recipient, code string
+	withToken := "?" + url.Values{"access_token": {token}}.Encode()
+	switch kind {
+	case FeishuDirect:
+		reply, result = channelRequest(ctx, client, http.MethodPost,
+			"https://open.feishu.cn/open-apis/contact/v3/users/batch_get_id?user_id_type=open_id",
+			"Authorization", "Bearer "+token, map[string]any{"emails": []string{contact.Email}, "include_resigned": false})
+		code = channelResponseCode(reply, "code")
+		var data struct {
+			Users []struct {
+				ID     string `json:"user_id"`
+				Email  string `json:"email"`
+				Status struct {
+					Resigned bool `json:"is_resigned"`
+					Frozen   bool `json:"is_frozen"`
+					Exited   bool `json:"is_exited"`
+				} `json:"status"`
+			} `json:"user_list"`
+		}
+		if json.Unmarshal(reply["data"], &data) == nil && len(data.Users) == 1 {
+			row := data.Users[0]
+			if strings.EqualFold(row.Email, contact.Email) && !row.Status.Resigned && !row.Status.Frozen && !row.Status.Exited {
+				recipient = row.ID
+			}
+		}
+	case WeComDirect:
+		reply, result = channelRequest(ctx, client, http.MethodPost,
+			"https://qyapi.weixin.qq.com/cgi-bin/user/get_userid_by_email"+withToken, "", "",
+			map[string]any{"email": contact.Email, "email_type": 1})
+		code, recipient = channelResponseCode(reply, "errcode"), channelText(reply, "userid")
+	case DingTalkDirect:
+		reply, result = channelRequest(ctx, client, http.MethodPost,
+			"https://oapi.dingtalk.com/topapi/v2/user/getbymobile"+withToken, "", "", map[string]string{"mobile": contact.Mobile})
+		code = channelResponseCode(reply, "errcode")
+		var data map[string]json.RawMessage
+		if json.Unmarshal(reply["result"], &data) == nil {
+			recipient = channelText(data, "userid")
+		}
+	}
+	if result.Status == "unknown" || result.Status == "pending" || code == "45009" || code == "11232" || code == "99991400" {
+		return "", ChannelDelivery{Code: result.Code, Status: "pending", Reason: "暂时无法查询应用通讯录"}
+	}
+	if result.Status != "" || code != "0" || !validChannelRecipient(kind, recipient) {
+		return "", channelFailed(result.Code, "应用通讯录未能确认收件人，请检查工作联系方式和应用权限")
+	}
+	return recipient, ChannelDelivery{}
+}
+
 func SendChannel(ctx context.Context, client *http.Client, kind string, cfg ChannelCredential, message ChannelMessage, now time.Time) ChannelDelivery {
-	if !ValidChannel(kind, cfg) || (DirectChannel(kind) && !ValidChannelRecipient(kind, message.Recipient)) {
-		return channelFailed(0, "渠道配置或成员绑定无效")
+	if !ValidChannel(kind, cfg) {
+		return channelFailed(0, "渠道配置无效")
+	}
+	if DirectChannel(kind) && !message.Contact.Available(kind) {
+		return channelFailed(0, "收件人缺少工作联系方式，请到平台成员设置")
 	}
 	var endpoint, header, token, codeField string
 	var body map[string]any
@@ -196,9 +267,18 @@ func SendChannel(ctx context.Context, client *http.Client, kind string, cfg Chan
 		if result.Status != "" || channelResponseCode(reply, "code") != "0" || token == "" {
 			return channelAuthResult(result)
 		}
+		recipient, result := resolveChannelRecipient(ctx, client, kind, token, message.Contact)
+		if result.Status != "" {
+			return result
+		}
 		endpoint, header, token, codeField = "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id", "Authorization", "Bearer "+token, "code"
-		card, _ := json.Marshal(feishuCard(message))
-		body = map[string]any{"receive_id": message.Recipient, "msg_type": "interactive", "content": string(card), "uuid": message.ID}
+		msgType := "interactive"
+		content, _ := json.Marshal(feishuCard(message))
+		if message.URL == "" {
+			msgType = "text"
+			content, _ = json.Marshal(map[string]string{"text": message.Text})
+		}
+		body = map[string]any{"receive_id": recipient, "msg_type": msgType, "content": string(content), "uuid": message.ID}
 	case WeComDirect:
 		query := url.Values{"corpid": {cfg.AppID}, "corpsecret": {cfg.Secret}}.Encode()
 		reply, result := channelRequest(ctx, client, http.MethodGet, "https://qyapi.weixin.qq.com/cgi-bin/gettoken?"+query, "", "", nil)
@@ -206,25 +286,43 @@ func SendChannel(ctx context.Context, client *http.Client, kind string, cfg Chan
 		if result.Status != "" || channelResponseCode(reply, "errcode") != "0" || token == "" {
 			return channelAuthResult(result)
 		}
-		if message.URL == "" {
-			return channelFailed(0, "请配置可访问的应用地址")
+		recipient, result := resolveChannelRecipient(ctx, client, kind, token, message.Contact)
+		if result.Status != "" {
+			return result
 		}
 		endpoint, codeField = "https://qyapi.weixin.qq.com/cgi-bin/message/send?"+url.Values{"access_token": {token}}.Encode(), "errcode"
 		agent, _ := strconv.Atoi(cfg.Target)
-		body = map[string]any{"touser": message.Recipient, "agentid": agent, "msgtype": "textcard", "enable_duplicate_check": 1,
-			"textcard": map[string]string{"title": message.Title, "description": html.EscapeString(message.Text), "url": message.URL, "btntxt": "查看详情"}}
-	case DingTalkGroup:
+		body = map[string]any{"touser": recipient, "agentid": agent, "enable_duplicate_check": 1}
+		if message.URL == "" {
+			body["msgtype"], body["text"] = "text", map[string]string{"content": message.Text}
+		} else {
+			body["msgtype"], body["textcard"] = "textcard", map[string]string{
+				"title": message.Title, "description": html.EscapeString(message.Text), "url": message.URL, "btntxt": "查看详情",
+			}
+		}
+	case DingTalkGroup, DingTalkDirect:
 		reply, result := channelRequest(ctx, client, http.MethodPost, "https://api.dingtalk.com/v1.0/oauth2/accessToken", "", "", map[string]string{"appKey": cfg.AppID, "appSecret": cfg.Secret})
 		token = channelText(reply, "accessToken")
 		if result.Status != "" || token == "" {
 			return channelAuthResult(result)
 		}
-		endpoint, header = "https://api.dingtalk.com/v1.0/robot/groupMessages/send", "x-acs-dingtalk-access-token"
-		content, _ := json.Marshal(map[string]string{"content": message.Title + "\n" + linkText})
-		body = map[string]any{"robotCode": cfg.RobotCode, "openConversationId": cfg.Target, "msgKey": "sampleText", "msgParam": string(content)}
+		header, codeField = "x-acs-dingtalk-access-token", "code"
+		content, _ := json.Marshal(map[string]string{"content": strings.TrimSpace(message.Title + "\n" + linkText)})
+		body = map[string]any{"robotCode": cfg.RobotCode, "msgKey": "sampleText", "msgParam": string(content)}
+		if kind == DingTalkDirect {
+			recipient, result := resolveChannelRecipient(ctx, client, kind, token, message.Contact)
+			if result.Status != "" {
+				return result
+			}
+			endpoint = "https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend"
+			body["userIds"] = []string{recipient}
+		} else {
+			endpoint = "https://api.dingtalk.com/v1.0/robot/groupMessages/send"
+			body["openConversationId"] = cfg.Target
+		}
 	}
 	if message.RecipientCurrent != nil && !message.RecipientCurrent() {
-		return ChannelDelivery{Status: "skipped", Reason: "审批指派、成员绑定或渠道权限已变化"}
+		return ChannelDelivery{Status: "skipped", Reason: "审批指派、工作联系方式或渠道权限已变化"}
 	}
 	reply, result := channelRequest(ctx, client, http.MethodPost, endpoint, header, token, body)
 	if result.Status != "" {
@@ -234,7 +332,18 @@ func SendChannel(ctx context.Context, client *http.Client, kind string, cfg Chan
 	if kind == FeishuGroup && code == "" {
 		code = channelResponseCode(reply, "StatusCode")
 	}
-	if kind == DingTalkGroup && channelText(reply, "processQueryKey") != "" {
+	if kind == DingTalkDirect {
+		var throttled, invalid []string
+		_ = json.Unmarshal(reply["flowControlledStaffIdList"], &throttled)
+		_ = json.Unmarshal(reply["invalidStaffIdList"], &invalid)
+		if len(throttled) > 0 {
+			return ChannelDelivery{Code: result.Code, Status: "pending", Reason: "平台限流"}
+		}
+		if len(invalid) > 0 {
+			return channelFailed(result.Code, "钉钉未接受收件人，请检查机器人可见范围")
+		}
+	}
+	if (kind == DingTalkGroup || kind == DingTalkDirect) && code == "" && channelText(reply, "processQueryKey") != "" {
 		code = "0"
 	}
 	if code == "" {
@@ -243,7 +352,7 @@ func SendChannel(ctx context.Context, client *http.Client, kind string, cfg Chan
 	if code == "45009" || code == "11232" || code == "230020" {
 		return ChannelDelivery{Code: result.Code, Status: "pending", Reason: "平台限流"}
 	}
-	if code != "0" || channelText(reply, "invaliduser") != "" {
+	if code != "0" || (channelText(reply, "invaliduser") != "" || channelText(reply, "unlicenseduser") != "") {
 		return channelFailed(result.Code, "平台拒绝投递，请检查权限、可见范围与目标")
 	}
 	return ChannelDelivery{Code: result.Code, Status: "sent"}

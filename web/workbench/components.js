@@ -44,6 +44,7 @@ const paths = {
   sidebar:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
   chevron:'<path d="m7 10 5 5 5-5"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   search:'<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
   settings:'<path d="M5 5v14m7-14v14m7-14v14M3 9h4m3 6h4m3-7h4"/>',
   shield:'<path d="M12 3 5 6v5c0 4 2.5 7.3 7 10 4.5-2.7 7-6 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
@@ -112,10 +113,10 @@ export const time = (value, full = false) => value && !value.startsWith("0001") 
 export const empty = (title, help = "") => `<div class="empty"><strong>${e(title)}</strong>${help ? `<p>${e(help)}</p>` : ""}</div>`;
 export const opt = (value, text, chosen) => `<option value="${e(value)}" ${String(value) === String(chosen) ? "selected" : ""}>${e(text)}</option>`;
 
-export function field(id, label, { value = "", type = "text", required = false, options, help = "", extra = "", hideLabel = false, trailingAction = "" } = {}) {
+export function field(id, label, { value = "", type = "text", required = false, options, help = "", extra = "", hideLabel = false, trailingAction = "", name: fieldName = id } = {}) {
   const name = e(id);
   const helpId = name + "-help";
-  const attr = `id="${name}" name="${name}" aria-invalid="false" data-error="${name}-error" ${help ? `aria-describedby="${helpId}"` : ""} ${required ? "required" : ""} ${extra}`;
+  const attr = `id="${name}" name="${e(fieldName)}" aria-invalid="false" data-error="${name}-error" ${help ? `aria-describedby="${helpId}"` : ""} ${required ? "required" : ""} ${extra}`;
   const control = options ? `<select ${attr}>${options}</select>` : type === "textarea" ?
     `<textarea ${attr}>${e(value)}</textarea>` : `<input ${attr} type="${type}" ${type === "file" ? "" : `value="${e(value)}"`}>`;
   const content = trailingAction ? `<div class="field-with-action">${control}${trailingAction}</div>` : control;
@@ -137,9 +138,66 @@ for (const name of ["blur", "invalid", "input", "change"]) {
 }
 
 
+export const passwordVisibility = id => `<button type="button" class="button ghost password-visibility"
+  aria-controls="${e(id)}" aria-label="显示密码" title="显示密码">${icon("eye")}</button>`;
+
+document.addEventListener("click",event => {
+  const control = event.target.closest?.(".password-visibility");
+  if (!control) return;
+  const input = document.getElementById(control.getAttribute("aria-controls"));
+  if (!input || control.closest("form") !== input.form) return;
+  const visible = input.type === "password";
+  input.type = visible ? "text" : "password";
+  const label = visible ? "隐藏密码" : "显示密码";
+  control.setAttribute("aria-label",label);
+  control.title = label;
+  control.innerHTML = icon(visible ? "eye-off" : "eye");
+});
+
 export function verifyPasswordConfirmation(form, fieldName, confirmName) {
   const confirm = form.elements[confirmName];
   if (form.elements[fieldName].value === confirm.value) return;
   confirm.focus();
   throw new Error("两次输入的密码不一致");
+}
+
+export const duplicateMessage = '<p class="config-conflict" data-config-conflict role="status" hidden></p>';
+export const duplicateFieldMessage = (id, field = "") => `<p id="${e(id)}" class="config-conflict"
+  data-config-conflict="${e(field)}" role="status" hidden></p>`;
+
+export function bindDuplicateCheck(panel, url, selector, values) {
+  const form = panel.querySelector("form");
+  const spots = form.querySelectorAll("[data-config-conflict]");
+  let ticket = 0, timer;
+  function show(result = {}) {
+    for (const spot of spots) {
+      const key = spot.dataset.configConflict;
+      const message = (key ? result.conflicts?.[key] : result.message) || "";
+      spot.hidden = !message;
+      spot.textContent = message;
+    }
+  }
+  async function check() {
+    clearTimeout(timer);
+    const next = ++ticket;
+    const body = values(form);
+    if (!body) { show(); return true; }
+    const result = await request(url,"POST",body);
+    if (!panel.open || next !== ticket) return false;
+    show(result);
+    return !result.duplicate;
+  }
+  function schedule(event) {
+    if (!event.target.matches(selector)) return;
+    show();
+    ticket++;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      check().catch(() => { /* Saving checks again and displays any request error. */ });
+    },180);
+  }
+  form.addEventListener("input",schedule);
+  form.addEventListener("change",schedule);
+  panel.addEventListener("close",() => { clearTimeout(timer); ticket++; },{once:true});
+  return check;
 }

@@ -72,27 +72,67 @@ paths:
       responses:
         '200': {description: Saved channel without credentials}
         '403': {$ref: '#/components/responses/Problem'}
+  /platform/notification-channels/check:
+    post:
+      operationId: checkNotificationChannelDuplicate
+      security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties: {id: {type: string}, name: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/DuplicateCheck'}
+  /platform/notification-channels/{channelId}:
+    parameters:
+      - {name: channelId, in: path, required: true, schema: {type: string}}
+    delete:
+      operationId: deleteDisabledNotificationChannel
+      security: [{browserSession: []}]
+      responses:
+        '204': {description: Disabled channel soft-deleted. Historical deliveries remain queryable.}
+        '409': {$ref: '#/components/responses/Problem'}
   /platform/notification-channels/{channelId}/test:
     parameters:
       - {name: channelId, in: path, required: true, schema: {type: string}}
     post:
       operationId: testNotificationChannel
       security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 500}
       responses:
-        '200': {description: Provider test result for a synthetic notification}
+        '200': {description: Provider test result for a message sent privately to the acting platform administrator}
+        '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
-  /platform/notification-channels/{channelId}/recipients:
+        '409': {$ref: '#/components/responses/Problem'}
+  /platform/notification-channels/{channelId}/status:
     parameters:
       - {name: channelId, in: path, required: true, schema: {type: string}}
-    get:
-      operationId: listNotificationRecipients
-      responses:
-        '200': {description: Application user bindings for one private channel}
-    put:
-      operationId: saveNotificationRecipient
+    post:
+      operationId: setNotificationChannelStatus
       security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disabled]
+              properties:
+                disabled: {type: boolean}
       responses:
-        '204': {description: Recipient binding saved or removed}
+        '204': {description: Channel enabled or disabled}
+        '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/notification-channels:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -129,13 +169,83 @@ paths:
   /platform/monitor/rules:
     get:
       operationId: listPlatformMonitorRules
+      parameters:
+        - {name: page, in: query, schema: {type: integer, default: 1, minimum: 1, maximum: 100000}}
       responses:
-        '200': {description: Default rules and applicable overrides}
+        '200':
+          description: Platform defaults followed by applicable overrides, 30 rules per page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, defaults, page, hasNext]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MonitorRule'}}
+                  defaults: {type: array, items: {$ref: '#/components/schemas/MonitorRule'}}
+                  page: {type: integer}
+                  hasNext: {type: boolean}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createPlatformMonitorRule
+      security: [{browserSession: []}]
+      responses:
+        '201': {description: Rule for all spaces, one space or one flow created by a platform administrator}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
     put:
       operationId: savePlatformMonitorRule
       security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MonitorRuleWrite'}
       responses:
-        '200': {description: Rule saved}
+        '200': {description: Rule scope, type and threshold saved. Enablement is preserved.}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteDisabledMonitorRule
+      security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MonitorRuleKey'}
+      responses:
+        '204': {description: Disabled rule soft-deleted}
+        '409': {$ref: '#/components/responses/Problem'}
+  /platform/monitor/rules/check:
+    post:
+      operationId: checkMonitorRuleDuplicate
+      security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MonitorRuleWrite'}
+      responses:
+        '200': {$ref: '#/components/responses/DuplicateCheck'}
+  /platform/monitor/rules/status:
+    post:
+      operationId: setPlatformMonitorRuleStatus
+      security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, enabled]
+              properties:
+                spaceId: {type: string}
+                flowId: {type: string}
+                kind: {type: string, enum: [stalled, approval_overdue, approval_apply, idle]}
+                enabled: {type: boolean}
+      responses:
+        '204': {description: Rule enabled or disabled without changing its threshold}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/monitor:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -163,19 +273,22 @@ paths:
       operationId: updateSpaceMonitorAlert
       security: [{browserSession: []}]
       responses:
-        '204': {description: Alert acknowledged, snoozed or resolved}
+        '204': {description: Alert acknowledged, snoozed or resolved by a platform administrator}
+        '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/monitor/rules:
     parameters:
       - $ref: '#/components/parameters/spacePath'
     get:
       operationId: listSpaceMonitorRules
       responses:
-        '200': {description: Default rules and applicable overrides}
+        '200': {description: Default rules and applicable overrides for a platform administrator}
+        '403': {$ref: '#/components/responses/Problem'}
     put:
       operationId: saveSpaceMonitorRule
       security: [{browserSession: []}]
       responses:
-        '200': {description: Rule saved}
+        '200': {description: Rule threshold saved by a platform administrator}
+        '403': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/outbound:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -204,6 +317,19 @@ paths:
               schema: {$ref: '#/components/schemas/OutboundSubscription'}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/outbound/check:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    post:
+      operationId: checkOutboundSubscriptionDuplicate
+      security: [{browserSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OutboundSubscription'}
+      responses:
+        '200': {$ref: '#/components/responses/DuplicateCheck'}
   /spaces/{spaceId}/outbound/deliveries:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -212,6 +338,7 @@ paths:
       parameters:
         - {name: channelId, in: query, schema: {type: string}, description: Use a channel ID or webhook for signed webhooks.}
         - {name: flowName, in: query, schema: {type: string}, description: Match part of the flow name.}
+        - {name: status, in: query, schema: {type: string, enum: [pending, sending, sent, failed, unknown, skipped]}}
         - {name: subscriptionId, in: query, schema: {type: string}}
         - {name: before, in: query, schema: {type: string}, description: Use the next cursor from the previous page.}
         - $ref: '#/components/parameters/from'
@@ -241,6 +368,12 @@ paths:
               schema: {$ref: '#/components/schemas/OutboundSubscription'}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deletePausedOutboundSubscription
+      security: [{browserSession: []}]
+      responses:
+        '204': {description: Paused notification setting soft-deleted. Historical deliveries remain queryable.}
+        '409': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/outbound/{subscriptionId}/deliveries:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -920,6 +1053,22 @@ components:
       scheme: bearer
       description: Scoped Webhook credential, returned once on creation
   responses:
+    DuplicateCheck:
+      description: Whether a non-deleted configuration conflicts with the proposed settings
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [duplicate, message]
+            properties:
+              duplicate: {type: boolean}
+              message: {type: string}
+              conflicts:
+                type: object
+                description: Present for notification settings. Each property is included only when that field conflicts.
+                properties:
+                  name: {type: string}
+                  delivery: {type: string}
     Audit:
       description: Audit history in descending event order
       content:
@@ -948,6 +1097,30 @@ components:
             properties:
               error: {type: string}
   schemas:
+    MonitorRuleKey:
+      type: object
+      required: [kind]
+      properties:
+        spaceId: {type: string, description: An empty value applies to all spaces.}
+        flowId: {type: string, description: Optional flow within the selected space.}
+        kind: {type: string, enum: [stalled, approval_overdue, approval_apply, idle]}
+    MonitorRuleWrite:
+      allOf:
+        - $ref: '#/components/schemas/MonitorRuleKey'
+        - type: object
+          properties:
+            previous: {$ref: '#/components/schemas/MonitorRuleKey'}
+            minutes: {type: integer, minimum: 1, maximum: 1051200}
+    MonitorRule:
+      type: object
+      required: [spaceId, flowId, kind, minutes, enabled]
+      properties:
+        spaceId: {type: string}
+        flowId: {type: string}
+        flowName: {type: string}
+        kind: {type: string, enum: [stalled, approval_overdue, approval_apply, idle]}
+        minutes: {type: integer, minimum: 1, maximum: 1051200}
+        enabled: {type: boolean}
     AuditEvent:
       type: object
       properties:
@@ -962,6 +1135,7 @@ components:
             account: {type: string}
         action: {type: string}
         target: {type: string}
+        targetName: {type: string, description: Resolved display name when available. The raw target identifier is retained.}
         detail: {type: string}
 
     OutboundSubscription:

@@ -52,6 +52,17 @@ func (r *UsersRepo) SaveBusinessProfile(profile domain.BusinessUserProfile, acto
 	})
 }
 
+func (r *UsersRepo) SaveBusinessDirectoryContact(id, actor int64, email, mobile string) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := upsert(tx, "business_user_profiles", map[string]any{
+			"user_id": id, "work_email": email, "work_mobile": mobile,
+		}); err != nil {
+			return err
+		}
+		return tx.Create(&domain.BusinessAuditEvent{ActorID: actor, Target: strconv.FormatInt(id, 10), Action: "user.directory"}).Error
+	})
+}
+
 func (r *UsersRepo) HasLocalPassword(id int64) bool {
 	var count int64
 	return r.DB.Model(&localAccountRow{}).Where("user_id = ?", id).Count(&count).Error == nil && count > 0

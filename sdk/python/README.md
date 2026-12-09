@@ -1,6 +1,6 @@
 # Luma Flow Python SDK
 
-Connect Python services to a self-hosted Luma Flow instance. The first alpha
+Connect Python services to a self-hosted Luma Flow instance. The SDK
 supports Python 3.11 and later and uses only the Python standard library at runtime.
 It requires a Luma Flow server with the `/api/work/v1` business API and Webhook
 support. The SDK uses published workflow versions.
@@ -15,6 +15,9 @@ From the Luma Flow repository root:
 ```sh
 python3 -m pip install ./sdk/python
 ```
+
+The 0.3.0 build installs the `lumaflow` CLI. Run `lumaflow --help` to see the
+commands. Use a scoped Agent token for the CLI. [CLI and Agent guide](https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-python.md#cli-与-agent)
 
 ## Submit and read a task
 

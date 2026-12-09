@@ -68,6 +68,10 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 		group.GET(prefix+"/rules", h.monitorHandlers.rules)
 		group.PUT(prefix+"/rules", h.monitorHandlers.rules)
 	}
+	group.POST("/platform/monitor/rules", h.monitorHandlers.rules)
+	group.POST("/platform/monitor/rules/status", h.monitorHandlers.ruleStatus)
+	group.POST("/platform/monitor/rules/check", h.monitorHandlers.rules)
+	group.DELETE("/platform/monitor/rules", h.monitorHandlers.ruleStatus)
 	group.GET("/spaces/:id/members", h.members)
 	group.GET("/spaces/:id/member-candidates", h.memberCandidates)
 	group.GET("/spaces/joinable", h.joinableSpaces)
@@ -96,12 +100,15 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.GET("/spaces/:id/resources", h.resources)
 	group.GET("/platform/notification-channels", h.outboundHandlers.channels)
 	group.POST("/platform/notification-channels", h.outboundHandlers.channels)
+	group.POST("/platform/notification-channels/check", h.outboundHandlers.channels)
+	group.DELETE("/platform/notification-channels/:channelId", h.outboundHandlers.channelStatus)
 	group.POST("/platform/notification-channels/:channelId/test", h.outboundHandlers.testChannel)
-	group.GET("/platform/notification-channels/:channelId/recipients", h.outboundHandlers.channelRecipients)
-	group.PUT("/platform/notification-channels/:channelId/recipients", h.outboundHandlers.channelRecipients)
+	group.POST("/platform/notification-channels/:channelId/status", h.outboundHandlers.channelStatus)
 	group.GET("/spaces/:id/notification-channels", h.outboundHandlers.channels)
 	group.GET("/spaces/:id/outbound", h.outboundHandlers.outbound)
 	group.POST("/spaces/:id/outbound", h.outboundHandlers.outbound)
+	group.POST("/spaces/:id/outbound/check", h.outboundHandlers.outbound)
+	group.DELETE("/spaces/:id/outbound/:subscriptionId", h.outboundHandlers.outbound)
 	group.PUT("/spaces/:id/outbound/:subscriptionId", h.outboundHandlers.outbound)
 	group.GET("/spaces/:id/outbound/deliveries", h.outboundHandlers.outboundDeliveries)
 	group.GET("/spaces/:id/outbound/:subscriptionId/:action", h.outboundHandlers.outboundAction)
@@ -204,7 +211,16 @@ func workAbort(c *gin.Context, code int, message string) {
 	c.AbortWithStatusJSON(code, gin.H{"error": message})
 }
 
+func workDuplicateCheck(c *gin.Context, duplicate bool, reason error) {
+	message := ""
+	if duplicate {
+		message = reason.Error()
+	}
+	c.JSON(200, gin.H{"duplicate": duplicate, "message": message})
+}
+
 func workError(c *gin.Context, err error) {
+	var subscriptionConflict repo.BusinessSubscriptionConflict
 	log.Printf("Luma Flow operation failed: %T", err)
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
@@ -213,7 +229,11 @@ func workError(c *gin.Context, err error) {
 		workAbort(c, 410, err.Error())
 	case errors.Is(err, repo.ErrBusinessWebhookKey):
 		workAbort(c, 401, err.Error())
-	case errors.Is(err, repo.ErrBusinessRevision), errors.Is(err, repo.ErrBusinessResource):
+	case errors.As(err, &subscriptionConflict):
+		c.AbortWithStatusJSON(409, gin.H{"error": subscriptionConflict.Error(), "conflicts": subscriptionConflict.Messages()})
+	case errors.Is(err, repo.ErrBusinessRevision), errors.Is(err, repo.ErrBusinessResource),
+		errors.Is(err, repo.ErrBusinessRuleDuplicate), errors.Is(err, repo.ErrBusinessDeleteEnabled),
+		errors.Is(err, repo.ErrBusinessChannelDuplicate), errors.Is(err, repo.ErrBusinessSubscriptionDuplicate):
 		workAbort(c, 409, err.Error())
 	default:
 		workAbort(c, 500, "操作未完成，请重试")
@@ -569,27 +589,39 @@ func (h *businessWorkflowHandlers) apps(c *gin.Context) {
 		workError(c, err)
 		return
 	}
+	type columnField struct {
+		Key   string `json:"key"`
+		Label string `json:"label"`
+		Type  string `json:"type"`
+	}
 	type workApp struct {
 		domain.BusinessApp
-		FlowNames map[string]string `json:"flowNames"`
+		FlowNames    map[string]string        `json:"flowNames"`
+		ColumnFields map[string][]columnField `json:"columnFields"`
 	}
 	items := make([]workApp, 0, len(apps))
-	names := map[string]string{}
+	releases := map[string]domain.BusinessFlow{}
 	for _, app := range apps {
-		item := workApp{app, map[string]string{}}
+		item := workApp{app, map[string]string{}, map[string][]columnField{}}
 		for _, id := range app.Flows {
-			name, found := names[id]
+			definition, found := releases[id]
 			if !found {
 				flow, err := h.repo.BusinessFlow(id)
 				if err == nil && flow.ProjectID == p.ID && flow.Version > 0 {
 					if release, err := h.repo.BusinessRelease(workReleaseID(id, flow.Version)); err == nil {
-						name = release.Definition.Name
+						definition = release.Definition
 					}
 				}
-				names[id] = name
+				releases[id] = definition
 			}
-			if name != "" {
-				item.FlowNames[id] = name
+			if definition.Name == "" {
+				continue
+			}
+			item.FlowNames[id] = definition.Name
+			for _, field := range definition.Fields {
+				if field.Type != "attachment" && field.Type != "document" {
+					item.ColumnFields[id] = append(item.ColumnFields[id], columnField{field.Key, field.Label, field.Type})
+				}
 			}
 		}
 		items = append(items, item)
@@ -646,6 +678,7 @@ func (h *businessWorkflowHandlers) saveApp(c *gin.Context) {
 		for _, field := range release.Definition.Fields {
 			if field.Type != "attachment" && field.Type != "document" {
 				availableColumns["field:"+field.Key] = true
+				availableColumns["field:"+id+":"+field.Key] = true
 			}
 		}
 	}

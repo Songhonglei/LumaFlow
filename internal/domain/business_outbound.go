@@ -3,17 +3,20 @@ package domain
 import "time"
 
 type BusinessSubscription struct {
-	ID           string    `json:"id" gorm:"size:36;primaryKey"`
-	ProjectID    string    `json:"-" gorm:"size:64;index;not null"`
-	Name         string    `json:"name" gorm:"size:160;not null"`
-	ChannelID    string    `json:"channelId,omitempty" gorm:"size:36;index"`
-	RouteVersion int       `json:"-" gorm:"not null;default:0"`
-	Endpoint     string    `json:"endpoint,omitempty" gorm:"type:text;not null"`
-	KeyID        string    `json:"keyId,omitempty" gorm:"size:100;not null"`
-	FlowID       string    `json:"flowId,omitempty" gorm:"size:64;not null"`
-	Events       []string  `json:"events" gorm:"serializer:json;type:text;not null"`
-	Disabled     bool      `json:"disabled"`
-	CreatedAt    time.Time `json:"createdAt"`
+	ID           string     `json:"id" gorm:"size:36;primaryKey"`
+	ProjectID    string     `json:"-" gorm:"size:64;index;not null"`
+	Name         string     `json:"name" gorm:"size:160;not null"`
+	ChannelID    string     `json:"channelId,omitempty" gorm:"size:36;index"`
+	RouteVersion int        `json:"-" gorm:"not null;default:0"`
+	Endpoint     string     `json:"endpoint,omitempty" gorm:"type:text;not null"`
+	KeyID        string     `json:"keyId,omitempty" gorm:"size:100;not null"`
+	FlowID       string     `json:"flowId,omitempty" gorm:"size:64;not null"`
+	Events       []string   `json:"events" gorm:"serializer:json;type:text;not null"`
+	Disabled     bool       `json:"disabled"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	DeletedAt    *time.Time `json:"-"`
+	NameKey      *string    `json:"-" gorm:"size:64;uniqueIndex"`
+	DeliveryKey  *string    `json:"-" gorm:"size:64;uniqueIndex"`
 }
 
 type BusinessDelivery struct {
@@ -41,17 +44,13 @@ type BusinessDelivery struct {
 // BusinessNotificationChannel is a platform-managed destination. Only the
 // worker reads the encrypted provider configuration.
 type BusinessNotificationChannel struct {
-	ID         string    `json:"id" gorm:"size:36;primaryKey"`
-	Name       string    `json:"name" gorm:"size:160;not null"`
-	Kind       string    `json:"kind" gorm:"size:24;not null"`
-	Spaces     []string  `json:"spaces" gorm:"serializer:json;type:text;not null"`
-	Credential string    `json:"-" gorm:"type:text;not null"`
-	Disabled   bool      `json:"disabled"`
-	CreatedAt  time.Time `json:"createdAt"`
-}
-
-type BusinessNotificationRecipient struct {
-	ChannelID  string `json:"channelId" gorm:"size:36;primaryKey;uniqueIndex:idx_business_recipient_external,priority:1"`
-	UserID     int64  `json:"userId" gorm:"primaryKey;autoIncrement:false"`
-	ExternalID string `json:"externalId" gorm:"size:256;not null;uniqueIndex:idx_business_recipient_external,priority:2"`
+	ID         string     `json:"id" gorm:"size:36;primaryKey"`
+	Name       string     `json:"name" gorm:"size:160;not null"`
+	Kind       string     `json:"kind" gorm:"size:24;not null"`
+	Spaces     []string   `json:"spaces" gorm:"serializer:json;type:text;not null"`
+	Credential string     `json:"-" gorm:"type:text;not null"`
+	Disabled   bool       `json:"disabled"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	DeletedAt  *time.Time `json:"-"`
+	NameKey    *string    `json:"-" gorm:"size:64;uniqueIndex"`
 }

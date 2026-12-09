@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -16,13 +17,13 @@ import (
 
 func (r *BusinessOutboundRepo) BusinessSubscriptions(project string) ([]domain.BusinessSubscription, error) {
 	items := []domain.BusinessSubscription{}
-	err := r.DB.Where("project_id = ?", project).Order("created_at DESC").Find(&items).Error
+	err := r.DB.Where("project_id = ? AND deleted_at IS NULL", project).Order("created_at DESC").Find(&items).Error
 	return items, err
 }
 
 func (r *BusinessOutboundRepo) BusinessSubscription(project, id string) (domain.BusinessSubscription, error) {
 	var item domain.BusinessSubscription
-	err := r.DB.Take(&item, "project_id = ? AND id = ?", project, id).Error
+	err := r.DB.Take(&item, "project_id = ? AND id = ? AND deleted_at IS NULL", project, id).Error
 	return item, err
 }
 
@@ -37,7 +38,9 @@ func (r *BusinessOutboundRepo) SetBusinessSubscriptionStatus(project, id string,
 
 func enqueueBusinessDelivery(tx *gorm.DB, project, flow, run, node, event, eventKey string, attempt int, at time.Time, alertID ...string) error {
 	var subscriptions []domain.BusinessSubscription
-	if err := tx.Where("project_id = ? AND disabled = ? AND (flow_id = '' OR flow_id = ?)", project, false, flow).Find(&subscriptions).Error; err != nil {
+	if err := tx.Where("project_id = ? AND disabled = ? AND deleted_at IS NULL AND (flow_id = '' OR flow_id = ?)", project, false, flow).
+		Where("NOT EXISTS (SELECT 1 FROM business_notification_channels ch WHERE ch.id = business_subscriptions.channel_id AND ch.deleted_at IS NOT NULL)").
+		Find(&subscriptions).Error; err != nil {
 		return err
 	}
 	for _, sub := range subscriptions {
@@ -109,47 +112,166 @@ func (r *BusinessOutboundRepo) RetryBusinessDelivery(project, subscription, id s
 
 func (r *BusinessOutboundRepo) BusinessNotificationChannels() ([]domain.BusinessNotificationChannel, error) {
 	items := []domain.BusinessNotificationChannel{}
-	err := r.DB.Omit("credential").Order("name, id").Find(&items).Error
+	err := r.DB.Omit("credential").Where("deleted_at IS NULL").Order("name, id").Find(&items).Error
 	return items, err
 }
 
 func (r *BusinessOutboundRepo) BusinessNotificationChannel(id string) (domain.BusinessNotificationChannel, error) {
 	var row domain.BusinessNotificationChannel
-	err := r.DB.Take(&row, "id = ?", id).Error
+	err := r.DB.Take(&row, "id = ? AND deleted_at IS NULL", id).Error
 	return row, err
 }
 
-func (r *BusinessOutboundRepo) SaveBusinessNotificationChannel(row domain.BusinessNotificationChannel, cfg *business.ChannelCredential, event domain.BusinessAuditEvent) error {
+var ErrBusinessChannelDuplicate = errors.New("平台已有同名通知渠道，请更换渠道名称。")
+var ErrBusinessSubscriptionDuplicate = errors.New("通知设置刚刚发生变更，请重新检查后保存。")
+
+type BusinessSubscriptionConflict struct {
+	Name, Delivery bool
+}
+
+func (c BusinessSubscriptionConflict) Messages() map[string]string {
+	messages := map[string]string{}
+	if c.Name {
+		messages["name"] = "当前空间已有同名通知，请更换名称。"
+	}
+	if c.Delivery {
+		messages["delivery"] = "已存在投递条件相同的通知，请调整渠道、流程或通知事件。"
+	}
+	return messages
+}
+
+func (c BusinessSubscriptionConflict) Error() string {
+	messages := c.Messages()
+	return messages["name"] + messages["delivery"]
+}
+
+func notificationKey(parts ...string) *string {
+	raw, _ := json.Marshal(parts)
+	hash := sha256.Sum256(raw)
+	key := hex.EncodeToString(hash[:])
+	return &key
+}
+
+func channelNameDuplicate(db *gorm.DB, id, name string) (bool, error) {
+	var count int64
+	err := db.Model(&domain.BusinessNotificationChannel{}).
+		Where("id <> ? AND deleted_at IS NULL AND LOWER(name) = ?", id, strings.ToLower(strings.TrimSpace(name))).Count(&count).Error
+	return count > 0, err
+}
+
+func (r *BusinessOutboundRepo) BusinessChannelDuplicate(id, name string) (bool, error) {
+	return channelNameDuplicate(r.DB, id, name)
+}
+
+func subscriptionDeliveryKey(item domain.BusinessSubscription) *string {
+	events := slices.Clone(item.Events)
+	slices.Sort(events)
+	return notificationKey(item.ProjectID, item.ChannelID, item.Endpoint, item.FlowID, strings.Join(slices.Compact(events), ","))
+}
+
+func subscriptionDuplicate(db *gorm.DB, item domain.BusinessSubscription) (BusinessSubscriptionConflict, error) {
+	var conflict BusinessSubscriptionConflict
+	q := db.Model(&domain.BusinessSubscription{}).Where("project_id = ? AND id <> ? AND deleted_at IS NULL", item.ProjectID, item.ID)
+	var count int64
+	if name := strings.ToLower(strings.TrimSpace(item.Name)); name != "" {
+		if err := q.Session(&gorm.Session{}).Where("LOWER(name) = ?", name).Count(&count).Error; err != nil {
+			return conflict, err
+		}
+		conflict.Name = count > 0
+	}
+	if len(item.Events) == 0 || (item.ChannelID == "" && item.Endpoint == "") {
+		return conflict, nil
+	}
+	key := *subscriptionDeliveryKey(item)
+	if err := q.Session(&gorm.Session{}).Where("delivery_key = ?", key).Count(&count).Error; err != nil {
+		return conflict, err
+	}
+	if count > 0 {
+		conflict.Delivery = true
+		return conflict, nil
+	}
+	// Older records have no key until their first edit.
+	var existing []domain.BusinessSubscription
+	err := q.Where("delivery_key IS NULL AND channel_id = ? AND endpoint = ? AND flow_id = ?", item.ChannelID, item.Endpoint, item.FlowID).Find(&existing).Error
+	conflict.Delivery = slices.ContainsFunc(existing, func(row domain.BusinessSubscription) bool { return *subscriptionDeliveryKey(row) == key })
+	return conflict, err
+}
+
+func (r *BusinessOutboundRepo) BusinessSubscriptionDuplicate(item domain.BusinessSubscription) (BusinessSubscriptionConflict, error) {
+	return subscriptionDuplicate(r.DB, item)
+}
+
+func prepareBusinessSubscription(tx *gorm.DB, item *domain.BusinessSubscription) error {
+	conflict, err := subscriptionDuplicate(tx, *item)
+	if err != nil {
+		return err
+	}
+	if conflict.Name || conflict.Delivery {
+		return conflict
+	}
+	item.NameKey = notificationKey(item.ProjectID, strings.ToLower(item.Name))
+	item.DeliveryKey = subscriptionDeliveryKey(*item)
+	return nil
+}
+
+func (r *BusinessOutboundRepo) subscriptionWriteError(item domain.BusinessSubscription, err error) error {
+	if !errors.Is(err, gorm.ErrDuplicatedKey) {
+		return err
+	}
+	// The concurrent write is visible after the failed transaction rolls back.
+	conflict, lookupErr := subscriptionDuplicate(r.DB, item)
+	if lookupErr == nil && (conflict.Name || conflict.Delivery) {
+		return conflict
+	}
+	return ErrBusinessSubscriptionDuplicate
+}
+
+func (r *BusinessOutboundRepo) SaveBusinessNotificationChannel(row *domain.BusinessNotificationChannel, cfg *business.ChannelCredential, create bool, event domain.BusinessAuditEvent) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		var previous domain.BusinessNotificationChannel
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&previous, "id = ?", row.ID).Error; err != nil && err != gorm.ErrRecordNotFound {
+		if !create {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&previous, "id = ? AND deleted_at IS NULL", row.ID).Error; err != nil {
+				return err
+			}
+			if previous.Kind != row.Kind {
+				return ErrBusinessRevision
+			}
+		}
+		duplicate, err := channelNameDuplicate(tx, row.ID, row.Name)
+		if err != nil {
 			return err
 		}
-		if previous.ID != "" && previous.Kind != row.Kind {
-			return ErrBusinessRevision
+		if duplicate {
+			return ErrBusinessChannelDuplicate
 		}
+		row.NameKey = notificationKey(strings.ToLower(row.Name))
 		row.Credential = previous.Credential
 		row.CreatedAt = previous.CreatedAt
+		row.Disabled = previous.Disabled
 		if cfg != nil {
 			raw, err := json.Marshal(cfg)
 			if err != nil {
 				return err
 			}
-			row.Credential, err = r.users.credentialKeyring().Seal(raw, businessChannelAAD(row))
+			row.Credential, err = r.users.credentialKeyring().Seal(raw, businessChannelAAD(*row))
 			if err != nil {
-				return err
-			}
-			// Bindings are scoped to the application's identity. A credential rotation
-			// may change that identity, so administrators must revalidate its bindings.
-			if err := tx.Delete(&domain.BusinessNotificationRecipient{}, "channel_id = ?", row.ID).Error; err != nil {
 				return err
 			}
 		}
 		if row.Credential == "" {
 			return ErrCredentialKeyMissing
 		}
-		if err := tx.Save(&row).Error; err != nil {
-			return err
+		var saveErr error
+		if create {
+			saveErr = tx.Create(row).Error
+		} else {
+			saveErr = tx.Model(&previous).Select("name", "spaces", "credential", "name_key").Updates(row).Error
+		}
+		if saveErr != nil {
+			if errors.Is(saveErr, gorm.ErrDuplicatedKey) {
+				return ErrBusinessChannelDuplicate
+			}
+			return saveErr
 		}
 		return tx.Create(&event).Error
 	})
@@ -168,60 +290,59 @@ func (r *BusinessOutboundRepo) BusinessChannelCredential(row domain.BusinessNoti
 	return cfg, err
 }
 
-func (r *BusinessOutboundRepo) BusinessChannelRecipients(id string) ([]domain.BusinessNotificationRecipient, error) {
-	items := []domain.BusinessNotificationRecipient{}
-	err := r.DB.Where("channel_id = ?", id).Order("user_id").Find(&items).Error
-	return items, err
-}
-
-func (r *BusinessOutboundRepo) BusinessChannelRecipient(id string, owner int64) (domain.BusinessNotificationRecipient, error) {
-	var item domain.BusinessNotificationRecipient
-	err := r.DB.Take(&item, "channel_id = ? AND user_id = ?", id, owner).Error
-	return item, err
-}
-
-func (r *BusinessOutboundRepo) SaveBusinessChannelRecipient(channel domain.BusinessNotificationChannel, row domain.BusinessNotificationRecipient, event domain.BusinessAuditEvent) error {
+func (r *BusinessOutboundRepo) SetBusinessNotificationChannelStatus(id string, disabled bool, event domain.BusinessAuditEvent) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
-		var live domain.BusinessNotificationChannel
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&live, "id = ?", channel.ID).Error; err != nil {
+		var row domain.BusinessNotificationChannel
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
 			return err
 		}
-		if live.Credential != channel.Credential {
-			return ErrBusinessRevision
+		if row.Disabled == disabled {
+			return nil
 		}
-		if row.ExternalID == "" {
-			if err := tx.Delete(&row).Error; err != nil {
-				return err
-			}
-		} else {
-			var other domain.BusinessNotificationRecipient
-			if err := tx.Where("channel_id = ? AND external_id = ? AND user_id <> ?", row.ChannelID, row.ExternalID, row.UserID).Take(&other).Error; err == nil {
-				return ErrBusinessRevision
-			} else if err != gorm.ErrRecordNotFound {
-				return err
-			}
-			if err := tx.Save(&row).Error; err != nil {
-				return err
-			}
+		if err := tx.Model(&row).Update("disabled", disabled).Error; err != nil {
+			return err
+		}
+		return tx.Create(&event).Error
+	})
+}
+
+func (r *BusinessOutboundRepo) DeleteBusinessNotificationChannel(id string, event domain.BusinessAuditEvent) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		var row domain.BusinessNotificationChannel
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
+			return err
+		}
+		if !row.Disabled {
+			return ErrBusinessDeleteEnabled
+		}
+		if err := tx.Model(&row).Updates(map[string]any{"deleted_at": time.Now().UTC(), "name_key": nil}).Error; err != nil {
+			return err
 		}
 		return tx.Create(&event).Error
 	})
 }
 
 func (r *BusinessOutboundRepo) CreateBusinessSubscriptionWithAudit(item *domain.BusinessSubscription, event domain.BusinessAuditEvent) error {
-	return r.DB.Transaction(func(tx *gorm.DB) error {
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := prepareBusinessSubscription(tx, item); err != nil {
+			return err
+		}
 		if err := tx.Create(item).Error; err != nil {
 			return err
 		}
 		return tx.Create(&event).Error
 	})
+	return r.subscriptionWriteError(*item, err)
 }
 
 func (r *BusinessOutboundRepo) UpdateBusinessSubscription(item *domain.BusinessSubscription, event domain.BusinessAuditEvent) error {
-	return r.DB.Transaction(func(tx *gorm.DB) error {
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
 		var previous domain.BusinessSubscription
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Take(&previous, "project_id = ? AND id = ?", item.ProjectID, item.ID).Error; err != nil {
+			Take(&previous, "project_id = ? AND id = ? AND deleted_at IS NULL", item.ProjectID, item.ID).Error; err != nil {
+			return err
+		}
+		if err := prepareBusinessSubscription(tx, item); err != nil {
 			return err
 		}
 		item.Disabled, item.CreatedAt, item.RouteVersion = previous.Disabled, previous.CreatedAt, previous.RouteVersion
@@ -233,16 +354,44 @@ func (r *BusinessOutboundRepo) UpdateBusinessSubscription(item *domain.BusinessS
 			}
 			item.RouteVersion++
 		}
-		if err := tx.Model(&previous).Select("name", "channel_id", "endpoint", "key_id", "flow_id", "events", "route_version").Updates(item).Error; err != nil {
+		if err := tx.Model(&previous).Select("name", "channel_id", "endpoint", "key_id", "flow_id", "events", "route_version", "name_key", "delivery_key").Updates(item).Error; err != nil {
+			return err
+		}
+		return tx.Create(&event).Error
+	})
+	return r.subscriptionWriteError(*item, err)
+}
+
+func (r *BusinessOutboundRepo) SetBusinessSubscriptionStatusWithAudit(project, id string, disabled bool, event domain.BusinessAuditEvent) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		var row domain.BusinessSubscription
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row, "project_id = ? AND id = ? AND deleted_at IS NULL", project, id).Error; err != nil {
+			return err
+		}
+		if row.Disabled == disabled {
+			return nil
+		}
+		if err := tx.Model(&row).Update("disabled", disabled).Error; err != nil {
 			return err
 		}
 		return tx.Create(&event).Error
 	})
 }
 
-func (r *BusinessOutboundRepo) SetBusinessSubscriptionStatusWithAudit(project, id string, disabled bool, event domain.BusinessAuditEvent) error {
+func (r *BusinessOutboundRepo) DeleteBusinessSubscription(project, id string, event domain.BusinessAuditEvent) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&domain.BusinessSubscription{}).Where("project_id = ? AND id = ?", project, id).Update("disabled", disabled).Error; err != nil {
+		var row domain.BusinessSubscription
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row, "project_id = ? AND id = ? AND deleted_at IS NULL", project, id).Error; err != nil {
+			return err
+		}
+		if !row.Disabled {
+			return ErrBusinessDeleteEnabled
+		}
+		if err := tx.Model(&row).Updates(map[string]any{"deleted_at": time.Now().UTC(), "name_key": nil, "delivery_key": nil}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&domain.BusinessDelivery{}).Where("project_id = ? AND subscription_id = ? AND status = 'pending'", project, id).
+			Updates(map[string]any{"status": "skipped", "last_error": "通知设置已删除"}).Error; err != nil {
 			return err
 		}
 		return tx.Create(&event).Error
@@ -308,7 +457,7 @@ func (r *BusinessOutboundRepo) BusinessDeliveryPage(filter BusinessDeliveryQuery
 	if size < 1 || size > 100 {
 		size = 30
 	}
-	err := q.Select("d.*, "+businessDeliveryChannel+" AS destination_id, d.subscription_id AS subscription_ref, s.name AS subscription_name, ch.name AS channel_name, f.name AS flow_name, CASE WHEN d.route_version = s.route_version AND s.disabled = ? AND d.status IN ('failed','unknown') THEN 1 ELSE 0 END AS can_retry", false).
+	err := q.Select("d.*, "+businessDeliveryChannel+" AS destination_id, d.subscription_id AS subscription_ref, s.name AS subscription_name, ch.name AS channel_name, f.name AS flow_name, CASE WHEN d.route_version = s.route_version AND s.disabled = ? AND s.deleted_at IS NULL AND ("+businessDeliveryChannel+" = '' OR (ch.id IS NOT NULL AND ch.deleted_at IS NULL AND ch.disabled = 0)) AND d.status IN ('failed','unknown') THEN 1 ELSE 0 END AS can_retry", false).
 		Order("d.created_at DESC,d.id DESC").Limit(size + 1).Find(&items).Error
 	return items, err
 }
@@ -317,7 +466,7 @@ func (r *BusinessOutboundRepo) BusinessDeliveryPage(filter BusinessDeliveryQuery
 func (r *BusinessOutboundRepo) BusinessDeliveryChannels(project string) ([]domain.BusinessNotificationChannel, error) {
 	items := []domain.BusinessNotificationChannel{}
 	fromHistory := r.DB.Table("business_deliveries").Select("channel_id").Where("project_id = ?", project)
-	fromSettings := r.DB.Table("business_subscriptions").Select("channel_id").Where("project_id = ?", project)
+	fromSettings := r.DB.Table("business_subscriptions").Select("channel_id").Where("project_id = ? AND deleted_at IS NULL", project)
 	err := r.DB.Select("id", "name").Where("id IN (?) OR id IN (?)", fromHistory, fromSettings).Order("name,id").Find(&items).Error
 	return items, err
 }

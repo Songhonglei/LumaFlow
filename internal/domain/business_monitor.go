@@ -10,11 +10,13 @@ const (
 )
 
 type BusinessMonitorRule struct {
-	SpaceID string `json:"spaceId" gorm:"size:64;primaryKey"`
-	FlowID  string `json:"flowId" gorm:"size:64;primaryKey"`
-	Kind    string `json:"kind" gorm:"size:24;primaryKey"`
-	Minutes int    `json:"minutes"`
-	Enabled bool   `json:"enabled"`
+	SpaceID   string     `json:"spaceId" gorm:"size:64;primaryKey"`
+	FlowID    string     `json:"flowId" gorm:"size:64;primaryKey"`
+	Kind      string     `json:"kind" gorm:"size:24;primaryKey"`
+	Minutes   int        `json:"minutes"`
+	Enabled   bool       `json:"enabled"`
+	DeletedAt *time.Time `json:"-"`
+	ScopeKey  *string    `json:"-" gorm:"size:96;uniqueIndex"`
 }
 
 func DefaultBusinessMonitorRules() []BusinessMonitorRule {

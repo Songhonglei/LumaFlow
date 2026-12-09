@@ -1,104 +1,163 @@
-import {button, e, field, opt, path, request, time} from "./components.js";
+import {button, e, field, opt, path, request, revealContentTab, time, icon, bindDuplicateCheck, duplicateMessage, duplicateFieldMessage} from "./components.js";
+import { localFilterBar, matchesFilter, filterEmpty } from "./lists.js";
 
 const channelPath = "/platform/notification-channels";
-const direct = kind => kind.endsWith("_direct");
+const canTestChannel = kind => kind.endsWith("_direct") || kind === "dingtalk_group";
 const channelLabels = {
   dingtalk_group:"钉钉群机器人",feishu_group:"飞书群机器人",wecom_group:"企业微信群机器人",
-  feishu_direct:"飞书审批人私聊",wecom_direct:"企业微信审批人私聊",
+  feishu_direct:"飞书应用私聊",wecom_direct:"企业微信应用私聊",dingtalk_direct:"钉钉应用私聊",
 };
 const deliveryLabels = {pending:"待发送",sending:"发送中",sent:"平台已接受",failed:"发送失败",unknown:"结果不明",skipped:"已略过"};
 const ruleLabels = {stalled:"节点无进展",approval_overdue:"审批超时",approval_apply:"审批生效异常",idle:"流程闲置"};
+const ruleHelp = {
+  stalled:"节点开始执行后，超过阈值仍无进展时告警。等待人工审批由「审批超时」单独计算。",
+  approval_overdue:"进入待审批后，超过阈值仍未提交审批决定时告警。转派后重新计时。",
+  approval_apply:"审批决定已保存，超过阈值仍未生效时告警。",
+  idle:"流程发布后，超过阈值未实际使用时告警。试跑不计入使用。",
+};
 const alertLabels = {open:"待处理",acknowledged:"已确认",resolved:"已恢复",closed:"已结案",all:"全部状态"};
 const severityLabels = {high:"高",medium:"中",low:"低"};
 const scopeLabels = {read:"只读",submit:"查询和提单",approve:"查询和审批"};
 const monitorPath = state => state.view === "platform-monitor" ? "/platform/monitor" : "/spaces/" + path(state.space.id) + "/monitor";
 const choices = (labels,selected) => Object.entries(labels).map(([key,label]) => opt(key,label,selected)).join("");
-const cell = value => '<td>' + e(value ?? "—") + '</td>';
+const cell = (value,label = "") => `<td ${label ? `data-label="${e(label)}"` : ""}>${e(value ?? "—")}</td>`;
 const td = markup => "<td>" + markup + "</td>";
 
-function table(label, columns, rows) {
-  return `<div class="member-list operation-table" role="region" aria-label="${e(label)}" tabindex="0"><table class="flow-table">
+function table(label, columns, rows, compact = false, emptyText = "暂无记录") {
+  return `<div class="member-list operation-table${compact ? " notification-table" : ""}" role="region" aria-label="${e(label)}" tabindex="0"><table class="flow-table">
     <thead><tr>${columns.map(column => `<th scope="col">${e(column)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.join("") || `<tr><td class="muted" colspan="${columns.length}">暂无记录</td></tr>`}</tbody></table></div>`;
+    <tbody>${rows.join("") || `<tr><td class="muted" colspan="${columns.length}">${e(emptyText)}</td></tr>`}</tbody></table></div>`;
 }
 
-export function channelsView(state, heading) {
-  const rows = state.channels.map(channel => `<tr><th scope="row">${e(channel.name)}</th>
-    ${cell(channelLabels[channel.kind])}${cell(channel.spaces?.length || 0)}${cell(channel.disabled ? "已停用" : "已启用")}<td><div class="row">
-    ${!channel.disabled && channel.spaces?.length ? button("试发","test-channel",{id:channel.id,kind:"text"}) : ""}
+export function channelsView(state, heading, filters = {}) {
+  const rows = state.channels.filter(channel => matchesFilter(filters,[channel.name],{
+    status:channel.disabled ? "disabled" : "enabled",
+  })).map(channel => `<tr><th scope="row">${e(channel.name)}</th>
+    ${cell(channelLabels[channel.kind],"类型")}${cell(channel.spaces?.length || 0,"授权空间数")}
+    ${cell(channel.disabled ? "已停用" : "已启用","状态")}<td><div class="row">
+    ${!channel.disabled && canTestChannel(channel.kind) ? button("试发","test-channel",{id:channel.id,kind:"text"}) : ""}
     ${button("编辑","edit-channel",{id:channel.id,kind:"text"})}
-    ${direct(channel.kind) ? button("成员绑定","channel-recipients",{id:channel.id,kind:"text"}) : ""}
+    ${button(channel.disabled ? "启用" : "停用","channel-status",{id:channel.id,kind:"text"})}
+    ${channel.disabled ? button("删除","channel-delete",{id:channel.id,kind:"text error"}) : ""}
   </div></td></tr>`);
   return heading("通知渠道","",button("新建渠道","edit-channel",{kind:"primary",glyph:"plus"})) +
-    `<section class="panel">${table("通知渠道",["名称","类型","授权空间数","状态","操作"],rows)}</section>`;
+    `<section class="panel">${localFilterBar("platform-channels",filters,"搜索渠道",[
+      ["status","状态",[["enabled","已启用"],["disabled","已停用"]],"全部状态"],
+    ])}${table("通知渠道",["名称","类型","授权空间数","状态","操作"],rows,true,filterEmpty(filters,"还没有通知渠道"))}</section>`;
 }
 
-export function monitorView(state, heading) {
+function monitorAlerts(state) {
   const data = state.monitor || {};
   const filters = state.monitorFilters || {};
-  const idle = filters.kind === "idle";
+  const idle = state.monitorTab === "idle";
   const platform = state.view === "platform-monitor";
   const spaces = new Map(state.monitorSpaces.map(space => [space.id,space.name]));
+  const timestamp = idle ? "最近使用或首次发布" : "开始时间";
   const rows = (data.items || []).map(item => `<tr><th scope="row">${e(item.flowName || item.flowId)}</th>
-    ${platform ? cell(spaces.get(item.projectId) || item.projectId) : ""}${cell(ruleLabels[item.kind])}${cell(severityLabels[item.severity])}
-    ${cell(item.nodeName || item.nodeId || "—")}${cell(alertLabels[item.status])}${cell(time(item.observedSince,true))}
+    ${platform ? cell(spaces.get(item.projectId) || item.projectId,"空间") : ""}
+    ${cell(ruleLabels[item.kind],"类型")}${cell(severityLabels[item.severity],"级别")}
+    ${cell(item.nodeName || item.nodeId || "—","节点")}${cell(alertLabels[item.status],"状态")}${cell(time(item.observedSince,true),timestamp)}
     <td>${button("查看","monitor-alert",{id:item.id,kind:"text"})}</td></tr>`);
-  const columns = ["流程",...(platform ? ["空间"] : []),"类型","级别","节点","状态",idle ? "最近使用或首次发布" : "开始时间","操作"];
-  const updated = data.scan?.lastAt ? "上次扫描 " + time(data.scan.lastAt,true) : "等待首次扫描";
-  const scan = data.scan?.failedAt ? "最近扫描失败 · " + time(data.scan.failedAt,true) : updated;
-  return heading("运行监控","",button("告警规则","monitor-rules")) +
-    `<section class="panel"><div class="operation-toolbar">
-      <div class="row">${button("运行告警","monitor-mode",{id:"alerts",kind:idle ? "ghost" : "secondary"})}
-        ${button("闲置流程","monitor-mode",{id:"idle",kind:idle ? "secondary" : "ghost"})}</div>
-      <span class="muted">${e(scan)}</span>
-    </div>
-    <search><form method="get" data-monitor-filters class="operation-filters" aria-label="告警筛选">
+  const columns = ["流程",...(platform ? ["空间"] : []),"类型","级别","节点","状态",timestamp,"操作"];
+  return `    <search><form method="get" novalidate data-monitor-filters class="operation-filters" aria-label="告警筛选">
       ${platform ? field("spaceId","空间",{options:opt("","全部空间",filters.spaceId)+state.monitorSpaces.map(row => opt(row.id,row.name,filters.spaceId)).join("")}) : ""}
       ${field("flowName","流程名称",{type:"search",value:filters.flowName})}
       ${idle ? '<input type="hidden" name="kind" value="idle">' : field("kind","类型",{options:choices({runtime:"全部类型",stalled:ruleLabels.stalled,approval_overdue:ruleLabels.approval_overdue,approval_apply:ruleLabels.approval_apply},filters.kind || "runtime")})}
       ${field("severity","级别",{options:choices({"":"全部级别",...severityLabels},filters.severity)})}
       ${field("status","状态",{options:choices(alertLabels,filters.status || "open")})}
       ${field("from","开始日期",{type:"date",value:filters.from})}
-      ${field("until","结束日期",{type:"date",value:filters.until})}
-      <button class="button secondary" type="submit">筛选</button>
+      <div class="monitor-date-end">${field("until","结束日期",{type:"date",value:filters.until})}
+        <p id="monitor-filter-error" class="config-conflict" role="alert" hidden></p></div>
+      <div class="row"><button class="button secondary" id="monitor-apply" type="submit">筛选</button>
+        ${button("清空","monitor-clear",{kind:"ghost",extra:'id="monitor-clear"'})}</div>
     </form></search>
-    ${table("运行监控",columns,rows)}
+    ${table("运行监控",columns,rows,true)}
     <div class="operation-toolbar"><span class="muted">第 ${state.monitorCursors.length} 页</span><div class="row">
       ${button("上一页","monitor-page",{id:"back",extra:state.monitorCursors.length < 2 ? "disabled" : ""})}
       ${button("下一页","monitor-page",{id:"next",extra:data.next ? "" : "disabled"})}
-    </div></div></section>`;
+    </div></div>`;
+}
+
+export function monitorView(state, heading) {
+  const tabs = {alerts:"运行告警",idle:"闲置流程"};
+  if (state.view === "platform-monitor") tabs.rules = "告警规则";
+  const selected = state.monitorTab;
+  const rules = selected === "rules";
+  const scan = state.monitor?.scan;
+  const lastScan = selected === "idle" ? scan?.idleAt : scan?.lastAt;
+  const scanDate = scan?.failedAt || lastScan;
+  const scanLabel = scan?.failedAt ? "最近扫描失败" : lastScan ? "上次扫描" : "等待首次扫描";
+  const scanText = full => scanLabel + (scanDate ? " " + time(scanDate,full) : "");
+  const scope = state.view === "platform-monitor" ? "平台 · 全部空间" : "当前空间 · " + state.space.name;
+  return heading("运行监控",scope) + `<section class="panel">
+    <div class="notification-tab-head monitor-tab-head">
+      <div class="content-tabs monitor-tabs" role="tablist" aria-label="运行监控">
+        ${Object.entries(tabs).map(([id,label]) => `<button type="button" role="tab" id="monitor-tab-${id}"
+          aria-selected="${id === selected}" tabindex="${id === selected ? 0 : -1}"
+          data-action="monitor-tab" data-id="${id}">${label}</button>`).join("")}
+      </div>
+      ${rules ? button("新增规则","monitor-rule-edit",{kind:"primary",glyph:"plus"}) :
+        `<span class="muted monitor-scan" title="${e(scanText(true))}"><span>${e(scanText(true))}</span>
+          <span class="monitor-scan-compact">${e(scanText(false))}</span></span>`}
+    </div>
+    ${Object.keys(tabs).map(id => `<div role="tabpanel" aria-labelledby="monitor-tab-${id}" ${id === selected ? "" : "hidden"}>
+      ${id === selected ? (rules ? monitorRules(state) : monitorAlerts(state)) : ""}</div>`).join("")}
+  </section>`;
+}
+
+function monitorRules(state) {
+  const {items = [],page = 1,hasNext} = state.monitorRules || {};
+  const spaces = new Map(state.monitorSpaces.map(space => [space.id,space.name]));
+  const rows = items.map((rule,index) => `<tr>
+    <th scope="row">${e(ruleLabels[rule.kind])}</th>
+    ${cell(rule.spaceId ? spaces.get(rule.spaceId) || rule.spaceId : "全部空间","空间")}
+    ${cell(rule.flowName || rule.flowId || "全部流程","流程")}${cell(rule.minutes,"阈值（分钟）")}
+    ${cell(rule.enabled ? "已启用" : "已停用","状态")}
+    <td><div class="row">${button("编辑","monitor-rule-edit",{id:String(index),kind:"text"})}
+      ${button(rule.enabled ? "停用" : "启用","monitor-rule-status",{id:String(index),kind:"text"})}
+      ${rule.enabled ? "" : button("删除","monitor-rule-delete",{id:String(index),kind:"text error"})}</div></td></tr>`);
+  return table("告警规则",["规则","空间","流程","阈值（分钟）","状态","操作"],rows,true) +
+    `<div class="operation-toolbar"><span class="muted">第 ${page} 页</span><div class="row">
+      ${button("上一页","monitor-rule-page",{id:page-1,extra:page > 1 ? "" : "disabled"})}
+      ${button("下一页","monitor-rule-page",{id:page+1,extra:hasNext ? "" : "disabled"})}
+    </div></div>`;
 }
 
 const channelFields = {
   dingtalk_group:[["appId","应用 AppKey"],["secret","应用 AppSecret"],["robotCode","机器人编号"],["target","群会话 OpenConversationId"]],
   feishu_group:[["target","群机器人 Webhook"],["secret","签名密钥，可留空"]],
   wecom_group:[["target","群机器人 Webhook"]],
+  dingtalk_direct:[["appId","应用 AppKey"],["secret","应用 AppSecret"],["robotCode","机器人编号"]],
   feishu_direct:[["appId","应用 App ID"],["secret","应用 App Secret"]],
   wecom_direct:[["appId","企业 ID"],["secret","应用 Secret"],["target","应用 AgentId"]],
 };
 
-export function operationsActions({state,dialog,render,notice}) {
+export function operationsActions({state,dialog,render,notice,writeRoute}) {
   async function channelForm(id) {
     const saved = state.channels.find(row => row.id === id);
     const panel = dialog(saved ? "编辑通知渠道" : "新建通知渠道",
-      field("name","渠道名称",{value:saved?.name,required:true}) +
+      field("name","渠道名称",{value:saved?.name,required:true,extra:'aria-describedby="channel-conflict-name"'}) +
+      duplicateFieldMessage("channel-conflict-name") +
       field("kind","渠道类型",{options:choices(channelLabels,saved?.kind),extra:saved ? "disabled" : ""}) +
       `<div data-channel-credentials></div>
         <fieldset><legend>授权空间</legend>${state.platformSpaces.filter(space => space.state !== "archived").map(space =>
-          `<label class="check"><input type="checkbox" name="spaces" value="${e(space.id)}" ${saved?.spaces?.includes(space.id) ? "checked" : ""}>${e(space.name)}</label>`).join("")}</fieldset>
-        <label class="check"><input type="checkbox" name="disabled" ${saved?.disabled ? "checked" : ""}>停用渠道</label>`,
+          `<label class="check"><input type="checkbox" name="spaces" value="${e(space.id)}" ${saved?.spaces?.includes(space.id) ? "checked" : ""}>${e(space.name)}</label>`).join("")}</fieldset>`,
       "保存",async form => {
+        if (!await checkDuplicate()) return false;
         const values = new FormData(form);
         const kind = saved?.kind || values.get("kind");
         const credential = Object.fromEntries(channelFields[kind].map(([key]) => [key,(values.get(key) || "").trim()]));
         const replace = !saved || Object.values(credential).some(Boolean);
-        if (replace && direct(kind) && saved && !window.confirm("更换应用凭据后需要重新绑定成员。确认保存？")) return false;
         await request(channelPath,"POST",{id:saved?.id,kind,name:values.get("name"),spaces:values.getAll("spaces"),
-          disabled:values.has("disabled"),credential:replace ? credential : undefined});
+          credential:replace ? credential : undefined});
         state.channels = await request(channelPath);
         if (state.view === "platform-channels") render();
         notice("通知渠道已保存");
       },{resourceForm:true,blockDismissWhileSubmitting:true});
+    const checkDuplicate = bindDuplicateCheck(panel,channelPath + "/check","#name",form => {
+      const name = form.elements.name.value.trim();
+      return name ? {name,id:saved?.id} : null;
+    });
     const fields = panel.querySelector("[data-channel-credentials]");
     const kind = panel.querySelector("#kind");
     const update = () => {
@@ -107,54 +166,53 @@ export function operationsActions({state,dialog,render,notice}) {
           required:!saved && !label.endsWith("可留空"),
           type:key === "secret" || (key === "target" && ["feishu_group","wecom_group"].includes(kind.value)) ? "password" : "text",
           extra:'autocomplete="off" spellcheck="false" autocapitalize="none"',
-        })).join("");
+        })).join("") + (canTestChannel(kind.value) ? "" : '<p class="muted">群机器人向已配置的群发送通知。向自己试发请选择应用私聊渠道。</p>');
     };
     kind.addEventListener("change",update);
     update();
   }
 
-  async function testChannel(id) {
+  function channelStatus(id) {
+    const channel = state.channels.find(row => row.id === id);
+    if (!channel) return;
+    const disabled = !channel.disabled;
+    const apply = async () => {
+      await request(channelPath + "/" + path(id) + "/status","POST",{disabled});
+      state.channels = await request(channelPath);
+      if (state.view === "platform-channels") render();
+      notice(disabled ? "渠道已停用" : "渠道已启用");
+    };
+    if (!disabled) return apply();
+    dialog("停用通知渠道",`<p>停用「${e(channel.name)}」后，使用此渠道的通知将停止投递。</p>`,
+      "停用",apply,{blockDismissWhileSubmitting:true});
+  }
+
+  function deleteChannel(id) {
+    const channel = state.channels.find(row => row.id === id);
+    if (!channel?.disabled) return;
+    dialog("删除通知渠道",`<p>删除「${e(channel.name)}」后，使用它的通知需要改选渠道。历史投递记录仍可查询。</p>`,
+      "删除",async () => {
+        await request(channelPath + "/" + path(id),"DELETE");
+        state.channels = await request(channelPath);
+        if (state.view === "platform-channels") render();
+        notice("渠道已删除");
+      },{blockDismissWhileSubmitting:true});
+  }
+
+  function testChannel(id) {
     const saved = state.channels.find(row => row.id === id);
-    if (!saved) return;
-    const spaces = state.platformSpaces.filter(space => saved.spaces?.includes(space.id) && space.state === "active");
-    const bindings = direct(saved.kind) ? await request(channelPath + "/" + path(id) + "/recipients") : [];
-    const allowed = new Set(bindings.map(member => member.userId));
-    const options = opt("","请选择") + state.platformUsers.filter(row => allowed.has(row.id)).map(row => opt(row.id,row.displayName || row.name)).join("");
-    const body = field("spaceId","授权空间",{options:opt("","请选择") + spaces.map(space => opt(space.id,space.name)).join(""),required:true}) +
-      (direct(saved.kind) ? field("userId","接收成员",{options,required:true}) : "");
-    dialog("试发通知",body + '<p data-channel-test-result role="status"></p>',"发送试发消息",async (form,panel) => {
-      const values = new FormData(form);
-      const result = await request(channelPath + "/" + path(id) + "/test","POST",{spaceId:values.get("spaceId"),userId:Number(values.get("userId"))});
+    if (!saved || saved.disabled || !canTestChannel(saved.kind)) return;
+    dialog("试发通知",field("text","消息内容",{type:"textarea",required:true,help:"收件人为当前登录账号。",extra:'maxlength="500" rows="4"'}) +
+      '<p data-channel-test-result role="status"></p>',"发送给自己",async (form,panel) => {
+      const text = new FormData(form).get("text");
+      const result = await request(channelPath + "/" + path(id) + "/test","POST",{text});
       panel.querySelector("[data-channel-test-result]").textContent =
         [deliveryLabels[result.status] || result.status,result.reason].filter(Boolean).join(" · ");
       return false;
     },{resourceForm:true,blockDismissWhileSubmitting:true});
   }
 
-  async function recipients(id) {
-    const saved = state.channels.find(row => row.id === id);
-    if (!saved || !direct(saved.kind)) return;
-    const target = channelPath + "/" + path(id) + "/recipients";
-    const rows = await request(target);
-    const users = state.platformUsers.filter(user => !user.disabled);
-    const options = opt("","请选择") + users.map(user => opt(user.id,user.displayName || user.name)).join("");
-    const panel = dialog("成员绑定",table("已绑定成员",["Luma Flow 成员","应用内编号"],
-      rows.map(row => `<tr>${cell(users.find(user => user.id === row.userId)?.name || row.userId)}${cell(row.externalId)}</tr>`)) +
-      field("userId","成员",{options,required:true}) +
-      field("externalId",saved.kind === "feishu_direct" ? "飞书 Open ID" : "企业微信 UserID",{help:"填写该应用可见的成员编号。清空编号后保存可解除绑定。"}),
-    "保存",async (form,item) => {
-      const values = new FormData(form);
-      await request(target,"PUT",{userId:Number(values.get("userId")),externalId:values.get("externalId")});
-      item.close();
-      await recipients(id);
-      return false;
-    },{resourceForm:true,blockDismissWhileSubmitting:true});
-    panel.querySelector("#userId").addEventListener("change",event => {
-      panel.querySelector("#externalId").value = rows.find(row => row.userId === Number(event.target.value))?.externalId || "";
-    });
-  }
-
-  async function filterMonitor(filters,cursors) {
+  async function filterMonitor(filters,cursors,tab = state.monitorTab,current = () => state.monitorTab === tab) {
     const target = monitorPath(state);
     const query = new URLSearchParams();
     for (const [key,value] of Object.entries(filters)) {
@@ -166,11 +224,16 @@ export function operationsActions({state,dialog,render,notice}) {
     }
     if (cursors.at(-1)) query.set("after",cursors.at(-1));
     const next = await request(target + "?" + query);
-    if (!state.view.endsWith("-monitor") || target !== monitorPath(state)) return;
+    if (!state.view.endsWith("-monitor") || target !== monitorPath(state) || !current()) return;
+    state.monitorTab = tab;
     state.monitor = next;
     state.monitorFilters = filters;
+    state.monitorTabFilters[tab] = filters;
     state.monitorCursors = cursors;
+    const focus = document.querySelector("[data-monitor-filters]")?.contains(document.activeElement) ? document.activeElement.id : "";
+    writeRoute(true);
     render();
+    if (focus) document.getElementById(focus)?.focus({preventScroll:true});
   }
 
   async function alertForm(id) {
@@ -187,8 +250,8 @@ export function operationsActions({state,dialog,render,notice}) {
       ${history.length ? "<h3>处理记录</h3>" + table("处理记录",["时间","操作者","处理","说明"],history.map(event =>
         `<tr>${cell(time(event.createdAt,true))}${cell(event.actorId)}
         ${cell(({"monitor.acknowledge":"确认","monitor.snooze":"静默","monitor.resolve":"结案"})[event.action])}${cell(event.detail)}</tr>`)) : ""}`;
-    if (["resolved","closed"].includes(alert.status)) {
-      dialog(ruleLabels[alert.kind],details,"关闭",async () => {});
+    if (!state.user.platformAdmin || ["resolved","closed"].includes(alert.status)) {
+      dialog(ruleLabels[alert.kind],details);
       return;
     }
     const panel = dialog(ruleLabels[alert.kind],details +
@@ -209,55 +272,174 @@ export function operationsActions({state,dialog,render,notice}) {
     sync();
   }
 
-  function rulesForm() {
-    const platform = state.view === "platform-monitor";
-    const all = state.monitorRules;
-    const defaults = new Map(all.filter(rule => !rule.spaceId).map(rule => [rule.kind,rule]));
-    const shown = platform ? all : [
-      ...[...defaults.values()].map(rule => all.find(item => item.spaceId === state.space.id && !item.flowId && item.kind === rule.kind) || rule),
-      ...all.filter(rule => rule.spaceId === state.space.id && rule.flowId),
-    ];
-    const scope = platform ? "" : state.space.id;
-    const spaces = new Map(state.monitorSpaces.map(space => [space.id,space.name]));
-    const target = monitorPath(state) + "/rules";
-    const panel = dialog("告警规则",table("当前规则",[...(platform ? ["空间"] : []),"流程","规则","阈值（分钟）","状态"],shown.map(rule =>
-      `<tr>${platform ? cell(rule.spaceId ? spaces.get(rule.spaceId) || rule.spaceId : "全部空间") : ""}${cell(rule.flowId || "全部")}
-        ${cell(ruleLabels[rule.kind])}${cell(rule.minutes)}${cell(rule.enabled ? "已启用" : "已关闭")}</tr>`)) +
-      (platform ? field("ruleSpaceId","适用空间",{options:opt("","全部空间","") + state.monitorSpaces.filter(row => row.state === "active").map(row => opt(row.id,row.name)).join("")}) : "") +
-      `<div data-monitor-rule-flow></div>` +
-      field("ruleKind","规则",{options:choices(ruleLabels)}) +
-      field("ruleMinutes","阈值（分钟）",{type:"number",value:120,required:true,extra:'min="1" max="1051200"'}) +
-      '<label class="check"><input type="checkbox" name="ruleEnabled" checked>启用规则</label>',
-    "保存",async form => {
-      const values = new FormData(form);
-      await request(target,"PUT",{...(platform ? {spaceId:values.get("ruleSpaceId") || ""} : {}),flowId:values.get("ruleFlowId") || "",
-        kind:values.get("ruleKind"),minutes:Number(values.get("ruleMinutes")),enabled:values.has("ruleEnabled")});
-      state.monitorRules = await request(target);
-      notice("告警规则已保存");
-    },{resourceForm:true});
-    const refresh = () => {
-      const space = panel.querySelector("#ruleSpaceId")?.value ?? scope;
-      const flow = panel.querySelector("#ruleFlowId")?.value ?? "";
-      const kind = panel.querySelector("#ruleKind").value;
-      const current = all.find(rule => rule.spaceId === space && rule.flowId === flow && rule.kind === kind) ||
-        all.find(rule => rule.spaceId === space && !rule.flowId && rule.kind === kind) ||
-        all.find(rule => !rule.spaceId && rule.kind === kind);
-      panel.querySelector("#ruleMinutes").value = current.minutes;
-      panel.querySelector("[name=ruleEnabled]").checked = current.enabled;
-    };
-    const flows = async () => {
-      const space = panel.querySelector("#ruleSpaceId")?.value ?? scope;
-      const target = panel.querySelector("[data-monitor-rule-flow]");
-      const items = space ? await request("/flows?projectId=" + path(space)) : [];
-      if (!panel.open || space !== (panel.querySelector("#ruleSpaceId")?.value ?? scope)) return;
-      target.innerHTML = space ? field("ruleFlowId","适用流程",{options:opt("","全部流程") + items.map(row => opt(row.id,row.name)).join("")}) : "";
-      target.querySelector("select")?.addEventListener("change",refresh);
-      refresh();
-    };
-    const showFlows = () => flows().catch(error => { panel.querySelector(".dialog-error").textContent = error.message; });
-    panel.querySelector("#ruleSpaceId")?.addEventListener("change",showFlows);
-    panel.querySelector("#ruleKind").addEventListener("change",refresh);
-    showFlows();
+  async function loadRules(page,current = () => state.monitorTab === "rules") {
+    const next = await request("/platform/monitor/rules?page=" + page);
+    if (state.view !== "platform-monitor" || !current()) return;
+    state.monitorRules = next;
+    state.monitorTab = "rules";
+    writeRoute(true);
+    render();
+  }
+
+  let tabTicket = 0;
+  async function selectMonitorTab(id) {
+    const ticket = ++tabTicket;
+    if (state.monitorTab === id) return;
+    const stillCurrent = () => ticket === tabTicket;
+    if (id === "rules") await loadRules(state.monitorRules?.page || 1,stillCurrent);
+    else await filterMonitor(state.monitorTabFilters[id] || {kind:id === "idle" ? "idle" : "runtime"},[""],id,stillCurrent);
+    if (stillCurrent() && state.view.endsWith("-monitor")) {
+      const tab = document.getElementById("monitor-tab-" + id);
+      if (tab) {
+        revealContentTab(tab);
+        tab.focus({preventScroll:true});
+      }
+    }
+  }
+
+  function monitorDateError(form, error = "", control = form.elements.until) {
+    const spot = form.querySelector("#monitor-filter-error");
+    spot.hidden = !error;
+    spot.textContent = error;
+    for (const input of [form.elements.from,form.elements.until]) {
+      input.setAttribute("aria-invalid",String(Boolean(error) && input === control));
+      if (error && input === control) input.setAttribute("aria-describedby",spot.id);
+      else input.removeAttribute("aria-describedby");
+    }
+    if (error) control.focus();
+  }
+
+  function applyMonitorFilters(form) {
+    const filters = Object.fromEntries(new FormData(form));
+    const invalid = [form.elements.from,form.elements.until].find(input => input.validity.badInput);
+    if (invalid) return monitorDateError(form,"请填写有效的日期。",invalid);
+    if (filters.from && filters.until && filters.from > filters.until) {
+      return monitorDateError(form,"结束日期不能早于开始日期。");
+    }
+    monitorDateError(form);
+    return filterMonitor(filters,[""]);
+  }
+
+  function restoreMonitor({tab,filters}) {
+    if (tab === "rules" && state.view === "platform-monitor") return loadRules(1,() => true);
+    const id = tab === "idle" ? "idle" : "alerts";
+    for (const name of ["from","until"]) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(filters[name] || "")) delete filters[name];
+    }
+    filters.kind = id === "idle" ? "idle" : filters.kind && filters.kind !== "idle" ? filters.kind : "runtime";
+    return filterMonitor(filters,[""],id,() => true);
+  }
+
+  function editMonitorRule(id) {
+    if (state.view !== "platform-monitor" || state.monitorTab !== "rules" || !state.monitorRules) return;
+    const {items,defaults,page} = state.monitorRules;
+    const saved = id ? items[Number(id)] : null;
+    if (id && !saved) return;
+    const initial = saved || defaults[0];
+    const previous = saved ? {spaceId:saved.spaceId,flowId:saved.flowId,kind:saved.kind} : undefined;
+    const inputs = form => ({
+      spaceId:form.elements.ruleSpaceId.value,
+      flowId:form.elements.ruleFlowId?.value || "",
+      kind:form.elements.ruleKind.value,
+      previous,
+    });
+    const help = `<span class="monitor-help"><button type="button" class="button ghost icon" aria-label="规则说明"
+      aria-describedby="monitor-rule-help">${icon("info")}</button><span id="monitor-rule-help" class="monitor-help-text"
+      role="tooltip" hidden>${e(ruleHelp[initial.kind])}</span></span>`;
+    const panel = dialog(saved ? "编辑规则" : "新增规则",
+      field("ruleSpaceId","适用空间",{options:opt("","全部空间",initial.spaceId) +
+        state.monitorSpaces.filter(row => row.state === "active" || row.id === initial.spaceId)
+          .map(row => opt(row.id,row.name,initial.spaceId)).join("")}) +
+      '<div data-monitor-rule-flow></div>' +
+      '<div class="monitor-rule-kind">' +
+      field("ruleKind","规则",{options:choices(ruleLabels,initial.kind),trailingAction:help}) +
+      '</div>' + duplicateMessage +
+      field("ruleMinutes","阈值（分钟）",{type:"number",value:initial.minutes,required:true,extra:'min="1" max="1051200"'}),
+      "保存",async form => {
+        if (!await checkDuplicate()) return false;
+        await request("/platform/monitor/rules",saved ? "PUT" : "POST",{
+          ...inputs(form),minutes:Number(form.elements.ruleMinutes.value),
+        });
+        try { await loadRules(page); }
+        catch (error) { notice("",error.message); return; }
+        panel.addEventListener("close",() => document.getElementById("monitor-tab-rules")?.focus(),{once:true});
+        notice("告警规则已保存");
+      },{resourceForm:true,blockDismissWhileSubmitting:true});
+
+    const form = panel.querySelector("form");
+    const space = form.elements.ruleSpaceId;
+    const kind = form.elements.ruleKind;
+    const slot = form.querySelector("[data-monitor-rule-flow]");
+    const submit = form.querySelector("[type=submit]");
+    const errorSpot = form.querySelector(".dialog-error");
+    const checkDuplicate = bindDuplicateCheck(panel,"/platform/monitor/rules/check","#ruleSpaceId,#ruleKind",inputs);
+    let flowTicket = 0;
+    async function loadFlows(selected = "") {
+      const ticket = ++flowTicket;
+      const target = space.value;
+      slot.replaceChildren();
+      submit.disabled = Boolean(target);
+      errorSpot.textContent = "";
+      try {
+        const flows = target ? await request("/flows?projectId=" + path(target)) : [];
+        if (!panel.open || ticket !== flowTicket) return;
+        if (target) {
+          const unavailable = selected && !flows.some(row => row.id === selected);
+          slot.innerHTML = field("ruleFlowId","适用流程",{options:opt("","全部流程",selected) +
+            (unavailable ? opt(selected,initial.flowName || "原流程",selected) : "") +
+            flows.map(row => opt(row.id,row.name,selected)).join("")});
+        }
+        submit.disabled = false;
+      } catch (error) {
+        if (panel.open && ticket === flowTicket) errorSpot.textContent = error.message;
+      }
+    }
+    space.addEventListener("change",() => loadFlows(space.value === initial.spaceId ? initial.flowId : ""));
+    loadFlows(initial.flowId);
+
+    const helpControl = form.querySelector(".monitor-help");
+    const trigger = helpControl.querySelector("button");
+    const tip = helpControl.querySelector("[role=tooltip]");
+    trigger.addEventListener("focus",() => { tip.hidden = false; });
+    trigger.addEventListener("click",() => { tip.hidden = false; });
+    trigger.addEventListener("blur",() => { tip.hidden = true; });
+    helpControl.addEventListener("pointerenter",event => { if (event.pointerType === "mouse") tip.hidden = false; });
+    helpControl.addEventListener("pointerleave",() => { if (document.activeElement !== trigger) tip.hidden = true; });
+    panel.addEventListener("keydown",event => {
+      if (event.key === "Escape" && !tip.hidden) {
+        tip.hidden = true;
+        event.preventDefault();
+      }
+    });
+    kind.addEventListener("change",() => {
+      tip.textContent = ruleHelp[kind.value];
+      if (!saved) form.elements.ruleMinutes.value = defaults.find(rule => rule.kind === kind.value).minutes;
+    });
+    if (!saved) checkDuplicate().catch(() => {});
+  }
+
+  async function monitorRuleStatus(id) {
+    const rule = state.monitorRules?.items[Number(id)];
+    if (state.view !== "platform-monitor" || state.monitorTab !== "rules" || !rule) return;
+    const {spaceId,flowId,kind,enabled} = rule;
+    const page = state.monitorRules.page;
+    await request("/platform/monitor/rules/status","POST",{spaceId,flowId,kind,enabled:!enabled});
+    await loadRules(page);
+    notice(enabled ? "规则已停用" : "规则已启用");
+  }
+
+  function deleteMonitorRule(id) {
+    const rule = state.monitorRules?.items[Number(id)];
+    if (!rule || rule.enabled) return;
+    const {spaceId,flowId,kind} = rule;
+    const space = state.monitorSpaces.find(row => row.id === spaceId)?.name || "全部空间";
+    const {page,items} = state.monitorRules;
+    dialog("删除告警规则",`<p>删除「${e(space)}」的「${e(ruleLabels[kind])}」规则。历史告警仍可查询。</p>`,
+      "删除",async () => {
+        await request("/platform/monitor/rules","DELETE",{spaceId,flowId,kind});
+        await loadRules(items.length === 1 ? Math.max(1,page-1) : page);
+        notice("告警规则已删除");
+      },{blockDismissWhileSubmitting:true});
   }
 
   async function agentTokens() {
@@ -298,10 +480,13 @@ export function operationsActions({state,dialog,render,notice}) {
   }
 
   return {
-    "edit-channel":channelForm,"test-channel":testChannel,"channel-recipients":recipients,"agent-tokens":agentTokens,
-    "monitor-alert":alertForm,"monitor-rules":rulesForm,
-    "monitor-filter":data => filterMonitor(Object.fromEntries(data),[""]),
-    "monitor-mode":id => filterMonitor(id === "idle" ? {kind:"idle"} : {kind:"runtime"},[""]),
+    "edit-channel":channelForm,"test-channel":testChannel,"channel-status":channelStatus,"channel-delete":deleteChannel,"agent-tokens":agentTokens,
+    "monitor-alert":alertForm,"monitor-tab":selectMonitorTab,
+    "monitor-rule-edit":editMonitorRule,"monitor-rule-status":monitorRuleStatus,"monitor-rule-delete":deleteMonitorRule,
+    "monitor-rule-page":id => loadRules(Number(id)),
+    "monitor-filter":applyMonitorFilters,"monitor-restore":restoreMonitor,
+    "monitor-date-edited":form => monitorDateError(form),
+    "monitor-clear":() => filterMonitor({kind:state.monitorTab === "idle" ? "idle" : "runtime"},[""]),
     "monitor-page":id => filterMonitor(state.monitorFilters,id === "back" ? state.monitorCursors.slice(0,-1) : [...state.monitorCursors,state.monitor.next]),
   };
 }

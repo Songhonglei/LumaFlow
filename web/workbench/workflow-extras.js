@@ -1,4 +1,4 @@
-import { request, e, path, field, button, opt, time, empty } from "./components.js";
+import { request, e, path, field, button, opt, time, empty, bindDuplicateCheck, duplicateFieldMessage } from "./components.js";
 
 const events = {
   "approval.waiting":"待审批",
@@ -33,17 +33,16 @@ function notificationSettings(state,active) {
       ${active ? button("编辑","edit-outbound",{id:item.id,kind:"text"}) : ""}
       ${active && !item.disabled ? button("试发","outbound-test",{id:item.id,kind:"text"}) : ""}
       ${active ? button(item.disabled ? "启用" : "暂停","outbound-toggle",{id:item.id,kind:"text"}) : ""}
-      ${button("投递查询","outbound-records",{id:item.id,kind:"text"})}
+      ${active && item.disabled ? button("删除","outbound-delete",{id:item.id,kind:"text error"}) : ""}
     </div></td></tr>`);
   return notificationTable("通知设置",["名称","渠道","流程","事件","状态","操作"],rows,"还没有通知设置");
 }
 
 function deliveryQuery(state,active) {
-  const {filters,cursors,result,loading,error,subscription,channels} = state.deliverySearch;
+  const {filters,cursors,result,loading,error,channels} = state.deliverySearch;
   const destinations = new Map([...state.allowedChannels,...channels].map(item => [item.id,item.name]));
   const channelChoices = opt("","全部渠道",filters.channelId) + opt("webhook","签名 Webhook",filters.channelId) +
     [...destinations].map(([id,label]) => opt(id,label,filters.channelId)).join("");
-  const subscriptionName = state.outbound.find(item => item.id === subscription)?.name;
   const rows = (result?.items || []).map(item => `<tr>
     <th scope="row"><time datetime="${e(item.createdAt)}">${e(time(item.createdAt,true))}</time></th>
     <td data-label="渠道">${e(item.channelName || (item.channelId ? "渠道不可用" : "签名 Webhook"))}</td>
@@ -52,12 +51,18 @@ function deliveryQuery(state,active) {
     <td data-label="状态">${e(deliveryStatus[item.status] || item.status)}</td>
     <td data-label="说明" ${!item.lastError && !(item.status === "pending" && item.tries) ? "data-no-detail" : ""}>${e([item.lastCode,item.lastError].filter(Boolean).join(" · ") || "—")}
       ${item.status === "pending" && item.tries ? `<small>下次尝试 ${e(time(item.dueAt,true))}</small>` : ""}</td>
-    <td>${active && item.canRetry ? button("重投","outbound-retry",{id:item.id,kind:"text"}) : "—"}</td>
+    <td><div class="row">
+      ${item.runId ? button("查看任务","view-run",{id:item.runId,kind:"text"}) : ""}
+      ${active && item.canRetry ? button("重投","outbound-retry",{id:item.id,kind:"text"}) : ""}
+      ${!item.runId && !(active && item.canRetry) ? "—" : ""}
+    </div></td>
   </tr>`);
   return `<form class="operation-filters notification-filters" method="get" data-delivery-filters aria-label="投递筛选">
     <fieldset class="notification-filter-controls" ${loading ? "disabled" : ""}>
     ${field("channelId","通知渠道",{options:channelChoices})}
     ${field("flowName","流程名称",{type:"search",value:filters.flowName,extra:'maxlength="160"'})}
+    ${field("status","投递状态",{options:opt("","全部状态",filters.status) +
+      Object.entries(deliveryStatus).map(([id,label]) => opt(id,label,filters.status)).join("")})}
     ${field("start","开始时间",{type:"datetime-local",value:filters.start})}
     ${field("end","结束时间",{type:"datetime-local",value:filters.end})}
     ${field("pageSize","每页条数",{options:[30,50,100].map(size => opt(size,String(size) + " 条",filters.pageSize || 30)).join("")})}
@@ -66,8 +71,7 @@ function deliveryQuery(state,active) {
     </fieldset>
     <p class="delivery-filter-error muted" role="alert" hidden></p>
   </form>
-  ${subscriptionName ? `<div class="notification-scope row"><span>通知设置 · ${e(subscriptionName)}</span>${button("查看全部通知","outbound-unscope",{kind:"text"})}</div>` : ""}
-  <div aria-busy="${loading}" class="delivery-results">
+  <div id="delivery-results" role="region" aria-label="投递结果" tabindex="-1" aria-busy="${loading}" class="delivery-results">
   ${loading ? '<p class="muted notification-scope" role="status">正在查询…</p>' :
     error ? `<div class="notification-scope row" role="alert">${e(error)}${button("重试","outbound-refresh",{kind:"text"})}</div>` :
     notificationTable("投递查询结果",["投递时间","渠道","流程","事件","状态","说明","操作"],rows,"暂无匹配的投递记录")}
@@ -97,10 +101,10 @@ export function outboundPage(state, heading, active) {
 }
 
 export function newDeliverySearch() {
-  return {filters:{},cursors:[""],result:null,loading:false,error:"",subscription:"",channels:[]};
+  return {filters:{},cursors:[""],result:null,loading:false,error:"",channels:[]};
 }
 
-export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,refreshNewFlowCatalog}) {
+export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,refreshNewFlowCatalog,writeRoute}) {
   async function reloadOutbound(project) {
     const items = await request(subscriptionPath(project));
     if (state.space?.id === project && state.view === "outbound") {
@@ -109,11 +113,10 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
     }
   }
 
-  async function searchDeliveries({filters,cursors,subscription} = state.deliverySearch) {
+  async function searchDeliveries({filters,cursors,focusPage} = state.deliverySearch) {
     const project = state.space.id;
     const search = state.deliverySearch;
     const query = new URLSearchParams();
-    if (subscription) query.set("subscriptionId",subscription);
     if (cursors.at(-1)) query.set("before",cursors.at(-1));
     for (const [name,value] of Object.entries(filters)) {
       if (!value) continue;
@@ -122,7 +125,8 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
     }
     const ticket = Symbol();
     const requestedFocus = document.activeElement?.id;
-    Object.assign(search,{filters,cursors,subscription,loading:true,error:"",ticket});
+    Object.assign(search,{filters,cursors,loading:true,error:"",ticket});
+    writeRoute(true);
     render();
     try {
       const result = await request(subscriptionPath(project) + "/deliveries?" + query);
@@ -137,16 +141,15 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
         if (state.view === "outbound" && state.space?.id === project && state.outboundTab === "deliveries") {
           const focused = document.activeElement?.id || requestedFocus;
           render();
-          if (focused) document.getElementById(focused)?.focus({preventScroll:true});
+          if (focusPage) {
+            const pager = document.querySelector(`.notification-pager [data-id="${focusPage}"]:enabled`);
+            (pager || document.getElementById("delivery-results"))?.focus({preventScroll:true});
+          } else if (focused) document.getElementById(focused)?.focus({preventScroll:true});
         }
       }
     }
   }
 
-  function records(id) {
-    state.outboundTab = "deliveries";
-    return searchDeliveries({filters:{},cursors:[""],subscription:id});
-  }
 
   function editOutbound(id) {
     const project = state.space.id;
@@ -162,25 +165,37 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
     const flowOptions = opt("","全部流程",saved?.flowId || "") +
       (unavailableFlow ? opt(saved.flowId,"原流程不可用，请重新选择",saved.flowId) : "") +
       flows.map(flow => opt(flow.id,flow.name,saved?.flowId)).join("");
+    const values = form => {
+      const data = new FormData(form);
+      const input = {...Object.fromEntries(data),events:data.getAll("events")};
+      if (input.channelId === "webhook") input.channelId = "";
+      return input;
+    };
     const directEvents = ["approval.waiting","approval.reassigned","approval.overdue"];
-    const item = dialog(saved ? "编辑通知" : "新建通知",field("name","名称",{required:true,value:saved?.name}) +
+    const item = dialog(saved ? "编辑通知" : "新建通知",field("name","名称",{required:true,value:saved?.name,extra:'aria-describedby="outbound-conflict-name"'}) +
+      duplicateFieldMessage("outbound-conflict-name","name") +
       field("channelId","通知渠道",{required:true,options:channelOptions}) +
       (legacy ? `<div data-signed-webhook>
         ${field("endpoint","接收地址",{type:"url",required:true,value:saved.endpoint})}
         ${field("keyId","签名密钥编号",{required:true,value:saved.keyId})}</div>` : "") +
       field("flowId","流程",{options:flowOptions}) +
-      `<fieldset><legend>通知事件</legend>${Object.entries(events).filter(([key]) => key !== "subscription.test").map(([key,label]) =>
-        `<label class="check"><input type="checkbox" name="events" value="${e(key)}" ${saved?.events.includes(key) ? "checked" : ""}>${e(label)}</label>`).join("")}</fieldset>`,
+      `<fieldset aria-describedby="outbound-conflict-delivery"><legend>通知事件</legend>${Object.entries(events).filter(([key]) => key !== "subscription.test").map(([key,label]) =>
+        `<label class="check"><input type="checkbox" name="events" value="${e(key)}" ${saved?.events.includes(key) ? "checked" : ""}>${e(label)}</label>`).join("")}</fieldset>` + duplicateFieldMessage("outbound-conflict-delivery","delivery"),
       saved ? "保存" : "创建",async form => {
-        const data = new FormData(form);
-        if (!data.getAll("events").length) throw new Error("请选择至少一个通知事件");
-        const input = {...Object.fromEntries(data),events:data.getAll("events")};
-        if (input.channelId === "webhook") input.channelId = "";
+        const input = values(form);
+        if (!input.events.length) throw new Error("请选择至少一个通知事件");
+        if (!await checkDuplicate()) return false;
         const target = subscriptionPath(project) + (saved ? "/" + path(saved.id) : "");
         await request(target,saved ? "PUT" : "POST",input);
         await reloadOutbound(project);
         notice(saved ? "通知已保存" : "通知已创建");
       },{blockDismissWhileSubmitting:true,resourceForm:true});
+    const checkDuplicate = bindDuplicateCheck(item,subscriptionPath(project) + "/check",
+      "#name,#channelId,#flowId,#endpoint,[name=events]",form => {
+        const input = values(form);
+        return input.name.trim() || (input.events.length && (input.channelId || input.endpoint))
+          ? {...input,id:saved?.id} : null;
+      });
     const channelControl = item.querySelector("#channelId");
     const sync = () => {
       const channel = available.find(row => row.id === channelControl.value);
@@ -239,9 +254,14 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
   return {
     "new-outbound": () => editOutbound(""),
     "edit-outbound": editOutbound,
+    "outbound-restore": filters => {
+      state.outboundTab = "deliveries";
+      return searchDeliveries({filters,cursors:[""]});
+    },
     "outbound-tab": async id => {
       if (state.outboundTab === id) return;
       state.outboundTab = id;
+      writeRoute(true);
       if (id === "deliveries" && !state.deliverySearch.result && !state.deliverySearch.loading) {
         const pending = searchDeliveries();
         document.getElementById("outbound-tab-" + id)?.focus({preventScroll:true});
@@ -260,15 +280,14 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
         form.elements.end.focus();
         return;
       }
-      return searchDeliveries({filters,cursors:[""],subscription:state.deliverySearch.subscription});
+      return searchDeliveries({filters,cursors:[""]});
     },
-    "outbound-clear": () => searchDeliveries({filters:{},cursors:[""],subscription:state.deliverySearch.subscription}),
-    "outbound-unscope": () => searchDeliveries({...state.deliverySearch,cursors:[""],subscription:""}),
+    "outbound-clear": () => searchDeliveries({filters:{},cursors:[""]}),
     "outbound-refresh": () => searchDeliveries(),
     "outbound-page": direction => {
-      const {filters,cursors,result,subscription} = state.deliverySearch;
+      const {filters,cursors,result} = state.deliverySearch;
       const pages = direction === "back" ? cursors.slice(0,-1) : [...cursors,result.next];
-      return searchDeliveries({filters,cursors:pages,subscription});
+      return searchDeliveries({filters,cursors:pages,focusPage:direction});
     },
     "outbound-retry": async id => {
       const delivery = state.deliverySearch.result?.items.find(item => item.id === id && item.canRetry);
@@ -287,6 +306,17 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
       await reloadOutbound(project);
       notice(item.disabled ? "通知已启用" : "通知已暂停");
     },
+    "outbound-delete": id => {
+      const project = state.space.id;
+      const item = state.outbound.find(row => row.id === id);
+      if (!item?.disabled) return;
+      dialog("删除通知设置",`<p>删除「${e(item.name)}」后，待发送的通知会停止投递。历史投递记录仍可查询。</p>`,
+        "删除",async () => {
+          await request(subscriptionPath(project) + "/" + path(id),"DELETE");
+          await reloadOutbound(project);
+          notice("通知已删除");
+        },{blockDismissWhileSubmitting:true});
+    },
     "outbound-test": async id => {
       const project = state.space.id;
       const sub = state.outbound.find(item => item.id === id);
@@ -298,15 +328,14 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
         dialog("试发审批卡片",field("userId","接收成员",{options,required:true}),"试发",async (form,panel) => {
           await request(target,"POST",{userId:Number(new FormData(form).get("userId"))});
           panel.close();
-          if (state.space?.id === project && state.view === "outbound") await records(sub.id);
+          notice("已提交试发，可在投递查询查看结果");
           return false;
         });
         return;
       }
       await request(target,"POST",{});
-      if (state.space?.id === project && state.view === "outbound") await records(sub.id);
+      notice("已提交试发，可在投递查询查看结果");
     },
-    "outbound-records": records,
     "import-template": importTemplate,
     "export-template": async id => {
       const template = await request("/flows/" + path(id) + "/template");

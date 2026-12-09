@@ -218,3 +218,59 @@ func TestWorkQueryPaginationAndInbox(t *testing.T) {
 		t.Fatalf("frozen workspace exposed actionable tasks: %+v", assigned)
 	}
 }
+
+func TestBusinessWorkbenchScopesAdditionalFieldsToPublishedFlows(t *testing.T) {
+	f := seedWorkQueries(t)
+	column := "field:" + f.flow + ":period"
+	app := requestJSONAuthed[domain.BusinessApp](t, f.handler, f.admin, "POST", workAPI+"/apps", domain.BusinessApp{
+		ProjectID: f.project, Name: "带账期列", Flows: []string{f.flow}, Columns: []string{column, "field:unknown:period", "field:period"},
+	}, 200)
+	if len(app.Columns) != 2 || app.Columns[0] != column || app.Columns[1] != "field:period" {
+		t.Fatalf("scoped and legacy columns were not preserved: %v", app.Columns)
+	}
+	type fieldColumn struct{ Key, Label, Type string }
+	type workbench struct {
+		ID           string
+		ColumnFields map[string][]fieldColumn
+	}
+	list := requestJSONAuthed[[]workbench](t, f.handler, f.reviewer, "GET", workAPI+"/apps?projectId="+f.project, nil, 200)
+	for _, item := range list {
+		if item.ID != app.ID {
+			continue
+		}
+		if fields := item.ColumnFields[f.flow]; len(fields) != 1 || fields[0] != (fieldColumn{"period", "账期", "date"}) {
+			t.Fatalf("expected stable published metadata, got %+v", fields)
+		}
+		return
+	}
+	t.Fatal("configured workbench not visible")
+}
+
+func TestBusinessAuditFindsRenamedOrDeletedConfigByDisplayName(t *testing.T) {
+	f := seedWorkQueries(t)
+	now := time.Now().UTC()
+	channel := domain.BusinessNotificationChannel{ID: "audit-channel", Name: "审计测试渠道", Kind: "wecom_group",
+		Spaces: []string{f.project}, Disabled: true, DeletedAt: &now, Credential: "test-sentinel"}
+	if err := f.store.DB.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	action := "notification.channel.delete"
+	if err := f.store.RecordBusinessAudit(domain.BusinessAuditEvent{ActorID: f.admin.ID, Action: action, Target: channel.ID}); err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"pageSize": {"20"}, "action": {action}, "target": {channel.Name}}
+	page := requestJSONAuthed[struct{ Items []domain.BusinessAuditEvent }](t, f.handler, f.admin, "GET", workAPI+"/platform/audit?"+query.Encode(), nil, 200)
+	if len(page.Items) != 1 || page.Items[0].TargetName != channel.Name || page.Items[0].Action != action || page.Items[0].Target != channel.ID {
+		t.Fatalf("audit record lost its name, code or raw ID: %v", page.Items)
+	}
+	if err := f.store.RecordBusinessAudit(domain.BusinessAuditEvent{ActorID: f.admin.ID, Action: "monitor.rule.save", Detail: "idle"}); err != nil {
+		t.Fatal(err)
+	}
+	query.Set("target", "流程闲置")
+	query.Set("action", "monitor.rule.save")
+	rules := requestJSONAuthed[struct{ Items []domain.BusinessAuditEvent }](t, f.handler, f.admin, "GET", workAPI+"/platform/audit?"+query.Encode(), nil, 200)
+	if len(rules.Items) != 1 || rules.Items[0].TargetName != "流程闲置" || rules.Items[0].Detail != "idle" {
+		t.Fatalf("rule audit name or raw code missing: %v", rules.Items)
+	}
+
+}

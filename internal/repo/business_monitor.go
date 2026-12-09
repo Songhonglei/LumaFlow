@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,34 +35,205 @@ func monitorThreshold(rules map[monitorRuleKey]domain.BusinessMonitorRule, item 
 	return domain.BusinessMonitorRule{}
 }
 
-func (r *BusinessMonitorRepo) BusinessMonitorRules(space string, platform bool) ([]domain.BusinessMonitorRule, error) {
-	var rows []domain.BusinessMonitorRule
-	q := r.DB.Order("space_id, flow_id, kind")
-	if !platform {
-		q = q.Where("space_id IN ?", []string{"", space})
+var ErrBusinessRuleDuplicate = errors.New("相同空间已配置此规则，可在列表中编辑或停用后删除")
+var ErrBusinessDeleteEnabled = errors.New("请先停用后再删除")
+
+func monitorRuleScope(db *gorm.DB, rule domain.BusinessMonitorRule) *gorm.DB {
+	return db.Where("space_id = ? AND flow_id = ? AND kind = ?", rule.SpaceID, rule.FlowID, rule.Kind)
+}
+
+func sameMonitorRule(a, b domain.BusinessMonitorRule) bool {
+	return a.SpaceID == b.SpaceID && a.FlowID == b.FlowID && a.Kind == b.Kind
+}
+
+func monitorRule(db *gorm.DB, key domain.BusinessMonitorRule) (domain.BusinessMonitorRule, error) {
+	var row domain.BusinessMonitorRule
+	err := monitorRuleScope(db, key).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) && key.SpaceID == "" && key.FlowID == "" {
+		for _, rule := range domain.DefaultBusinessMonitorRules() {
+			if rule.Kind == key.Kind {
+				return rule, nil
+			}
+		}
 	}
+	if err == nil && row.DeletedAt != nil {
+		return row, gorm.ErrRecordNotFound
+	}
+	return row, err
+}
+
+func (r *BusinessMonitorRepo) monitorDefaults() ([]domain.BusinessMonitorRule, error) {
+	var stored []domain.BusinessMonitorRule
+	if err := r.DB.Where("space_id = '' AND flow_id = ''").Find(&stored).Error; err != nil {
+		return nil, err
+	}
+	defaults := domain.DefaultBusinessMonitorRules()
+	for i, rule := range defaults {
+		for _, row := range stored {
+			if row.Kind == rule.Kind {
+				defaults[i] = row
+				break
+			}
+		}
+	}
+	return defaults, nil
+}
+
+func (r *BusinessMonitorRepo) BusinessMonitorRules(space string, platform bool) ([]domain.BusinessMonitorRule, error) {
+	defaults, err := r.monitorDefaults()
+	if err != nil {
+		return nil, err
+	}
+	active := slices.DeleteFunc(defaults, func(rule domain.BusinessMonitorRule) bool { return rule.DeletedAt != nil })
+	q := r.DB.Where("space_id <> '' AND deleted_at IS NULL").Order("space_id, flow_id, kind")
+	if !platform {
+		q = q.Where("space_id = ?", space)
+	}
+	var rows []domain.BusinessMonitorRule
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := domain.DefaultBusinessMonitorRules()
-	for _, row := range rows {
-		if row.SpaceID == "" {
-			for i, rule := range out {
-				if rule.Kind == row.Kind && rule.SpaceID == "" {
-					out[i] = row
-					break
-				}
-			}
-		} else {
-			out = append(out, row)
-		}
-	}
-	return out, nil
+	return append(active, rows...), nil
 }
 
-func (r *BusinessMonitorRepo) SaveBusinessMonitorRule(rule domain.BusinessMonitorRule, event domain.BusinessAuditEvent) error {
+// BusinessMonitorRulePage places the effective platform defaults before overrides.
+func (r *BusinessMonitorRepo) BusinessMonitorRulePage(page, limit int) ([]domain.BusinessMonitorRule, []domain.BusinessMonitorRule, bool, error) {
+	defaults, err := r.monitorDefaults()
+	if err != nil {
+		return nil, nil, false, err
+	}
+	active := slices.DeleteFunc(slices.Clone(defaults), func(rule domain.BusinessMonitorRule) bool { return rule.DeletedAt != nil })
+	builtIn := domain.DefaultBusinessMonitorRules()
+	for i := range defaults {
+		if defaults[i].DeletedAt != nil {
+			defaults[i] = builtIn[i]
+		}
+	}
+	offset := (page - 1) * limit
+	rows := []domain.BusinessMonitorRule{}
+	if offset < len(active) {
+		rows = append(rows, active[offset:]...)
+	}
+	offset = max(offset-len(active), 0)
+	var overrides []domain.BusinessMonitorRule
+	if err := r.DB.Where("space_id <> '' AND deleted_at IS NULL").Order("space_id, flow_id, kind").
+		Offset(offset).Limit(limit + 1 - len(rows)).Find(&overrides).Error; err != nil {
+		return nil, nil, false, err
+	}
+	rows = append(rows, overrides...)
+	return rows[:min(limit, len(rows))], defaults, len(rows) > limit, nil
+}
+
+func monitorRuleDuplicate(db *gorm.DB, rule domain.BusinessMonitorRule, previous *domain.BusinessMonitorRule) (bool, error) {
+	if rule.SpaceID == "" {
+		if previous != nil && sameMonitorRule(rule, *previous) {
+			return false, nil
+		}
+		_, err := monitorRule(db, rule)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	q := db.Model(&domain.BusinessMonitorRule{}).Where("space_id = ? AND kind = ? AND deleted_at IS NULL", rule.SpaceID, rule.Kind)
+	if previous != nil {
+		q = q.Where("NOT (space_id = ? AND kind = ? AND flow_id = ?)", previous.SpaceID, previous.Kind, previous.FlowID)
+	}
+	var count int64
+	err := q.Count(&count).Error
+	return count > 0, err
+}
+
+func (r *BusinessMonitorRepo) BusinessMonitorRuleDuplicate(rule domain.BusinessMonitorRule, previous *domain.BusinessMonitorRule) (bool, error) {
+	return monitorRuleDuplicate(r.DB, rule, previous)
+}
+
+func persistMonitorRule(tx *gorm.DB, rule domain.BusinessMonitorRule, replaceActive bool) error {
+	updates := map[string]any{"minutes": rule.Minutes, "enabled": rule.Enabled, "deleted_at": rule.DeletedAt, "scope_key": rule.ScopeKey}
+	if !replaceActive {
+		if err := tx.Create(&rule).Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+			return err
+		}
+		// A deleted rule keeps its primary key. Only that tombstone can be reused.
+		result := monitorRuleScope(tx.Model(&domain.BusinessMonitorRule{}), rule).Where("deleted_at IS NOT NULL").Updates(updates)
+		if result.Error != nil && !errors.Is(result.Error, gorm.ErrDuplicatedKey) {
+			return result.Error
+		}
+		if result.RowsAffected == 0 || result.Error != nil {
+			return ErrBusinessRuleDuplicate
+		}
+		return nil
+	}
+	var stored domain.BusinessMonitorRule
+	err := monitorRuleScope(tx.Clauses(clause.Locking{Strength: "UPDATE"}), rule).Take(&stored).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		err = tx.Create(&rule).Error
+	case err == nil:
+		err = monitorRuleScope(tx.Model(&domain.BusinessMonitorRule{}), rule).Updates(updates).Error
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return ErrBusinessRuleDuplicate
+	}
+	return err
+}
+
+func (r *BusinessMonitorRepo) SaveBusinessMonitorRule(rule domain.BusinessMonitorRule, previous *domain.BusinessMonitorRule, event domain.BusinessAuditEvent) (domain.BusinessMonitorRule, error) {
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		var old domain.BusinessMonitorRule
+		if previous != nil {
+			var err error
+			old, err = monitorRule(tx.Clauses(clause.Locking{Strength: "UPDATE"}), *previous)
+			if err != nil {
+				return err
+			}
+			rule.Enabled = old.Enabled
+		}
+		duplicate, err := monitorRuleDuplicate(tx, rule, previous)
+		if err != nil {
+			return err
+		}
+		if duplicate {
+			return ErrBusinessRuleDuplicate
+		}
+		if previous != nil && !sameMonitorRule(rule, old) {
+			now := time.Now().UTC()
+			old.Enabled, old.DeletedAt, old.ScopeKey = false, &now, nil
+			if err := persistMonitorRule(tx, old, true); err != nil {
+				return err
+			}
+		}
+		key := rule.SpaceID + ":" + rule.Kind
+		rule.ScopeKey = &key
+		if err := persistMonitorRule(tx, rule, previous != nil && sameMonitorRule(rule, old)); err != nil {
+			return err
+		}
+		return tx.Create(&event).Error
+	})
+	return rule, err
+}
+
+func (r *BusinessMonitorRepo) CreateBusinessMonitorRule(rule domain.BusinessMonitorRule, event domain.BusinessAuditEvent) error {
+	_, err := r.SaveBusinessMonitorRule(rule, nil, event)
+	return err
+}
+
+func (r *BusinessMonitorRepo) ChangeBusinessMonitorRuleStatus(key domain.BusinessMonitorRule, enabled *bool, event domain.BusinessAuditEvent) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&rule).Error; err != nil {
+		rule, err := monitorRule(tx.Clauses(clause.Locking{Strength: "UPDATE"}), key)
+		if err != nil {
+			return err
+		}
+		if enabled == nil {
+			if rule.Enabled {
+				return ErrBusinessDeleteEnabled
+			}
+			now := time.Now().UTC()
+			rule.DeletedAt, rule.ScopeKey = &now, nil
+		} else {
+			rule.Enabled = *enabled
+		}
+		if err := persistMonitorRule(tx, rule, true); err != nil {
 			return err
 		}
 		return tx.Create(&event).Error

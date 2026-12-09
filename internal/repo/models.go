@@ -804,7 +804,7 @@ func allModels() []any {
 		domain.BusinessUserProfile{}, domain.BusinessAuditEvent{},
 		insightSourceRow{}, insightExecutionRow{},
 		domain.BusinessFlow{}, domain.BusinessRelease{}, domain.BusinessApp{}, domain.BusinessRun{}, domain.BusinessDecision{}, domain.BusinessConnection{}, domain.BusinessResourceState{}, domain.BusinessSharedResource{}, domain.BusinessWebhook{}, domain.BusinessSchedule{}, domain.BusinessDocument{}, domain.BusinessNotification{}, businessNotificationHead{},
-		domain.BusinessSubscription{}, domain.BusinessDelivery{}, domain.BusinessNotificationChannel{}, domain.BusinessNotificationRecipient{},
+		domain.BusinessSubscription{}, domain.BusinessDelivery{}, domain.BusinessNotificationChannel{},
 		domain.BusinessMonitorRule{}, domain.BusinessMonitorAlert{}, domain.BusinessMonitorScan{}, domain.BusinessFlowActivity{},
 		projectRow{}, projectMemberRow{}, projectJoinRequestRow{}, projectCredentialRow{}, repositoryRow{}, businessDomainRow{}, businessDomainAssignmentRow{},
 		agentRow{}, ruleRow{}, skillRow{}, skillFileRow{}, mcpServerRow{}, mcpFileRow{}, executorRow{},

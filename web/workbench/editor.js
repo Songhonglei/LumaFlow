@@ -149,14 +149,19 @@ function inspector(draft, node, catalog) {
     config = field("node-config", "脚本模板", { options:opt("summary", "汇总字段", node.config) + opt("negative_balances", "负余额检查（示例）", node.config) });
   } else if (node.type === "subflow") {
     const selected = (catalog.subflows || []).find(item => item.id === node.config && item.flowId !== draft.id);
-    const choice = selected ? opt(selected.id,selected.flowName,selected.id) :
-      opt("",node.config ? "原子流程不可用，请重新搜索" : "搜索后选择子流程","");
-    config = `<search><form id="subflow-search-form" aria-label="搜索子流程">
-      ${field("subflow-search","搜索子流程",{type:"search",help:"输入至少 2 个字符。",extra:'autocomplete="off"',
-        trailingAction:`<button type="submit" class="button icon subflow-search-button" aria-label="搜索子流程" title="搜索子流程" disabled>${icon("search")}</button>`})}
-    </form></search>
-    ${field("node-subflow","子流程",{options:choice,extra:'disabled aria-describedby="subflow-search-status"'})}
-    <p id="subflow-search-status" class="field-help" role="status"></p>`;
+    const placeholder = node.config && !selected ? "原子流程不可用，请重新搜索" : "输入至少 2 个字符";
+    config = `<search><form id="subflow-search-form" aria-label="搜索子流程" data-selected-name="${e(selected?.flowName || "")}">
+      <div class="field"><label for="subflow-search">子流程</label>
+      <div class="subflow-picker">
+        <input id="subflow-search" name="subflow-search" type="text" role="combobox" aria-autocomplete="list"
+          aria-expanded="false" aria-controls="subflow-options" autocomplete="off"
+          placeholder="${placeholder}" value="${e(selected?.flowName || "")}">
+        <button type="submit" class="button icon subflow-search-button" aria-label="搜索子流程" title="搜索子流程"
+          tabindex="-1">${icon("search")}</button>
+        <ul id="subflow-options" class="subflow-options" role="listbox" aria-label="匹配的子流程" hidden></ul>
+      </div>
+      <p id="subflow-search-status" class="field-help" role="status"></p></div>
+    </form></search>`;
   } else if (node.type === "approval") {
     config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
   } else if (node.type !== "condition") {
@@ -171,7 +176,8 @@ function inspector(draft, node, catalog) {
     config = field("node-field", "比较字段", { options:opt("", "请选择", node.field) + refs.map(([id, name]) => opt(id, name, node.field)).join("") })
       + field("node-equals", "等于", { value:node.equals, help:"命中时走命中路线，其余走默认路线。" });
   }
-  return `<aside class="panel inspector"><h2>节点设置</h2><section>
+  return `<aside class="panel inspector"><header class="inspector-head"><h2>节点设置</h2>
+    ${button("移除节点", "remove-node", { kind:"text error" })}</header><section>
     ${field("node-name", "节点名称", { value:node.name, required:true })}${config}
     ${branch ? field("node-route", "分支路线", { options:opt("", "请选择", node.route) + opt("true", "命中", node.route) + opt("false", "默认", node.route) }) : ""}
     <details ${chosen.length || branch ? "open" : ""}><summary id="dependencies">前置节点${chosen.length ? ` · ${chosen.length}` : ""}</summary>
@@ -179,7 +185,6 @@ function inspector(draft, node, catalog) {
     </details></section>
     ${node.type === "subflow" ? subflowMappings(draft,node,catalog.subflowDetails?.[node.config]) : ""}
     ${["script","api","external_agent","mcp","llm"].includes(node.type) ? mappingFields(draft, node) : ""}
-    ${button("移除节点", "remove-node", { kind:"text error" })}
     </aside>`;
 }
 

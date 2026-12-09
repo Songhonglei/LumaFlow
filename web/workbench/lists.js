@@ -19,7 +19,7 @@ const picker = (key,label,items,value,first,options = {}) => field(key,label,{
   ...options,
   options:first ? choices(items,value,first) : items.map(([id,text]) => opt(id,text,value)).join(""),
 });
-const search = (key,label,value) => field(key,label,{type:"search",value,hideLabel:true,
+const search = (key,label,value,prefix = "") => field(prefix + key,label,{name:key,type:"search",value,hideLabel:true,
   extra:`maxlength="160" placeholder="${e(label)}"`});
 const dateFields = filters => field("start","开始日期",{type:"date",value:filters.start}) +
   field("end","结束日期",{type:"date",value:filters.end});
@@ -109,9 +109,9 @@ export function listPage(result, content, emptyText, {filtered = false, page = 1
     ${button("下一页","review-next",{extra:result.next ? "" : "disabled"})}</nav>`;
 }
 
-export function localFilterBar(key, filters, searchLabel, facets = []) {
+export function localFilterBar(key, filters, searchLabel, facets = [], prefix = "") {
   return `<form class="list-filters compact" data-local-filter="${e(key)}">
-    ${search("q",searchLabel,filters.q)}${facets.map(([id,label,values,first]) => picker(id,label,values,filters[id],first,inControl)).join("")}
+    ${search("q",searchLabel,filters.q,prefix)}${facets.map(([id,label,values,first]) => picker(prefix + id,label,values,filters[id],first,{...inControl,name:id})).join("")}
     <div class="list-filter-actions"><button type="submit" class="button secondary">筛选</button>${button("清空","clear-local",{id:key,kind:"ghost"})}</div></form>`;
 }
 

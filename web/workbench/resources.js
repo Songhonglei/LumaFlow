@@ -50,8 +50,6 @@ export function resourcePanels(resources, selected, platform = false, filters = 
   const scope = platform ? [["all","所有空间"],["projects","指定空间"]] : Object.entries(scopeLabels);
   const filterKey = platform ? "platform-resources" : "resources";
   return `<section class="panel tabbed-panel resource-panels">
-    ${localFilterBar(filterKey,filters,"搜索资源",[["scope","作用范围",scope,"全部范围"],
-      ["status","状态",[["active","有效"],["inactive","已停用或作废"]],"全部状态"]])}
     <div class="content-tabs resource-tabs" role="tablist" aria-label="资源类型">
       ${tabs.map(({kind,label,items}) => {
         const count = items.filter(item => !item.voided).length;
@@ -62,6 +60,8 @@ export function resourcePanels(resources, selected, platform = false, filters = 
       }).join("")}
     </div>
     ${tabs.filter(tab => tab.actions).map(({kind,actions}) => `<div class="tab-actions" data-tab-actions="resource-tab-${kind}"${selected === kind ? "" : " hidden"}>${actions}</div>`).join("")}
+    ${localFilterBar(filterKey,filters,"搜索资源",[["scope","作用范围",scope,"全部范围"],
+      ["status","状态",[["active","有效"],["inactive","已停用或作废"]],"全部状态"]])}
     ${tabs.map(({kind,items,type,actions}) => {
       const describe = item => [item.operation || item.model, item.managed ? "共享" : item.preset ? "部署预设" : item.flowScoped ? "流程专用" : "空间专用"].filter(Boolean).join(" · ");
       const metadata = platform ? item => item.scope === "all" ? "所有空间" : `指定空间 · ${item.projects?.length || 0} 个` : describe;
