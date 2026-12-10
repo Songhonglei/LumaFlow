@@ -17,7 +17,7 @@ for edition in minimal standard full; do
   (
     cd "$stage/$bundle"
     COMPOSE_PROJECT_NAME="lumaflow-smoke-$edition-$$"
-    export COMPOSE_PROJECT_NAME LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION=1
+    export COMPOSE_PROJECT_NAME LUMAFLOW_ALLOW_MEMBER_SPACE_CREATION=1 LUMAFLOW_INSTALL_DEMO=0
     trap 'if [[ -f .env ]]; then bash scripts/lumaflow.sh down --volumes; fi' EXIT
     image=$(<.lumaflow-image)
     # Force an import of the bundled tags, even if the daemon built the images.
@@ -34,7 +34,17 @@ for edition in minimal standard full; do
       bash scripts/lumaflow.sh install
     fi
     curl --noproxy '*' -fsS http://127.0.0.1:8090/api/health
-    curl --noproxy '*' -fsS http://127.0.0.1:8090/work/ | grep -F '<title>工作台 · Luma Flow</title>'
+    demo_rows=$(bash scripts/lumaflow.sh exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u loopforge -NB loopforge' <<'SQL'
+SELECT (SELECT COUNT(*) FROM projects WHERE id = 'welcome')
+     + (SELECT COUNT(*) FROM workflows WHERE id = 'welcome-workflow');
+SQL
+    )
+    test "$demo_rows" = 0
+    workbench=http://127.0.0.1:8090/work
+    task_query='?task=smoke-task&space=smoke-space'
+    curl --noproxy '*' -fsS "$workbench/$task_query" | grep -F '<title>工作台 · Luma Flow</title>'
+    final_url=$(curl --noproxy '*' -fsSL -o /dev/null -w '%{url_effective}' "$workbench$task_query")
+    test "$final_url" = "$workbench/$task_query"
     bash scripts/lumaflow.sh exec -T platform sh -eu -c '
       python3 -c "import csv, urllib.request"
       docker --version

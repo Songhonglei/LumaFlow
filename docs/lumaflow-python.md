@@ -40,6 +40,7 @@ Luma Flow v0.3.0 的 `lumaflow-sdk 0.3.0` 提供 `lumaflow` 命令。可从同�
 
 ```bash
 python3 -m pip install ./sdk/python
+lumaflow --version
 lumaflow whoami --json
 lumaflow apps
 lumaflow flows list --app APP_ID
@@ -51,6 +52,6 @@ lumaflow approval approve RUN_ID --node NODE_ID --attempt 1 --node-attempt 1 --w
 lumaflow run get RUN_ID
 ```
 
-`--input -` 从标准输入读取。文本附件和原件都可用 `--file FIELD=PATH`。CLI 按已发布表单类型编码。补件用 `run resubmit RUN_ID --attempt N`，保留现有附件用 `--keep FIELD`。审批退回使用 `approval return`，同时传入退回原因 `--note`。任务及待办列表用 `--before` 继续读取上一页返回的 `next`。
+`--input` 接收 JSON 文件路径，传 `-` 时从标准输入读取 JSON。文本附件和原件都可用 `--file FIELD=PATH`。CLI 按已发布表单类型编码。补件用 `run resubmit RUN_ID --attempt N`，保留现有附件用 `--keep FIELD`。审批退回使用 `approval return`，同时传入退回原因 `--note`。任务及待办列表用 `--before` 继续读取上一页返回的 `next`。查看产物时，从 `run get` 的 `evidence[]` 读取目标产物的 `id` 和 `attempt`，传给 `run evidence RUN_ID ARTIFACT_ID --attempt N`。
 
 命令默认在标准输出返回 JSON。错误在标准错误返回 JSON。退出码 `0` 表示查询成功、提单已受理或审批已生效，`2` 表示输入错误，`3` 表示授权失败，`4` 表示冲突，`5` 表示连接或协议异常，`6` 表示审批决定已保存、仍待生效，其他 API 错误返回 `1`。中断后可沿用原提单编号和输入，审批需用同一节点和尝试号先读回状态。

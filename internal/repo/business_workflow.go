@@ -14,6 +14,7 @@ import (
 type BusinessWorkflowRepo struct{ db *gorm.DB }
 
 var ErrBusinessRevision = errors.New("配置已更新，请刷新后重试")
+var ErrBusinessRequestConflict = errors.New("此提交编号已用于不同的流程输入")
 
 type BusinessFlowOverview struct {
 	domain.BusinessFlow `gorm:"embedded"`
@@ -264,7 +265,7 @@ func (r *BusinessWorkflowRepo) reserveBusinessRun(run domain.BusinessRun, defini
 	err := r.db.First(&saved, "request_key = ?", run.RequestKey).Error
 	if err == nil {
 		if saved.RequestHash != run.RequestHash {
-			return saved, ErrBusinessRevision
+			return saved, ErrBusinessRequestConflict
 		}
 		return saved, nil
 	}

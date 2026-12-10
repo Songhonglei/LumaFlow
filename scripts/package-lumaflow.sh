@@ -75,6 +75,8 @@ printf '\n' >> "$root/.lumaflow-bundle"
   else
     printf "Run \`bash scripts/lumaflow.sh install\`. Docker pulls MySQL 8.4 on first installation if needed.\n\n"
   fi
+  printf 'The installer applies the Luma Flow Compose configuration and database setup. The base Compose file starts LoopForge without the Luma Flow workbench.\n\n'
+  printf 'Set LUMAFLOW_INSTALL_DEMO=1 before running the installer to add the optional LoopForge welcome project and workflow.\n\n'
   printf 'Open [the workbench](http://127.0.0.1:8090/work/) after startup.\n'
 } > "$root/README.md"
 

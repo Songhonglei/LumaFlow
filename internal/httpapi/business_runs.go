@@ -146,10 +146,6 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID strin
 		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values, Documents: documents,
 	}, release.ExecutionDefinition(), webhookKeyRevision, audit...)
 	if err != nil {
-		if webhookID != "" && errors.Is(err, repo.ErrBusinessRevision) {
-			workAbort(c, 409, "此提交编号已用于不同的流程输入")
-			return domain.BusinessRun{}, false
-		}
 		workError(c, err)
 		return domain.BusinessRun{}, false
 	}
@@ -774,8 +770,12 @@ func (h *businessWorkflowHandlers) decide(c *gin.Context) {
 	}
 	actor := workActor(c).ID
 	p, _ := h.repo.Project(run.ProjectID)
-	if !h.canStartAs(p, actor) || (actor == run.OwnerID && release.Number > 0) {
-		workAbort(c, 403, "经办人不能复核自己的任务")
+	if actor == run.OwnerID && release.Number > 0 {
+		workAbort(c, 403, "发起人不能审批自己提交的任务")
+		return
+	}
+	if !h.canStartAs(p, actor) {
+		workAbort(c, 403, "你没有权限审批该任务")
 		return
 	}
 	req.Note = strings.TrimSpace(req.Note)
@@ -791,7 +791,7 @@ func (h *businessWorkflowHandlers) decide(c *gin.Context) {
 		return
 	}
 	if req.Attempt != run.Attempt {
-		workAbort(c, 409, "任务已更新，请刷新")
+		workAbort(c, 409, "任务运行次数已变化，请刷新后确认当前待办")
 		return
 	}
 	decisionID := fmt.Sprintf("%s:%d:%s:%d", run.ID, run.Attempt, req.NodeID, req.NodeAttempt)

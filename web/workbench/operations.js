@@ -2,6 +2,7 @@ import {button, e, field, opt, path, request, revealContentTab, time, icon, bind
 import { localFilterBar, matchesFilter, filterEmpty } from "./lists.js";
 
 const channelPath = "/platform/notification-channels";
+const publicURLPath = "/platform/public-url";
 const canTestChannel = kind => kind.endsWith("_direct") || kind === "dingtalk_group";
 const channelLabels = {
   dingtalk_group:"钉钉群机器人",feishu_group:"飞书群机器人",wecom_group:"企业微信群机器人",
@@ -23,6 +24,43 @@ const choices = (labels,selected) => Object.entries(labels).map(([key,label]) =>
 const cell = (value,label = "") => `<td ${label ? `data-label="${e(label)}"` : ""}>${e(value ?? "—")}</td>`;
 const td = markup => "<td>" + markup + "</td>";
 
+function monitorHelp(id, label, message) {
+  return `<span class="monitor-help"><button type="button" class="button ghost icon" aria-label="${e(label)}"
+    aria-controls="${id}" aria-expanded="false">${icon("info")}</button><span id="${id}" class="monitor-help-text"
+    role="tooltip" hidden>${e(message)}</span></span>`;
+}
+
+function bindMonitorHelp(panel) {
+  let active;
+  function show(control) {
+    if (active === control) return;
+    if (active) {
+      active.querySelector("[role=tooltip]").hidden = true;
+      active.querySelector("button").setAttribute("aria-expanded","false");
+    }
+    active = control;
+    if (!control) return;
+    control.querySelector("[role=tooltip]").hidden = false;
+    control.querySelector("button").setAttribute("aria-expanded","true");
+  }
+  for (const control of panel.querySelectorAll(".monitor-help")) {
+    const trigger = control.querySelector("button");
+    const close = () => { if (active === control) show(); };
+    trigger.addEventListener("focus",() => show(control));
+    trigger.addEventListener("click",() => show(control));
+    trigger.addEventListener("blur",close);
+    control.addEventListener("pointerenter",event => { if (event.pointerType !== "touch") show(control); });
+    control.addEventListener("pointerleave",() => { if (document.activeElement !== trigger) close(); });
+  }
+  panel.addEventListener("pointerdown",event => { if (active && !active.contains(event.target)) show(); });
+  panel.addEventListener("keydown",event => {
+    if (event.key === "Escape" && active) {
+      show();
+      event.preventDefault();
+    }
+  });
+}
+
 function table(label, columns, rows, compact = false, emptyText = "暂无记录") {
   return `<div class="member-list operation-table${compact ? " notification-table" : ""}" role="region" aria-label="${e(label)}" tabindex="0"><table class="flow-table">
     <thead><tr>${columns.map(column => `<th scope="col">${e(column)}</th>`).join("")}</tr></thead>
@@ -40,7 +78,10 @@ export function channelsView(state, heading, filters = {}) {
     ${button(channel.disabled ? "启用" : "停用","channel-status",{id:channel.id,kind:"text"})}
     ${channel.disabled ? button("删除","channel-delete",{id:channel.id,kind:"text error"}) : ""}
   </div></td></tr>`);
-  return heading("通知渠道","",button("新建渠道","edit-channel",{kind:"primary",glyph:"plus"})) +
+  return heading("通知渠道","",`<div class="row">
+    ${button("外部访问地址","notification-public-url")}
+    ${button("新建渠道","edit-channel",{kind:"primary",glyph:"plus"})}
+  </div>`) +
     `<section class="panel">${localFilterBar("platform-channels",filters,"搜索渠道",[
       ["status","状态",[["enabled","已启用"],["disabled","已停用"]],"全部状态"],
     ])}${table("通知渠道",["名称","类型","授权空间数","状态","操作"],rows,true,filterEmpty(filters,"还没有通知渠道"))}</section>`;
@@ -133,6 +174,24 @@ const channelFields = {
 };
 
 export function operationsActions({state,dialog,render,notice,writeRoute}) {
+  async function editPublicURL() {
+    const address = await request(publicURLPath);
+    if (state.view !== "platform-channels") return;
+    const source = {settings:"平台设置",env:"部署配置"}[address.source];
+    dialog("外部访问地址",
+      `<dl class="operation-summary"><dt>当前地址</dt><dd>${e(address.value || "未配置")}</dd>
+        ${source ? `<dt>配置来源</dt><dd>${e(source)}</dd>` : ""}</dl>` +
+      field("notification-address","外部访问地址",{
+        value:address.stored,type:"url",extra:'maxlength="512" placeholder="https://flow.example.com" autocomplete="off" spellcheck="false"',
+        help:"通知中的单据链接使用此地址。请填写收件人可访问的域名或 IP，留空时沿用部署配置。",
+      }) + (address.warning ? `<p class="muted">${e(address.warning)}</p>` : ""),
+      "保存",async form => {
+        const value = form.elements.namedItem("notification-address").value;
+        const saved = await request(publicURLPath,"PUT",{value});
+        notice(saved.warning ? "已保存。" + saved.warning : "外部访问地址已保存");
+      },{resourceForm:true,blockDismissWhileSubmitting:true});
+  }
+
   async function channelForm(id) {
     const saved = state.channels.find(row => row.id === id);
     const panel = dialog(saved ? "编辑通知渠道" : "新建通知渠道",
@@ -343,18 +402,18 @@ export function operationsActions({state,dialog,render,notice,writeRoute}) {
       kind:form.elements.ruleKind.value,
       previous,
     });
-    const help = `<span class="monitor-help"><button type="button" class="button ghost icon" aria-label="规则说明"
-      aria-describedby="monitor-rule-help">${icon("info")}</button><span id="monitor-rule-help" class="monitor-help-text"
-      role="tooltip" hidden>${e(ruleHelp[initial.kind])}</span></span>`;
     const panel = dialog(saved ? "编辑规则" : "新增规则",
       field("ruleSpaceId","适用空间",{options:opt("","全部空间",initial.spaceId) +
         state.monitorSpaces.filter(row => row.state === "active" || row.id === initial.spaceId)
           .map(row => opt(row.id,row.name,initial.spaceId)).join("")}) +
       '<div data-monitor-rule-flow></div>' +
-      '<div class="monitor-rule-kind">' +
-      field("ruleKind","规则",{options:choices(ruleLabels,initial.kind),trailingAction:help}) +
-      '</div>' + duplicateMessage +
-      field("ruleMinutes","阈值（分钟）",{type:"number",value:initial.minutes,required:true,extra:'min="1" max="1051200"'}),
+      field("ruleKind","规则",{
+        options:choices(ruleLabels,initial.kind),trailingAction:monitorHelp("monitor-rule-help","规则说明",ruleHelp[initial.kind]),
+      }) + duplicateMessage +
+      field("ruleMinutes","阈值（分钟）",{
+        type:"number",value:initial.minutes,required:true,extra:'min="1" max="1051200"',
+        trailingAction:monitorHelp("monitor-threshold-help","阈值说明","达到阈值后，在下一次扫描时生成告警"),
+      }),
       "保存",async form => {
         if (!await checkDuplicate()) return false;
         await request("/platform/monitor/rules",saved ? "PUT" : "POST",{
@@ -397,20 +456,8 @@ export function operationsActions({state,dialog,render,notice,writeRoute}) {
     space.addEventListener("change",() => loadFlows(space.value === initial.spaceId ? initial.flowId : ""));
     loadFlows(initial.flowId);
 
-    const helpControl = form.querySelector(".monitor-help");
-    const trigger = helpControl.querySelector("button");
-    const tip = helpControl.querySelector("[role=tooltip]");
-    trigger.addEventListener("focus",() => { tip.hidden = false; });
-    trigger.addEventListener("click",() => { tip.hidden = false; });
-    trigger.addEventListener("blur",() => { tip.hidden = true; });
-    helpControl.addEventListener("pointerenter",event => { if (event.pointerType === "mouse") tip.hidden = false; });
-    helpControl.addEventListener("pointerleave",() => { if (document.activeElement !== trigger) tip.hidden = true; });
-    panel.addEventListener("keydown",event => {
-      if (event.key === "Escape" && !tip.hidden) {
-        tip.hidden = true;
-        event.preventDefault();
-      }
-    });
+    bindMonitorHelp(panel);
+    const tip = form.querySelector("#monitor-rule-help");
     kind.addEventListener("change",() => {
       tip.textContent = ruleHelp[kind.value];
       if (!saved) form.elements.ruleMinutes.value = defaults.find(rule => rule.kind === kind.value).minutes;
@@ -480,6 +527,7 @@ export function operationsActions({state,dialog,render,notice,writeRoute}) {
   }
 
   return {
+    "notification-public-url":editPublicURL,
     "edit-channel":channelForm,"test-channel":testChannel,"channel-status":channelStatus,"channel-delete":deleteChannel,"agent-tokens":agentTokens,
     "monitor-alert":alertForm,"monitor-tab":selectMonitorTab,
     "monitor-rule-edit":editMonitorRule,"monitor-rule-status":monitorRuleStatus,"monitor-rule-delete":deleteMonitorRule,

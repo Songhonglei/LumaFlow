@@ -36,6 +36,10 @@
 
 脚本为新安装生成独立 `.env`，启动 MySQL 和安装包指定的工作台镜像，并显式安装执行所需的数据库扩展和预设。默认绑定 `127.0.0.1`。需要配置端口时，可在首次运行前设置 `AGENTFLOW_HTTP_PORT`，已有安装修改 `.env` 后运行 `bash scripts/lumaflow.sh reload`。使用公网入口时配置 HTTPS，并在账号准备完成后用 `AGENTFLOW_ALLOW_SIGNUP=false` 关闭公开注册。
 
+安装包通过 `bash scripts/lumaflow.sh install` 同时加载两份 Compose 配置并初始化数据库。只加载基础 `compose.yaml` 时，`/work/` 和通知中的单据链接会返回 404。
+
+安装和升级默认只加载平台预设，保留已有体验项目和业务数据。需要创建「LoopForge 体验项目」及其演示流程时，执行 `LUMAFLOW_INSTALL_DEMO=1 bash scripts/lumaflow.sh install`。源码部署可在 `up` 命令前设置同一环境变量。
+
 ```sh
 bash scripts/lumaflow.sh ps
 bash scripts/lumaflow.sh logs --tail=100 platform

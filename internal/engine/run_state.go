@@ -50,7 +50,7 @@ func (e *Engine) updateRunAtErr(id string, allowExpiredLease bool, mutate func(*
 	for _, item := range pending {
 		e.applyObservation(&r, item.nodeID, item.event)
 	}
-	wasSucceeded := r.Status == "succeeded"
+	previousStatus := r.Status
 	if mutate != nil {
 		mutate(&r)
 	}
@@ -68,7 +68,8 @@ func (e *Engine) updateRunAtErr(id string, allowExpiredLease bool, mutate func(*
 	if current, ok := e.repo.RunStreamView(id); ok {
 		e.publishRun(current)
 	}
-	if !wasSucceeded && r.Status == "succeeded" && r.ExecutionContext.ParentRunID == "" && !r.IsWorkspace() {
+	releasedSlot := r.Status == "succeeded" || (r.Status == "waiting" && r.WorkflowSnapshot.Business)
+	if previousStatus != r.Status && releasedSlot && r.ExecutionContext.ParentRunID == "" && !r.IsWorkspace() {
 		e.wakeRunClaimLoop()
 	}
 	return true, nil

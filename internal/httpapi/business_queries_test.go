@@ -172,6 +172,32 @@ func TestWorkQueryPaginationAndInbox(t *testing.T) {
 	if assigned := get(f.reviewer, search+"&assigned=true", 200); len(assigned.Items) != 1 || assigned.Items[0]["canReview"] != true {
 		t.Fatalf("assigned pending tasks: %+v", assigned)
 	}
+	for i := range 31 {
+		run, err := f.store.BusinessRun(fmt.Sprintf("polish-run-%03d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.PutRun(domain.Run{ID: run.EngineID(), WorkflowID: run.ReleaseID, Status: "waiting",
+			Nodes: map[string]*domain.NodeRun{"review": {NodeID: "review", Status: "waiting_approval", Attempt: 1, StartedAt: run.CreatedAt}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pendingQuery := query + "&assigned=true&pageSize=30"
+	firstInbox := get(f.reviewer, pendingQuery, 200)
+	if len(firstInbox.Items) != 30 || firstInbox.Next == "" {
+		t.Fatalf("expected 30 pending approvals and a cursor, got %d", len(firstInbox.Items))
+	}
+	lastInbox := get(f.reviewer, pendingQuery+"&before="+url.QueryEscape(firstInbox.Next), 200)
+	if len(lastInbox.Items) != 2 || lastInbox.Next != "" {
+		t.Fatalf("expected two pending approvals on the last page, got %d", len(lastInbox.Items))
+	}
+	seen := map[any]bool{}
+	for _, item := range append(firstInbox.Items, lastInbox.Items...) {
+		if seen[item["id"]] || item["canReview"] != true {
+			t.Fatalf("duplicate or unassigned approval: %+v", item)
+		}
+		seen[item["id"]] = true
+	}
 	for _, user := range []domain.User{f.viewer, f.spare} {
 		if invisible := get(user, search, 200); len(invisible.Items) != 0 {
 			t.Fatalf("query returned a hidden task for %s: %+v", user.LoginName, invisible)

@@ -213,6 +213,13 @@ func (s *admissionScope) loadSnapshots(keys []string, exclude string) (map[strin
 		Where("status <> ? AND (status = ? OR admission_state IS NULL OR admission_state NOT IN ?)", "succeeded", "queued", []string{"unstarted", "released"}).
 		Where("(kind IS NULL OR kind <> ?) AND (workflow_id IS NULL OR workflow_id <> ?)", domain.RunKindWorkspace, domain.FreeCollaborationWorkflowID).
 		Where("(quota_parent_run_id IS NULL OR quota_parent_run_id = '')")
+	// Business runs parked before this policy still carry a held slot in the
+	// database. Exclude them immediately and reclaim a slot on their next resume.
+	business := "json_extract(snapshot, '$.business') = 1"
+	if s.tx.Dialector.Name() == "mysql" {
+		business = "JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.business')) = 'true'"
+	}
+	q = q.Where("CASE WHEN status = 'waiting' AND JSON_VALID(snapshot) THEN NOT COALESCE(" + business + ", FALSE) ELSE TRUE END")
 	if exclude != "" {
 		q = q.Where("id <> ?", exclude)
 	}
@@ -296,7 +303,7 @@ func (s *admissionScope) wouldQueue(key, exclude string, limit int) (bool, error
 // RunWouldQueueOnAdmission is a preflight for workspace restoration. Only the
 // eventual write under the bucket lock decides admission.
 func (r *RunsRepo) RunWouldQueueOnAdmission(run domain.Run) (bool, error) {
-	if !isTopLevelSOP(run) || run.AdmissionState != "released" && run.AdmissionState != "unstarted" && run.Status != "succeeded" {
+	if !isTopLevelSOP(run) || run.AdmissionState != "released" && run.AdmissionState != "unstarted" && run.Status != "succeeded" && !parkedBusinessRun(run) {
 		return false, nil
 	}
 	s := newAdmissionScope(r.DB)
@@ -328,6 +335,10 @@ func queuedMessage(key string) string {
 	return "等待平台执行机器可用运行名额"
 }
 
+func parkedBusinessRun(run domain.Run) bool {
+	return run.Status == "waiting" && run.WorkflowSnapshot.Business
+}
+
 // prepareRunAdmission freezes the run's quota identity and decides whether a
 // running write claims a slot. lockedKey is the bucket lock held by the
 // caller's transaction ("" for none).
@@ -343,6 +354,9 @@ func (r *RunsRepo) prepareRunAdmission(tx *gorm.DB, run *domain.Run, current run
 			run.ExecutionContext.RunnerWorkspaceLayout = cur.ExecutionContext.RunnerWorkspaceLayout
 		}
 		run.AdmissionState = current.AdmissionState
+		if parkedBusinessRun(cur) {
+			run.AdmissionState = "released"
+		}
 		if current.QueueEntered != nil {
 			run.QueueEnteredAt = *current.QueueEntered
 		}
@@ -394,6 +408,11 @@ func (r *RunsRepo) prepareRunAdmission(tx *gorm.DB, run *domain.Run, current run
 				run.AdmissionState = "unstarted"
 			}
 		}
+		// The business graph parks in waiting after its in-flight nodes finish.
+		// Keep the workspace for approval and return the execution slot.
+		if parkedBusinessRun(*run) {
+			run.AdmissionState = "released"
+		}
 		return nil
 	}
 	if run.IsWorkspace() || run.WorkflowID == domain.FreeCollaborationWorkflowID {
@@ -403,7 +422,7 @@ func (r *RunsRepo) prepareRunAdmission(tx *gorm.DB, run *domain.Run, current run
 		markRunQueued(run, time.Now().UTC())
 		return nil
 	}
-	if exists && current.Status != "succeeded" && current.AdmissionState != "unstarted" && current.AdmissionState != "released" {
+	if exists && current.Status != "succeeded" && run.AdmissionState != "unstarted" && run.AdmissionState != "released" {
 		run.AdmissionState = "held"
 		return r.checkParentAdmission(tx, run)
 	}

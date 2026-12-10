@@ -31,7 +31,7 @@ type businessWorkflowHandlers struct {
 
 const workAPI = "/api/work/v1"
 
-func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers {
+func registerBusinessWorkflow(g *gin.Engine, d *deps, settings *platformSettingsHandlers) *businessWorkflowHandlers {
 	connections, err := business.LoadConnections(os.Getenv("LUMAFLOW_CONNECTIONS_FILE"), os.Getenv("LUMAFLOW_ALLOW_HTTP_CONNECTIONS") == "1")
 	if err != nil {
 		log.Printf("Luma Flow connections unavailable: %v", err)
@@ -61,6 +61,13 @@ func registerBusinessWorkflow(g *gin.Engine, d *deps) *businessWorkflowHandlers 
 	group.POST("/platform/users/:id/:action", h.changePlatformUser)
 	group.GET("/platform/spaces", h.platformSpaces)
 	group.GET("/platform/audit", h.audit)
+	publicURL := func(c *gin.Context) {
+		if workInteractive(c) {
+			settings.publicURL(c)
+		}
+	}
+	group.GET("/platform/public-url", publicURL)
+	group.PUT("/platform/public-url", publicURL)
 	for _, prefix := range []string{"/platform/monitor", "/spaces/:id/monitor"} {
 		group.GET(prefix, h.monitorHandlers.alerts)
 		group.GET(prefix+"/alerts/:alertId", h.monitorHandlers.alert)
@@ -169,6 +176,9 @@ func isWorkStudioAssetPath(path, method string) bool {
 	if (path == "/api/projects" || path == "/api/health") && method == http.MethodGet {
 		return true
 	}
+	if path == "/api/platform/public-url" {
+		return method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete
+	}
 	for _, prefix := range []string{"/api/agents", "/api/skills", "/api/rules", "/api/mcp-servers", "/api/executors", "/api/sandboxes"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true
@@ -232,6 +242,7 @@ func workError(c *gin.Context, err error) {
 	case errors.As(err, &subscriptionConflict):
 		c.AbortWithStatusJSON(409, gin.H{"error": subscriptionConflict.Error(), "conflicts": subscriptionConflict.Messages()})
 	case errors.Is(err, repo.ErrBusinessRevision), errors.Is(err, repo.ErrBusinessResource),
+		errors.Is(err, repo.ErrBusinessRequestConflict),
 		errors.Is(err, repo.ErrBusinessRuleDuplicate), errors.Is(err, repo.ErrBusinessDeleteEnabled),
 		errors.Is(err, repo.ErrBusinessChannelDuplicate), errors.Is(err, repo.ErrBusinessSubscriptionDuplicate):
 		workAbort(c, 409, err.Error())

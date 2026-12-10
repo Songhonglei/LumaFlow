@@ -251,7 +251,7 @@ func (h *tokenHandlers) authTokens(c *gin.Context) {
 	case http.MethodPost:
 		var input struct {
 			Name          string `json:"name"`
-			ExpiresInDays int    `json:"expiresInDays"`
+			ExpiresInDays *int   `json:"expiresInDays"`
 			WorkScope     string `json:"workScope"`
 			SpaceID       string `json:"spaceId"`
 		}
@@ -267,9 +267,9 @@ func (h *tokenHandlers) authTokens(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, map[string]string{"error": "Token 名称不能超过 128 个字符"})
 			return
 		}
-		days := input.ExpiresInDays
-		if days == 0 {
-			days = 90
+		days := 90
+		if input.ExpiresInDays != nil {
+			days = *input.ExpiresInDays
 		}
 		if days < 1 || days > 365 {
 			c.JSON(http.StatusBadRequest, map[string]string{"error": "有效期必须在 1 到 365 天之间"})
