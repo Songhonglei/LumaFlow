@@ -1021,7 +1021,13 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .notification-tab-head > .button { flex:none; }
 .monitor-scan { text-align:end; flex:none; font-size:.85rem; white-space:nowrap; margin-inline-start:auto; }
 .monitor-scan-compact { display:none; }
-.field-with-action:has(> .monitor-help) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px; align-items:center; }
+.monitor-rule-dialog { --monitor-help-gap:7px; }
+.monitor-rule-dialog :is(#ruleSpaceId,#ruleFlowId) {
+  inline-size:calc(100% - var(--button-size) - var(--monitor-help-gap));
+}
+.monitor-rule-dialog .field-with-action:has(> .monitor-help) {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--monitor-help-gap); align-items:center;
+}
 .monitor-help { position:relative; }
 .monitor-help .button .icon { inline-size:18px; block-size:18px; }
 .monitor-help-text { position:absolute; z-index:5; inset-inline-end:0; inset-block-start:100%;

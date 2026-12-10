@@ -425,6 +425,7 @@ export function operationsActions({state,dialog,render,notice,writeRoute}) {
         notice("告警规则已保存");
       },{resourceForm:true,blockDismissWhileSubmitting:true});
 
+    panel.classList.add("monitor-rule-dialog");
     const form = panel.querySelector("form");
     const space = form.elements.ruleSpaceId;
     const kind = form.elements.ruleKind;
