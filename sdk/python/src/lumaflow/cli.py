@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from importlib.metadata import PackageNotFoundError, version
 from urllib.parse import urlencode, urlsplit
 
 from ._client import LumaFlowClient
@@ -22,7 +23,7 @@ def _positive(value):
 
 
 def _input_options(parser):
-    parser.add_argument("--input", default="-", metavar="FILE", help="JSON object. Use - for stdin.")
+    parser.add_argument("--input", default="-", metavar="FILE", help="Path to a JSON object file. Use - for stdin.")
     parser.add_argument("--file", action="append", default=[], metavar="FIELD=FILE", help="Attach a local file.")
 
 
@@ -40,6 +41,11 @@ def _filters(parser):
 
 def _parser():
     parser = CLIParser(prog="lumaflow")
+    try:
+        sdk_version = version("lumaflow-sdk")
+    except PackageNotFoundError:
+        sdk_version = "(source checkout)"
+    parser.add_argument("--version", action="version", version=f"%(prog)s {sdk_version}")
     parser.add_argument("--url", default=os.environ.get("LUMAFLOW_URL"))
     parser.add_argument("--timeout", type=float, default=30)
     groups = parser.add_subparsers(dest="group", required=True)
@@ -67,8 +73,8 @@ def _parser():
     runs.add_parser("get").add_argument("run_id")
     evidence = runs.add_parser("evidence")
     evidence.add_argument("run_id")
-    evidence.add_argument("artifact")
-    evidence.add_argument("--attempt", required=True, type=_positive)
+    evidence.add_argument("artifact", help="Artifact ID from the evidence list returned by run get")
+    evidence.add_argument("--attempt", required=True, type=_positive, help="Attempt from the same evidence entry")
     inbox = groups.add_parser("inbox").add_subparsers(dest="action", required=True)
     _filters(inbox.add_parser("list"))
     decisions = groups.add_parser("approval").add_subparsers(dest="action", required=True)
@@ -98,8 +104,11 @@ def _inputs(args, fields):
     if args.input == "-":
         raw = sys.stdin.buffer.read(limit + 1)
     else:
-        with Path(args.input).open("rb") as source:
-            raw = source.read(limit + 1)
+        try:
+            with Path(args.input).open("rb") as source:
+                raw = source.read(limit + 1)
+        except OSError:
+            raise ValueError("Could not read --input. Pass a readable JSON file path or use --input - for stdin.") from None
     if len(raw) > limit:
         raise ValueError("Input JSON exceeds 6 MiB")
     values = json.loads(raw)
@@ -150,6 +159,8 @@ def _decision(client, args):
         for item in run.get("decisions", []):
             if item.get("id") == decision_id:
                 if item.get("actorId") != actor or item.get("action") != args.action or item.get("note") != args.note.strip():
+                    if run.get("attempt") != args.attempt:
+                        raise APIError(409, "Run attempt changed. Read the current attempt with approval show.")
                     raise APIError(409, "This approval already has a different decision")
                 return item
         return None
@@ -157,10 +168,22 @@ def _decision(client, args):
     run = client.get_run(args.run_id)
     decision = lookup(run)
     if decision is None:
-        node = next((item for item in run.get("nodes", [])
-                     if item.get("id") == args.node and item.get("attempt") == args.node_attempt), None)
-        if run.get("attempt") != args.attempt or not node or node.get("status") != "waiting_approval" or not node.get("canDecide"):
-            raise APIError(409, "Approval changed. Read the current task with approval show.")
+        if run.get("attempt") != args.attempt:
+            raise APIError(409, "Run attempt changed. Read the current attempt with approval show.")
+        if run.get("ownerId") == actor and run.get("version", 0) > 0:
+            raise APIError(403, "The submitter cannot approve or return their own task.")
+        node = next((item for item in run.get("nodes", []) if item.get("id") == args.node), None)
+        if node is None:
+            raise APIError(409, "Approval node was not found. Check the node ID with approval show.")
+        if node.get("status") != "waiting_approval":
+            raise APIError(409, "This node is not waiting for approval.")
+        if node.get("attempt") != args.node_attempt:
+            raise APIError(409, "Node attempt changed. Read the current node attempt with approval show.")
+        if not node.get("canDecide"):
+            assignee = (node.get("assignee") or {}).get("account")
+            if assignee and identity.get("account") and assignee != identity["account"]:
+                raise APIError(403, "This approval is assigned to another account.")
+            raise APIError(409, "This approval is no longer actionable. Check the current task with approval show.")
         try:
             client.decide(
                 args.run_id, node_id=args.node, attempt=args.attempt, node_attempt=args.node_attempt,

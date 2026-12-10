@@ -14,6 +14,41 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestWorkPlatformPublicURLRoutes(t *testing.T) {
+	t.Setenv("AGENTFLOW_PUBLIC_URL", "https://deployment.example.test")
+	f := seedWorkQueries(t)
+	if _, err := f.store.GrantPlatformAdmin(f.spare.LoginName); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := workAPI + "/platform/public-url"
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		assertWorkStatus(t, f.handler, f.reviewer, method, endpoint, map[string]string{"value": "https://denied.example.test"}, 403)
+	}
+	before := requestJSONAuthed[publicURLView](t, f.handler, f.spare, http.MethodGet, endpoint, nil, 200)
+	if before.Source != publicURLSourceEnv || before.Value != "https://deployment.example.test" {
+		t.Fatalf("unexpected deployment address: %+v", before)
+	}
+	saved := requestJSONAuthed[publicURLView](t, f.handler, f.spare, http.MethodPut, endpoint,
+		map[string]string{"value": "https://NOTICES.example.test/"}, 200)
+	if saved.Value != "https://notices.example.test" || saved.Source != publicURLSourceSettings || saved.UpdatedBy != f.spare.LoginName {
+		t.Fatalf("unexpected saved address: %+v", saved)
+	}
+	studio := requestJSONAuthed[publicURLView](t, f.handler, f.spare, http.MethodGet, "/api/platform/public-url", nil, 200)
+	if studio.Value != saved.Value {
+		t.Fatalf("Studio has different settings: %+v", studio)
+	}
+	outbound := businessOutboundHandlers{deps: &deps{repo: f.store}}
+	link := outbound.outboundRunURL(domain.BusinessDelivery{RunID: f.oldRun, ProjectID: f.project})
+	if want := saved.Value + "/work/?space=" + f.project + "&task=" + f.oldRun; link != want {
+		t.Fatalf("outbound link = %q, want %q", link, want)
+	}
+	cleared := requestJSONAuthed[publicURLView](t, f.handler, f.spare, http.MethodPut, endpoint,
+		map[string]string{"value": ""}, 200)
+	if cleared.Value != before.Value || cleared.Source != publicURLSourceEnv {
+		t.Fatalf("clearing did not restore deployment address: %+v", cleared)
+	}
+}
+
 // staticPublicURL is a fixed external address for handlers that resolve it on
 // each use.
 func staticPublicURL(address string) func() string {

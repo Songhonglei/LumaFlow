@@ -181,7 +181,11 @@ else
   prepare_build_context
   luma_compose up -d --build --wait --wait-timeout 180
 fi
-bash scripts/install-schema-extensions.sh
+if [[ "${LUMAFLOW_INSTALL_DEMO:-0}" == 1 ]]; then
+  bash scripts/install-schema-extensions.sh
+else
+  bash scripts/install-schema-extensions.sh --without-demo
+fi
 luma_compose exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u loopforge loopforge' \
   < migrations/051_lumaflow_work_sandbox.sql
 

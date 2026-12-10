@@ -11,6 +11,65 @@ import (
 	"agentflow/internal/domain"
 )
 
+func TestBusinessApprovalDoesNotHoldAdmission(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	for i := range ProjectRunLimit + 2 {
+		run := admissionRun(fmt.Sprintf("approval-%d", i), "business")
+		run.WorkflowSnapshot.Business = true
+		run.WorkspaceRoot = "/fixtures/business"
+		if err := s.PutRun(run); err != nil {
+			t.Fatal(err)
+		}
+		run, _ = s.RunState(run.ID)
+		if run.Status != "running" || run.AdmissionState != "held" {
+			t.Fatalf("%s could not start: %s / %s", run.ID, run.Status, run.AdmissionState)
+		}
+		run.Status = "waiting"
+		if err := s.PutRun(run); err != nil {
+			t.Fatal(err)
+		}
+		waiting, _ := s.RunState(run.ID)
+		if waiting.AdmissionState != "released" || waiting.WorkspaceRoot != run.WorkspaceRoot || !waiting.WorkspaceCleanedAt.IsZero() {
+			t.Fatalf("%s did not release just its slot: %+v", run.ID, waiting)
+		}
+	}
+	const legacyID = "approval-0"
+	if err := s.DB.Model(&runRow{}).Where("id = ?", legacyID).Update("admission_state", "held").Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := range ProjectRunLimit {
+		if err := s.PutRun(admissionRun(fmt.Sprintf("worker-%d", i), "execution")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load, err := s.LoadSnapshots(nil)
+	if err != nil || load[PlatformAdmissionBucketKey].OccupiedRuns != ProjectRunLimit {
+		t.Fatalf("occupied slots = %+v, %v", load, err)
+	}
+	waiting, _ := s.RunState(legacyID)
+	waiting.Status = "running"
+	if err := s.PutRun(waiting); err != nil {
+		t.Fatal(err)
+	}
+	queued, _ := s.RunState(legacyID)
+	if queued.Status != "queued" || queued.AdmissionState != "queued" {
+		t.Fatalf("legacy approval bypassed admission: %s / %s", queued.Status, queued.AdmissionState)
+	}
+	worker, _ := s.RunState("worker-0")
+	worker.Status = "succeeded"
+	if err := s.PutRun(worker); err != nil {
+		t.Fatal(err)
+	}
+	promoted, err := s.PromoteQueuedRuns()
+	if err != nil || !slices.Equal(promoted, []string{legacyID}) {
+		t.Fatalf("approval was not resumed: %v, %v", promoted, err)
+	}
+}
+
 func TestReleasedOutcomesFreeSlotsAndRejoinTheQueue(t *testing.T) {
 	s, err := OpenTest()
 	if err != nil {

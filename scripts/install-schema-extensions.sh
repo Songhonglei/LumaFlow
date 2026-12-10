@@ -15,7 +15,14 @@ if ! bash scripts/install-observability-schema.sh; then
   printf '  Run migrations/001_run_obs_generated_columns.sql against the LoopForge database, then retry.\n' >&2
   exit 1
 fi
-cat migrations/seed/*.sql \
+seed_files=()
+for seed_file in migrations/seed/*.sql; do
+  if [[ "${1:-}" == --without-demo && "$seed_file" == migrations/seed/002_welcome_project.sql ]]; then
+    continue
+  fi
+  seed_files+=("$seed_file")
+done
+cat "${seed_files[@]}" \
   migrations/033_generic_sop_mr_node.sql \
   migrations/038_generic_sop_host_credentials.sql \
   migrations/043_loop_terminology.sql \

@@ -28,6 +28,9 @@ func TestBusinessAgentCredentialKeepsSpaceAndApprovalScopes(t *testing.T) {
 	reader := issue(fixture.admin, fixture.project, "read")
 	reviewer := issue(fixture.reviewer, fixture.project, "approve")
 	submitter := issue(fixture.admin, fixture.project, "submit")
+	assertWorkStatus(t, fixture.handler, fixture.admin, "POST", workAPI+"/agent-tokens", map[string]any{
+		"name": "zero days", "spaceId": fixture.project, "workScope": "read", "expiresInDays": 0,
+	}, 400)
 	assertWorkStatus(t, fixture.handler, fixture.viewer, "POST", workAPI+"/agent-tokens", map[string]any{
 		"name": "viewer write", "spaceId": fixture.project, "workScope": "submit",
 	}, 403)

@@ -20,6 +20,7 @@ func TestAuthTokenLifecycleAndValidation(t *testing.T) {
 	}{
 		{map[string]any{"name": strings.Repeat("x", 129)}, http.StatusBadRequest},
 		{map[string]any{"name": "bad-days", "expiresInDays": -1}, http.StatusBadRequest},
+		{map[string]any{"name": "zero-days", "expiresInDays": 0}, http.StatusBadRequest},
 		{map[string]any{"name": "too-long", "expiresInDays": 366}, http.StatusBadRequest},
 		{map[string]any{"name": "default-expiry"}, http.StatusCreated},
 	} {

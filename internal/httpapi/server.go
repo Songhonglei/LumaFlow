@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -234,10 +235,14 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	}
 	g.Use(d.runWriteGuard(), d.assetWriteGuard())
 	if os.Getenv("LUMAFLOW_ENABLED") == "1" {
-		business := registerBusinessWorkflow(g, d)
+		business := registerBusinessWorkflow(g, d, api.platformSetting)
 		workbench, _ := fs.Sub(webassets.Files, "workbench")
-		g.GET("/work", func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, "/work/") })
-		g.GET("/", func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, "/work/") })
+		redirectToWork := func(c *gin.Context) {
+			target := url.URL{Path: "/work/", RawQuery: c.Request.URL.RawQuery}
+			c.Redirect(http.StatusTemporaryRedirect, target.String())
+		}
+		g.GET("/work", redirectToWork)
+		g.GET("/", redirectToWork)
 		g.StaticFS("/work", http.FS(workbench))
 		g.GET("/studio", func(c *gin.Context) {
 			if !d.isPlatformAdmin(c.Request) {

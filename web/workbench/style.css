@@ -1021,12 +1021,13 @@ tr a,.start-item h3 { overflow-wrap:anywhere; }
 .notification-tab-head > .button { flex:none; }
 .monitor-scan { text-align:end; flex:none; font-size:.85rem; white-space:nowrap; margin-inline-start:auto; }
 .monitor-scan-compact { display:none; }
-.monitor-rule-kind .field-with-action { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px; align-items:center; }
+.field-with-action:has(> .monitor-help) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px; align-items:center; }
 .monitor-help { position:relative; }
 .monitor-help .button .icon { inline-size:18px; block-size:18px; }
 .monitor-help-text { position:absolute; z-index:5; inset-inline-end:0; inset-block-start:100%;
   inline-size:min(20rem,65vw); padding:8px 10px; border-radius:7px; font-size:.85rem;
   background:var(--ink); color:var(--paper); box-shadow:0 4px 10px var(--shadow); }
+#monitor-threshold-help { inset-block-start:auto; inset-block-end:100%; }
 .config-conflict { color:var(--bad); font-size:.87rem; margin-block:0 12px; }
 .monitor-tab-head .content-tabs { min-inline-size:0; }
 

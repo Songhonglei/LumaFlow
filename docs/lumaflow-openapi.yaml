@@ -47,9 +47,10 @@ paths:
                 name: {type: string, maxLength: 128}
                 spaceId: {type: string}
                 workScope: {type: string, enum: [read, submit, approve]}
-                expiresInDays: {type: integer, minimum: 1, maximum: 365}
+                expiresInDays: {type: integer, minimum: 1, maximum: 365, default: 90}
       responses:
         '201': {description: New token and its metadata. The token is returned once.}
+        '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
   /agent-tokens/{tokenId}:
     delete:
