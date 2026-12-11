@@ -32,8 +32,8 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
     aarch64|arm64) arch=arm64 ;;
     *) echo '不支持此 Linux 架构' >&2; exit 1 ;;
   esac
-  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
-  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0
+  bundle="lumaflow-v0.3.0-standard-linux-$arch"
   curl -fLO "$release/$bundle.tar.gz"
   curl -fLO "$release/SHA256SUMS"
   sha256sum --ignore-missing -c SHA256SUMS
@@ -70,6 +70,6 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 
 ## Release
 
-**[下载正式版 v0.2.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)** · [SHA-256 校验文件](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/SHA256SUMS) · [历史版本](https://github.com/Songhonglei/LumaFlow/releases)
+**[下载正式版 v0.3.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)** · [SHA-256 校验文件](https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/SHA256SUMS) · [历史版本](https://github.com/Songhonglei/LumaFlow/releases)
 
 纯净版、推荐版和完整版均提供 x86_64 与 arm64 安装包。完整版附 MySQL 8.4，支持离线安装。[查看体积和安装方式](https://songhonglei.github.io/LumaFlow/#start)。

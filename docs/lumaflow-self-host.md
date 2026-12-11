@@ -4,7 +4,7 @@
 
 ## 快速开始
 
-在 Linux 上准备 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。下面的命令按架构安装 [v0.2.0 推荐版](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)。[完整依赖](lumaflow-dependencies.md)
+在 Linux 上准备 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。下面的命令按架构安装 [v0.3.0 推荐版](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)。[完整依赖](lumaflow-dependencies.md)
 
 ```bash
 (
@@ -14,8 +14,8 @@
     aarch64|arm64) arch=arm64 ;;
     *) echo '不支持此 Linux 架构' >&2; exit 1 ;;
   esac
-  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
-  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0
+  bundle="lumaflow-v0.3.0-standard-linux-$arch"
   curl -fLO "$release/$bundle.tar.gz"
   curl -fLO "$release/SHA256SUMS"
   sha256sum --ignore-missing -c SHA256SUMS
@@ -54,7 +54,7 @@ bash scripts/lumaflow.sh stop
 
 ## 按版本和架构下载
 
-[v0.2.0 发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)提供三个档位，每档有两个架构的安装包。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
+[v0.3.0 发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)提供三个档位，每档有两个架构的安装包。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
 
 | 档位 | 包含内容 | 首次安装 |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 
 ## English quick start
 
-Install Docker Engine 29 (containerd image store), Docker Compose v2, and Python 3 on Linux. Download the [v0.2.0 bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0) for your architecture with `SHA256SUMS`. Run `sha256sum --ignore-missing -c SHA256SUMS`, extract the bundle, and run `bash scripts/lumaflow.sh install` from that directory. [Dependencies](lumaflow-dependencies.md)
+Install Docker Engine 29 (containerd image store), Docker Compose v2, and Python 3 on Linux. Download the [v0.3.0 bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0) for your architecture with `SHA256SUMS`. Run `sha256sum --ignore-missing -c SHA256SUMS`, extract the bundle, and run `bash scripts/lumaflow.sh install` from that directory. [Dependencies](lumaflow-dependencies.md)
 
 1. Open [the workbench](http://127.0.0.1:8090/work/) and create the administrator account on a fresh database. Create a second account for review in a separate browser session.
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.

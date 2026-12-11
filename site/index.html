@@ -132,22 +132,22 @@
         <div class="wrap start">
           <div>
             <h2 id="start-title">下载 Luma Flow</h2>
-            <p>正式版 <code>v0.2.0</code>。在目标服务器运行 <code>uname -m</code>，Intel 或 AMD 选 x86_64，ARM 选 arm64。</p>
+            <p>正式版 <code>v0.3.0</code>。在目标服务器运行 <code>uname -m</code>，Intel 或 AMD 选 x86_64，ARM 选 arm64。</p>
             <table class="download-table" aria-label="Linux 安装包">
               <thead><tr><th scope="col">版本</th><th scope="col">x86_64</th><th scope="col">arm64</th></tr></thead>
               <tbody>
-                <tr><th scope="row">纯净版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/lumaflow-v0.2.0-minimal-linux-x86_64.tar.gz" aria-label="下载纯净版 x86_64，165.9 MiB">165.9 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/lumaflow-v0.2.0-minimal-linux-arm64.tar.gz" aria-label="下载纯净版 arm64，162.1 MiB">162.1 MiB</a></td></tr>
-                <tr><th scope="row">推荐版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/lumaflow-v0.2.0-standard-linux-x86_64.tar.gz" aria-label="下载推荐版 x86_64，265.4 MiB">265.4 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/lumaflow-v0.2.0-standard-linux-arm64.tar.gz" aria-label="下载推荐版 arm64，255.0 MiB">255.0 MiB</a></td></tr>
-                <tr><th scope="row">完整版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/lumaflow-v0.2.0-full-linux-x86_64.tar.gz" aria-label="下载完整版 x86_64，815.0 MiB">815.0 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/lumaflow-v0.2.0-full-linux-arm64.tar.gz" aria-label="下载完整版 arm64，795.2 MiB">795.2 MiB</a></td></tr>
+                <tr><th scope="row">纯净版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/lumaflow-v0.3.0-minimal-linux-x86_64.tar.gz" aria-label="下载纯净版 x86_64，约 166 MiB">约 166 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/lumaflow-v0.3.0-minimal-linux-arm64.tar.gz" aria-label="下载纯净版 arm64，约 162 MiB">约 162 MiB</a></td></tr>
+                <tr><th scope="row">推荐版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/lumaflow-v0.3.0-standard-linux-x86_64.tar.gz" aria-label="下载推荐版 x86_64，约 266 MiB">约 266 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/lumaflow-v0.3.0-standard-linux-arm64.tar.gz" aria-label="下载推荐版 arm64，约 255 MiB">约 255 MiB</a></td></tr>
+                <tr><th scope="row">完整版</th><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/lumaflow-v0.3.0-full-linux-x86_64.tar.gz" aria-label="下载完整版 x86_64，约 815 MiB">约 815 MiB</a></td><td><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/lumaflow-v0.3.0-full-linux-arm64.tar.gz" aria-label="下载完整版 arm64，约 795 MiB">约 795 MiB</a></td></tr>
               </tbody>
             </table>
             <p>纯净版和推荐版首次安装按需拉取 MySQL。完整版附 MySQL 和 AI、企微工具，支持离线安装。</p>
             <ul class="guide-links">
-              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0">GitHub 发布页</a></li>
-              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/SHA256SUMS">SHA256 校验文件</a></li>
+              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0">GitHub 发布页</a></li>
+              <li><a href="https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/SHA256SUMS">SHA256 校验文件</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-self-host.md#按版本和架构下载">自托管指南</a></li>
               <li><a href="https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-webhooks.md">Webhook 接入</a></li>
-              <li><a href="https://pypi.org/project/lumaflow-sdk/0.1.0a1/">Python SDK</a></li>
+              <li><a href="https://pypi.org/project/lumaflow-sdk/0.3.0/">Python SDK</a></li>
             </ul>
           </div>
           <div class="command">
@@ -168,8 +168,8 @@
     aarch64|arm64) arch=arm64 ;;
     *) echo '不支持此架构' &gt;&amp;2; exit 1 ;;
   esac
-  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
-  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0
+  bundle="lumaflow-v0.3.0-standard-linux-$arch"
   curl -fLO "$release/$bundle.tar.gz"
   curl -fLO "$release/SHA256SUMS"
   sha256sum --ignore-missing -c SHA256SUMS
@@ -180,9 +180,9 @@
               </div>
               <div role="tabpanel" id="install-agent" aria-labelledby="tab-agent" hidden>
                 <p class="install-help">复制指令后，粘贴给有终端权限的 Agent。</p>
-                <pre tabindex="0" role="region" aria-label="Agent 安装指令"><code id="agent-code">请在当前 Linux 环境为我安装 Luma Flow v0.2.0 推荐版。
+                <pre tabindex="0" role="region" aria-label="Agent 安装指令"><code id="agent-code">请在当前 Linux 环境为我安装 Luma Flow v0.3.0 推荐版。
 1. 检查 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。
-2. 运行 uname -m，从 https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0 下载对应架构的 standard 安装包和 SHA256SUMS。
+2. 运行 uname -m，从 https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0 下载对应架构的 standard 安装包和 SHA256SUMS。
 3. 执行 sha256sum --ignore-missing -c SHA256SUMS。新安装解压到独立目录。升级时按自托管指南保留部署配置、数据路径和卷。
 4. 进入部署目录，运行 bash scripts/lumaflow.sh install。
 5. 验证 /api/health，告诉我工作台地址。</code></pre>
@@ -198,7 +198,7 @@
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div><a class="brand" href="./"><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a><span class="version">v0.2.0</span></div>
+      <div><a class="brand" href="./"><span class="brand-name"><span>Luma</span> <span>Flow</span></span></a><span class="version">v0.3.0</span></div>
       <p>基于 <a href="https://github.com/Tencent/LoopForge/tree/v0.4.3">Tencent LoopForge</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/LICENSE">MIT 许可</a> · <a href="https://github.com/Songhonglei/LumaFlow/blob/main/README.md" lang="en">English README</a></p>
     </div>
   </footer>

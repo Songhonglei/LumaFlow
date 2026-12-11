@@ -32,8 +32,8 @@ Use Linux with Docker Engine 29 (containerd image store), Docker Compose v2, and
     aarch64|arm64) arch=arm64 ;;
     *) echo 'Unsupported Linux architecture' >&2; exit 1 ;;
   esac
-  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
-  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0
+  bundle="lumaflow-v0.3.0-standard-linux-$arch"
   curl -fLO "$release/$bundle.tar.gz"
   curl -fLO "$release/SHA256SUMS"
   sha256sum --ignore-missing -c SHA256SUMS
@@ -70,6 +70,6 @@ Luma Flow is based on the [Tencent LoopForge v0.4.3](https://github.com/Tencent/
 
 ## Release
 
-**[Download v0.2.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)** · [SHA-256 checksums](https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0/SHA256SUMS) · [All releases](https://github.com/Songhonglei/LumaFlow/releases)
+**[Download v0.3.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)** · [SHA-256 checksums](https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/SHA256SUMS) · [All releases](https://github.com/Songhonglei/LumaFlow/releases)
 
 Minimal, Standard, and Full bundles are available for x86_64 and arm64. Full includes MySQL 8.4 for offline installation. [Compare sizes and installation options](https://songhonglei.github.io/LumaFlow/#start).

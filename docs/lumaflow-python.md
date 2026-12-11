@@ -1,13 +1,14 @@
 # Luma Flow Python SDK
 
-`lumaflow-sdk` 首版为 `0.1.0a1`，导入名是 `lumaflow`。需要 Python 3.11 或更新版本，运行时仅使用 Python 标准库。先按[自托管指南](lumaflow-self-host.md)启动 Luma Flow。SDK 调用 [`/api/work/v1`](lumaflow-openapi.yaml)，使用 v0.2.0-alpha.1 的业务 API 和 Webhook。
+`lumaflow-sdk 0.3.0` 面向 Luma Flow v0.3.0，提供 Python 客户端与 `lumaflow` CLI。导入名是 `lumaflow`。需要 Python 3.11 或更新版本，运行时仅使用 Python 标准库。先按[自托管指南](lumaflow-self-host.md)启动 Luma Flow。SDK 调用 [`/api/work/v1`](lumaflow-openapi.yaml) 及 Webhook。
 
 ## 安装与调用
 
-从 PyPI 安装首个 Alpha 版本。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.1.0a1/)
+从 PyPI 安装 SDK 和 CLI。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.3.0/)
 
 ```sh
-python3 -m pip install lumaflow-sdk==0.1.0a1
+python3 -m pip install --upgrade lumaflow-sdk==0.3.0
+lumaflow --version
 ```
 
 开发 SDK 时，可以在仓库根目录运行 `python3 -m pip install ./sdk/python`。
