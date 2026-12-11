@@ -95,6 +95,21 @@ luma_compose() (
   fi
 )
 
+start_luma_stack() {
+  if luma_compose up -d "$@" --wait --wait-timeout 180; then
+    return 0
+  fi
+  local mysql health_errors
+  mysql=$(luma_compose ps --all --quiet mysql 2>/dev/null) || mysql=
+  if [[ -n "$mysql" ]]; then
+    health_errors=$(docker_access inspect --format '{{with .State.Health}}{{if ne .Status "healthy"}}{{range .Log}}{{println .Output}}{{end}}{{end}}{{end}}' "$mysql" 2>/dev/null) || health_errors=
+    if [[ "$health_errors" == *"ERROR 1045 "* ]]; then
+      docker_access_fail 'MySQL rejected the Luma Flow database credentials (1045). Check the Compose project and restore the .env matching the initialized MySQL volume. Keep the existing volume and retry.'
+    fi
+  fi
+  return 1
+}
+
 prepare_build_context() {
   # BuildKit only receives source files. Legacy workspace mounts can remain
   # inside this checkout, even when the Docker user cannot read them.
@@ -127,7 +142,7 @@ if [[ "$action" != install && ( $# -gt 1 || "$action" != up ) ]]; then
     reload)
       [[ $# -eq 1 ]] || docker_access_fail 'Usage: bash scripts/lumaflow.sh reload'
       prepare_packaged_images
-      luma_compose up -d --no-build --wait --wait-timeout 180
+      start_luma_stack --no-build
       ;;
     build)
       [[ "$bundle" == 0 ]] || docker_access_fail 'This release bundle uses a prebuilt image. Use install or a source checkout.'
@@ -176,10 +191,10 @@ if [[ "$action" == install ]]; then
     docker_access image inspect "$image" >/dev/null 2>&1 ||
       docker_access_fail "Image is missing locally: $image. Pull this exact reference before running install --offline."
   done <<< "$images"
-  luma_compose up -d --no-build --pull never --wait --wait-timeout 180
+  start_luma_stack --no-build --pull never
 else
   prepare_build_context
-  luma_compose up -d --build --wait --wait-timeout 180
+  start_luma_stack --build
 fi
 if [[ "${LUMAFLOW_INSTALL_DEMO:-0}" == 1 ]]; then
   bash scripts/install-schema-extensions.sh

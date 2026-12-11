@@ -38,6 +38,10 @@
 
 安装包通过 `bash scripts/lumaflow.sh install` 同时加载两份 Compose 配置并初始化数据库。只加载基础 `compose.yaml` 时，`/work/` 和通知中的单据链接会返回 404。
 
+安装、恢复或重启时都使用 `scripts/lumaflow.sh`。例如，单独重启平台运行 `bash scripts/lumaflow.sh restart platform`，数据库和工作区继续沿用当前部署。
+
+工作区和运行文件会占用 `LOOPFORGE_DATA_DIR`。如果把安装包解压在 `/tmp`，请在首次安装前将该变量设为持久磁盘上的绝对路径。
+
 安装和升级默认只加载平台预设，保留已有体验项目和业务数据。需要创建「LoopForge 体验项目」及其演示流程时，执行 `LUMAFLOW_INSTALL_DEMO=1 bash scripts/lumaflow.sh install`。源码部署可在 `up` 命令前设置同一环境变量。
 
 ```sh
@@ -125,7 +129,9 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 ' < /dev/null > lumaflow-backup.sql
 ```
 
-先在独立环境恢复并演练。在 Compose 环境准备空 MySQL 卷和目标数据库，按备份时的绝对路径还原 `LOOPFORGE_DATA_DIR`，并恢复平台数据卷和部署配置，再导入数据库备份并启动平台。已有待办依赖原工作区路径。同机演练时先停止原实例，避免两个实例同时访问同一工作区。
+用默认部署账号备份时，请保留 `--no-tablespaces`，避免因缺少 MySQL 的 `PROCESS` 权限而失败。
+
+先在独立环境恢复并演练。在目标 `.env` 中使用独立的 `COMPOSE_PROJECT_NAME` 和端口，确认连接的是新建的空 MySQL 卷。按备份时的绝对路径还原 `LOOPFORGE_DATA_DIR`，并恢复平台数据卷和部署配置，再导入数据库备份并启动平台。已有待办依赖原工作区路径。同机演练时先停止原实例，避免两个实例同时访问同一工作区。
 
 ```sh
 bash scripts/lumaflow.sh up -d --no-build --wait mysql
@@ -139,6 +145,8 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 使用已发布的 `v0.2.0-alpha.2` 安装包恢复时，MySQL 命令也必须带 `--no-build`。镜像拉取受阻时，使用 sudo 运行 Docker 时，把 `.lumaflow-image` 中的完整镜像引用写入该安装目录的 `.env`，键名为 `LUMAFLOW_IMAGE`。预载镜像后可运行 `bash scripts/lumaflow.sh up -d --no-build --pull never --wait`，再运行 `bash scripts/install-schema-extensions.sh`。
 
 使用安装包升级时，校验并将新包的文件解压到原部署目录，保留原 `.env`、Compose 项目名、数据卷和绝对数据路径，然后运行 `bash scripts/lumaflow.sh install`。
+
+如果 MySQL 报 `1045 Access denied`，先核对 `.env` 中的 Compose 项目名和数据库凭据，恢复与该数据卷匹配的配置，再重试安装。MySQL 只在初始化空卷时使用环境变量设置密码。保留已有卷，避免用 `down -v` 清库排障。
 
 源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理 MySQL 时，在启动新版平台前执行 [运行输入迁移](../migrations/049_lumaflow_run_input_mediumtext.sql)，并参照 [Webhook 迁移说明](lumaflow-webhooks.md)。标准 Compose 在平台启动前执行运行输入迁移。含定时触发、通知和原件功能的部署会同时执行 [业务数据表迁移](../migrations/050_lumaflow_business_work.sql)。原件随 MySQL 一起备份。经反向代理接入原件提交时，请允许 8 MiB 的业务请求体。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
 

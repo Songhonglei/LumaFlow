@@ -13,7 +13,10 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u loopforge --silent"]
+      # A server that rejects the application credentials is not ready for migrations.
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u loopforge --database=loopforge --execute='SELECT 1' >/dev/null
       interval: 2s
       timeout: 3s
       retries: 60

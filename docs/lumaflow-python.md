@@ -26,7 +26,7 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 
 收到任务编号即表示服务已受理。流程可能还在排队、运行或等待人工审批。Webhook 固定使用创建时选定的流程版本。发起后用拥有任务访问权限的个人 Token 查结果。 [Webhook 配置指南](lumaflow-webhooks.md)
 
-同一事件的重试沿用相同的输入和提交编号。编号用 1–100 个可打印 ASCII 字符，去掉首尾空格。输入变更后复用编号会返回 409。SDK 由调用方决定何时重试，默认网络超时为 30 秒。遇到 `TransportError` 时服务端可能已受理，因此仍应保留原编号。可用 `APIError.status_code` 判断服务端拒绝原因。响应结构异常会抛出 `ProtocolError`。
+同一事件的重试沿用相同的输入和提交编号。编号用 1–100 个可打印 ASCII 字符，去掉首尾空格。输入变更后复用编号会返回 409。SDK 由调用方决定何时重试，默认网络超时为 30 秒。遇到 `TransportError` 时，服务端可能已受理。先用「我发起的」或 `lumaflow run list` 核对最近的单据。若仍无法确认，用原编号、输入和附件重试一次。可用 `APIError.status_code` 判断服务端拒绝原因。响应结构异常会抛出 `ProtocolError`。
 
 ## 发布
 
