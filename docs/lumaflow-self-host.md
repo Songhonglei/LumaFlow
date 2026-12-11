@@ -4,7 +4,7 @@
 
 ## 快速开始
 
-在 Linux 上准备 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。下面的命令按架构安装 [v0.2.0 推荐版](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)。[完整依赖](lumaflow-dependencies.md)
+在 Linux 上准备 Docker Engine 29（containerd 镜像存储）、Docker Compose v2 和 Python 3。下面的命令按架构安装 [v0.3.0 推荐版](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)。[完整依赖](lumaflow-dependencies.md)
 
 ```bash
 (
@@ -14,8 +14,8 @@
     aarch64|arm64) arch=arm64 ;;
     *) echo '不支持此 Linux 架构' >&2; exit 1 ;;
   esac
-  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.2.0
-  bundle="lumaflow-v0.2.0-standard-linux-$arch"
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0
+  bundle="lumaflow-v0.3.0-standard-linux-$arch"
   curl -fLO "$release/$bundle.tar.gz"
   curl -fLO "$release/SHA256SUMS"
   sha256sum --ignore-missing -c SHA256SUMS
@@ -38,6 +38,10 @@
 
 安装包通过 `bash scripts/lumaflow.sh install` 同时加载两份 Compose 配置并初始化数据库。只加载基础 `compose.yaml` 时，`/work/` 和通知中的单据链接会返回 404。
 
+安装、恢复或重启时都使用 `scripts/lumaflow.sh`。例如，单独重启平台运行 `bash scripts/lumaflow.sh restart platform`，数据库和工作区继续沿用当前部署。
+
+工作区和运行文件会占用 `LOOPFORGE_DATA_DIR`。如果把安装包解压在 `/tmp`，请在首次安装前将该变量设为持久磁盘上的绝对路径。
+
 安装和升级默认只加载平台预设，保留已有体验项目和业务数据。需要创建「LoopForge 体验项目」及其演示流程时，执行 `LUMAFLOW_INSTALL_DEMO=1 bash scripts/lumaflow.sh install`。源码部署可在 `up` 命令前设置同一环境变量。
 
 ```sh
@@ -50,7 +54,7 @@ bash scripts/lumaflow.sh stop
 
 ## 按版本和架构下载
 
-[v0.2.0 发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)提供三个档位，每档有两个架构的安装包。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
+[v0.3.0 发布页](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)提供三个档位，每档有两个架构的安装包。安装包文件名为 `lumaflow-<版本>-<档位>-linux-<架构>.tar.gz`。在目标服务器运行 `uname -m`。Intel 或 AMD 的 `x86_64` 选 `linux-x86_64`，`aarch64` 或 `arm64` 选 `linux-arm64`。
 
 | 档位 | 包含内容 | 首次安装 |
 | --- | --- | --- |
@@ -125,7 +129,9 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 ' < /dev/null > lumaflow-backup.sql
 ```
 
-先在独立环境恢复并演练。在 Compose 环境准备空 MySQL 卷和目标数据库，按备份时的绝对路径还原 `LOOPFORGE_DATA_DIR`，并恢复平台数据卷和部署配置，再导入数据库备份并启动平台。已有待办依赖原工作区路径。同机演练时先停止原实例，避免两个实例同时访问同一工作区。
+用默认部署账号备份时，请保留 `--no-tablespaces`，避免因缺少 MySQL 的 `PROCESS` 权限而失败。
+
+先在独立环境恢复并演练。在目标 `.env` 中使用独立的 `COMPOSE_PROJECT_NAME` 和端口，确认连接的是新建的空 MySQL 卷。按备份时的绝对路径还原 `LOOPFORGE_DATA_DIR`，并恢复平台数据卷和部署配置，再导入数据库备份并启动平台。已有待办依赖原工作区路径。同机演练时先停止原实例，避免两个实例同时访问同一工作区。
 
 ```sh
 bash scripts/lumaflow.sh up -d --no-build --wait mysql
@@ -140,11 +146,13 @@ bash scripts/lumaflow.sh exec -T mysql sh -c '
 
 使用安装包升级时，校验并将新包的文件解压到原部署目录，保留原 `.env`、Compose 项目名、数据卷和绝对数据路径，然后运行 `bash scripts/lumaflow.sh install`。
 
+如果 MySQL 报 `1045 Access denied`，先核对 `.env` 中的 Compose 项目名和数据库凭据，恢复与该数据卷匹配的配置，再重试安装。MySQL 只在初始化空卷时使用环境变量设置密码。保留已有卷，避免用 `down -v` 清库排障。
+
 源码启动的 `V0.1` 可沿用原 MySQL 数据及执行目录。保留原沙箱配置和运行方式，先验证已发布流程中的执行资源仍可用。手工管理 MySQL 时，在启动新版平台前执行 [运行输入迁移](../migrations/049_lumaflow_run_input_mediumtext.sql)，并参照 [Webhook 迁移说明](lumaflow-webhooks.md)。标准 Compose 在平台启动前执行运行输入迁移。含定时触发、通知和原件功能的部署会同时执行 [业务数据表迁移](../migrations/050_lumaflow_business_work.sql)。原件随 MySQL 一起备份。经反向代理接入原件提交时，请允许 8 MiB 的业务请求体。升级后分别检查历史运行和产物、原待办以及新发起。需要回退时，使用升级前的备份和旧版本在独立数据卷恢复，核对待办和历史后再切换入口。
 
 ## English quick start
 
-Install Docker Engine 29 (containerd image store), Docker Compose v2, and Python 3 on Linux. Download the [v0.2.0 bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0) for your architecture with `SHA256SUMS`. Run `sha256sum --ignore-missing -c SHA256SUMS`, extract the bundle, and run `bash scripts/lumaflow.sh install` from that directory. [Dependencies](lumaflow-dependencies.md)
+Install Docker Engine 29 (containerd image store), Docker Compose v2, and Python 3 on Linux. Download the [v0.3.0 bundle](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0) for your architecture with `SHA256SUMS`. Run `sha256sum --ignore-missing -c SHA256SUMS`, extract the bundle, and run `bash scripts/lumaflow.sh install` from that directory. [Dependencies](lumaflow-dependencies.md)
 
 1. Open [the workbench](http://127.0.0.1:8090/work/) and create the administrator account on a fresh database. Create a second account for review in a separate browser session.
 2. Create a workspace and add the reviewer under **配置 → 成员**. Under **配置 → 流程**, choose **从模板创建 → 月结异常检查** and assign the reviewer in **财务复核**.

@@ -14,7 +14,7 @@ const ruleHelp = {
   stalled:"节点开始执行后，超过阈值仍无进展时告警。等待人工审批由「审批超时」单独计算。",
   approval_overdue:"进入待审批后，超过阈值仍未提交审批决定时告警。转派后重新计时。",
   approval_apply:"审批决定已保存，超过阈值仍未生效时告警。",
-  idle:"流程发布后，超过阈值未实际使用时告警。试跑不计入使用。",
+  idle:"每天扫描一次。超过阈值未实际使用的流程在扫描时告警，试跑不计入使用。",
 };
 const alertLabels = {open:"待处理",acknowledged:"已确认",resolved:"已恢复",closed:"已结案",all:"全部状态"};
 const severityLabels = {high:"高",medium:"中",low:"低"};
