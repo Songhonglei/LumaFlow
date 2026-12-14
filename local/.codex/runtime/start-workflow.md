@@ -52,7 +52,7 @@
 主 Codex 线程直接执行，禁止委托给 subagent，因为该阶段需要和用户多轮对话。
 
 0. 代码调研委托 explorer 只读 agent（结果不进主线程上下文）⚡⭐：
-   - 主线程**不亲自**大规模 read/search 代码库，而是通过 `multi_agent_v1.spawn_agent`
+   - 主线程**不亲自**大规模 read/search 代码库，而是通过 `spawn_agent`
      派发一个 explorer 类型的只读调研 agent，仅回收 **≤500 字**结构化摘要作为
      brainstorming 输入——避免一次性调研结果在后续 6+ 次派发中被反复重放。
    - 调研 prompt 必含四段输出：相关模块与文件；影响面（模块/服务/接口/数据库表）；
@@ -116,7 +116,7 @@
 
 ## Step 4：Codex multi-agent 派发
 
-TASK-02 及之后的角色阶段必须通过 Codex `multi_agent_v1.spawn_agent`
+TASK-02 及之后的角色阶段必须通过 Codex `spawn_agent`
 派发。主 Codex 线程只负责准备上下文、派发任务、接收结果、合并产物和更新
 `workflow-state.json`。
 
@@ -163,7 +163,7 @@ TASK-02 及之后的角色阶段必须通过 Codex `multi_agent_v1.spawn_agent`
 
 ### 4.4 降级规则
 
-只有工具清单中不存在 `multi_agent_v1.spawn_agent`，或调用该工具返回
+只有工具清单中不存在 `spawn_agent`，或调用该工具返回
 “tool unavailable / not found” 类错误时，才允许主线程内联执行该阶段。
 降级时必须写入 `decisions[]`：
 
@@ -172,7 +172,7 @@ TASK-02 及之后的角色阶段必须通过 Codex `multi_agent_v1.spawn_agent`
   "kind": "codex_agent_spawn_unavailable",
   "stage": "TASK-02",
   "role": "architect",
-  "reason": "multi_agent_v1.spawn_agent not available in this session"
+  "reason": "spawn_agent not available in this session"
 }
 ```
 

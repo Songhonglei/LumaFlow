@@ -1,11 +1,8 @@
-# LoopForge platform
+# Luma Flow
 
 Preserve the platform architecture; keep deployment-specific adapters isolated. Detailed source synchronization records are maintained locally and are not required for community changes. The original local workflow runtime lives in `local/`; follow `local/AGENTS.md` there. Never copy private deployment files, credentials, staff data, or internal infrastructure into this repository.
 
-# AGENTS.md
-
-本文件面向所有在仓库内工作的 AI agent 与人类贡献者，约定 repo 层与 handler 层的结构规则。
-新增代码必须遵守；发现历史偏差时先归位再继续。
+新增代码遵守以下分层，仅处理本次改动涉及的历史偏差。
 
 ## repo 层（internal/repo）
 

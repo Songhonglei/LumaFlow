@@ -3,6 +3,8 @@
 `.codex/` 存放 Codex 原生 devflow 工作流资产。Codex 运行时只读取
 本目录，不依赖 `.codebuddy/`。
 
+派发时从宿主工具清单解析 `spawn_agent` 的完整名称与参数。角色、产物和权限边界见 [DevFlow 入口](skills/devflow-codex/SKILL.md)。
+
 ## 如何启动
 
 在 Codex 中用自然语言或 skill 名称触发：
@@ -105,7 +107,7 @@ PHASE-0
   -> workflow_completed
 ```
 
-TASK-02 及之后必须在工具可用时通过 `multi_agent_v1.spawn_agent` 派发。只有
+TASK-02 及之后必须在工具可用时通过 `spawn_agent` 派发。只有
 spawn 工具不存在，或返回 unavailable/not found 类错误时，才允许主线程内联降级，
 并且必须在 `workflow-state.json.decisions[]` 中记录原因。
 

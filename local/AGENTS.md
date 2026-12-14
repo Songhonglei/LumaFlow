@@ -12,15 +12,8 @@
 
 ## Validation
 
-Run these commands before reporting a workflow change complete:
-
-```bash
-python3 scripts/build-classic-hosts.py --check
-bash scripts/validate.sh
-bash scripts/smoke-install.sh
-bash scripts/e2e.sh
-bash scripts/test-observability.sh
-bash scripts/scan-secrets.sh
-```
+- For documentation alone, check changed links, paths and instructions. Run `python3 scripts/build-classic-hosts.py --check` for Classic assets and `bash scripts/validate.sh` for workflow contracts.
+- Run `bash scripts/smoke-install.sh` for installation, packaging or adapter changes, `bash scripts/e2e.sh` for behavior, routing or recovery, and `bash scripts/test-observability.sh` for events or the dashboard.
+- Keep all required CI checks. For workflow releases or cross-host changes, run all five checks above plus `bash scripts/scan-secrets.sh` on Linux x86_64. Report platform limitations and remaining checks explicitly.
 
 Preserve user changes, do not commit secrets or organization-specific infrastructure, and distinguish passed, failed, blocked, and not-run checks.

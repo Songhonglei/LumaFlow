@@ -96,7 +96,7 @@ medium/large 的 TASK-01 需求澄清必须由主线程读取并使用
 回复后，才能写入 `TASK-01_completed` 和路由到 TASK-02。
 small 路径进入 SOLO，不执行 TASK-01。
 
-TASK-02 及之后必须用 `multi_agent_v1.spawn_agent` 派发：
+TASK-02 及之后必须用 `spawn_agent` 派发：
 
 - TASK-02 architect：`explorer`
 - TASK-03 developer：`worker`
@@ -105,7 +105,7 @@ TASK-02 及之后必须用 `multi_agent_v1.spawn_agent` 派发：
 - TASK-05 knowledge-engineer：`explorer`
 - final summary leader：`explorer`
 
-只有工具清单中不存在 `multi_agent_v1.spawn_agent`，或调用该工具返回
+只有工具清单中不存在 `spawn_agent`，或调用该工具返回
 “tool unavailable / not found” 类错误时，才允许内联降级，并且必须在
 `workflow-state.json.decisions[]` 记录降级原因。
 

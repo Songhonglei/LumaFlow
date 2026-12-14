@@ -29,7 +29,7 @@ small 路径进入 SOLO，不执行 TASK-01。
 - Codex 不注册仓库内 `slash start-devflow` 命令。
 - 用 `$devflow-codex start ...` 或自然语言触发。
 - 主 Codex 线程负责 orchestration。
-- TASK-02 及之后必须使用 Codex `multi_agent_v1.spawn_agent` 派发角色 agent。
+- TASK-02 及之后必须使用 Codex `spawn_agent` 派发角色 agent。
 - 不使用 `team_create`、`send_message`、`team_delete`。
 - `workflow-state.json` 是阶段交接、恢复和审计的唯一状态。
 
