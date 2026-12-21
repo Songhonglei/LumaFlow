@@ -13,7 +13,7 @@ require (
 	github.com/klauspost/compress v1.20.3
 	github.com/larksuite/oapi-sdk-go/v3 v3.13.0
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.1
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0
 	gorm.io/driver/mysql v1.6.0
