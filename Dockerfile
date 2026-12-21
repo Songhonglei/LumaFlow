@@ -7,6 +7,10 @@ FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS chatbot
 WORKDIR /src
 COPY chatbot/package.json chatbot/package-lock.json chatbot/
 RUN --mount=type=cache,target=/root/.npm npm --prefix chatbot ci --include=dev --no-audit --no-fund
+ARG LUMAFLOW_BUILD=0
+COPY scripts/prepare-workspace-ide.mjs scripts/
+COPY web/vscode-web/VERSION web/vscode-web/
+RUN --mount=type=cache,target=/root/.npm if [ "$LUMAFLOW_BUILD" != 1 ]; then node scripts/prepare-workspace-ide.mjs; fi
 COPY chatbot/ chatbot/
 COPY web/app/ web/app/
 RUN npm --prefix chatbot run build && test -f web/native-chat/index.html
@@ -26,6 +30,7 @@ COPY --exclude=.git . .
 # The runner and gate binaries are built for every OS/arch regardless; GOOS and
 # GOARCH pick the architecture of the binaries that run inside this image.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --helpers /out
+COPY --from=chatbot /src/web/vscode-web/ web/vscode-web/
 COPY --from=chatbot /src/web/native-chat/ web/native-chat/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --platform /out
 FROM debian:bookworm-slim AS minimal

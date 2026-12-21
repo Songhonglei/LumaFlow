@@ -16,6 +16,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx lf-workbench-mysql; then
   until docker exec lf-workbench-mysql mysql -uroot -proot -e 'SELECT 1' >/dev/null 2>&1; do sleep 1; done
 fi
 
+node "$ROOT/scripts/prepare-workspace-ide.mjs"
 (cd "$ROOT" && GOCACHE=/tmp/agentflow-gocache go build -o bin/agentflow ./cmd/agentflow)
 
 if [ -f "$STATE/server.pid" ]; then

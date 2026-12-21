@@ -16,13 +16,15 @@
 
 ## 代码和许可
 
+升级执行底座前，查看 [LoopForge 依赖与升级](loopforge-dependencies.md)，核对业务版使用的服务、已隔离的模块和必须保留的本地改动。
+
 | 范围 | 仍在使用的组件 |
 | --- | --- |
-| 执行平台 | 基于 Tencent LoopForge v0.4.3。引擎、运行状态、版本、产物、Runner 和 Studio 由底座提供。保留 MIT 署名和既有功能。 [上游基线](https://github.com/Tencent/LoopForge/tree/v0.4.3) |
+| 执行平台 | 基于 Tencent LoopForge v0.4.3。引擎、运行状态、版本、产物、Runner 和 Studio 由底座提供。业务版独立启动工作台、业务通知和执行服务，保留共享资源管理。工单同步、合并请求同步、研发助手和研发调度仅在通用模式启动。保留 MIT 署名。 [上游基线](https://github.com/Tencent/LoopForge/tree/v0.4.3) |
 | Go 服务 | Gin 处理 HTTP，GORM、MySQL 驱动及 SQLite 测试等依赖由 [go.mod](../go.mod) 和 [go.sum](../go.sum) 锁定。二进制分发保留 [Go 许可清单](../third_party/go/THIRD_PARTY_NOTICES.txt)。 |
 | 工作台与落地页 | 原生 HTML、CSS、JavaScript。业务工作台由 Go 嵌入交付，落地页和产品截图静态发布。两者都从本项目加载素材。 |
 | 底座前端 | 聊天前端使用 React、Markdown/图表/文稿相关库，构建和测试依赖见 [chatbot 清单](../chatbot/package.json) 和 [锁文件](../chatbot/package-lock.json)。 |
-| 内嵌编辑器与图表 | 当前源码的 Luma Flow 安装包和 Compose 使用 `-tags=lumaflow`，保留工作台和 Studio 管理资源。仅通用构建内嵌 Code-OSS 1.91.1 浏览器工作区。独立 Monaco 运行包已移除，保留许可。ECharts 6.1.0 由运行观测页面按需加载。 [Monaco](../web/monaco/LICENSE) · [Code-OSS](../web/vscode-web/LICENSE.txt) · [ECharts](../web/vendor/echarts/README.md) |
+| 内嵌编辑器与图表 | 当前源码的 Luma Flow 安装包和 Compose 使用 `-tags=lumaflow`，保留工作台和 Studio 管理资源。仅通用构建通过[准备脚本](../scripts/prepare-workspace-ide.mjs)下载、校验并嵌入 Code-OSS 1.91.1 原版。仓库只保留版本和许可文件。独立 Monaco 运行包已移除，保留许可。ECharts 6.1.0 由运行观测页面按需加载。 [Monaco](../web/monaco/LICENSE) · [Code-OSS](../web/vscode-web/LICENSE.txt) · [ECharts](../web/vendor/echarts/README.md) |
 | UI 素材 | Harness UI、Grasp 和 Lobe Icons 的组件参考或素材均保留来源说明与许可。 [设计来源](../design.md#设计参考) · [图标声明](../chatbot/src/assets/provider-logos/README.md) |
 | LoopForge Local | 独立于 Luma Flow 工作台安装的本地工作流工具。依赖、内嵌 Skills 和构建清单在 [local](../local/README.md)。 |
 

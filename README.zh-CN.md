@@ -4,7 +4,7 @@
 
 Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平台。流程负责人设计并发布流程，业务用户在工作台提交、复核和查看结果。已有业务系统可以通过 Webhook 发起同一条流程，也可以通过业务 API 使用自己的前台。
 
-![七节点供应商材料审核，展示并行、条件分支、跳过节点与人工复核](site/assets/approval-detail.webp)
+![供应商材料审核的会签进度，采购已审核，等待财务复核](site/assets/approval-detail.webp)
 
 v0.4.0 新增[批量审批、代理、催办、会签与或签、动态审批人](docs/lumaflow-approvals.md)。
 
@@ -18,9 +18,9 @@ v0.4.0 新增[批量审批、代理、催办、会签与或签、动态审批人
 
 | 流程设计 | 业务工作台 |
 | --- | --- |
-| [![流程设计页，展示材料审核流程的两条分支](site/assets/workflow-designer.webp)](site/assets/workflow-designer.webp) | [![供应商审核台，展示发起入口和已完成的任务](site/assets/workbench.webp)](site/assets/workbench.webp) |
+| [![在流程画布上方添加节点，在右侧设置两人会签](site/assets/workflow-designer.webp)](site/assets/workflow-designer.webp) | [![供应商审核台的快捷入口、日期筛选和我发起的任务](site/assets/workbench.webp)](site/assets/workbench.webp) |
 
-截图来自一次使用合成数据的七节点供应商材料审核，包含并行、条件、汇合与人工复核。点击可查看大图。
+图中使用合成数据演示七节点流程。材料齐全时，流程跳过补件分支，进入采购和财务会签。采购已审核，财务通过后节点才会完成。点击图片可查看大图。
 
 ## 快速开始
 
@@ -64,6 +64,7 @@ python3 -m pip install lumaflow-sdk==0.4.0
 | [资源和业务 API](docs/lumaflow-alpha.md) | 流程资源、共享默认参数、自定义前台 |
 | [Webhook](docs/lumaflow-webhooks.md) | 版本绑定、入参、密钥和幂等投递 |
 | [用户与权限](docs/lumaflow-governance.md) · [配置超级管理员](docs/lumaflow-self-host.md#配置超级管理员) | 角色权限与账号配置 |
+| [LoopForge 依赖与升级](docs/loopforge-dependencies.md) | 复用、改造和停用的上游能力，升级检查与回归测试 |
 | [依赖说明](docs/lumaflow-dependencies.md) | 必需组件、可选集成、内嵌代码和许可 |
 | [v0.3 运行与接入](docs/lumaflow-operations.md) | 站外通知、子流程、运行监控与 Agent 授权 |
 | [路线图](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | 当前进度和 Python 接入指南 |

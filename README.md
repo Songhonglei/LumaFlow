@@ -4,7 +4,7 @@
 
 Luma Flow is an open-source, self-hosted workflow platform for finance and operations teams. Design a process, publish a version, and let team members submit or review work in the built-in workbench. Existing business systems can start the same process through a Webhook, or build their own workbench on the business API.
 
-![A seven-node supplier document review with parallel steps, conditional routing, and human approval](site/assets/approval-detail.webp)
+![Supplier document review with purchasing approval recorded and finance approval pending](site/assets/approval-detail.webp)
 
 ## What you can do
 
@@ -16,9 +16,9 @@ Luma Flow is an open-source, self-hosted workflow platform for finance and opera
 
 | Workflow designer | Business workbench |
 | --- | --- |
-| [![Designer with both routes of the supplier document workflow](site/assets/workflow-designer.webp)](site/assets/workflow-designer.webp) | [![Supplier workbench showing its launch entry and a completed task](site/assets/workbench.webp)](site/assets/workbench.webp) |
+| [![Workflow designer with a horizontal node toolbar and two required reviewers](site/assets/workflow-designer.webp)](site/assets/workflow-designer.webp) | [![Supplier workbench showing shortcuts, date filters and submitted tasks](site/assets/workbench.webp)](site/assets/workbench.webp) |
 
-Screenshots follow a seven-node supplier document review in the Chinese workbench, using synthetic data. Open an image to see it full-size.
+The seven-node example uses synthetic data. Complete documents skip the request for additional material. Purchasing has approved the submission, and the workflow is waiting for finance to sign off. Open an image to see it full-size.
 
 ## Quick start
 
@@ -64,6 +64,7 @@ python3 -m pip install lumaflow-sdk==0.4.0
 | [Integrations](docs/lumaflow-alpha.md) | Workflow resources, shared defaults, and a custom frontend |
 | [Webhook](docs/lumaflow-webhooks.md) | Version binding, input schema, key lifecycle, and delivery |
 | [Users and permissions](docs/lumaflow-governance.md) · [Super administrator setup](docs/lumaflow-self-host.md#配置超级管理员) | Roles and account setup |
+| [LoopForge dependencies and upgrades](docs/loopforge-dependencies.md) | Reused, adapted and excluded upstream features, upgrade checks and regression tests (Chinese) |
 | [Dependencies](docs/lumaflow-dependencies.md) | Required services, optional integrations, vendored code, and licenses |
 | [v0.3 operations guide](docs/lumaflow-operations.md) | Notifications, subflows, operations monitoring, and Agent access |
 | [Roadmap](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | Roadmap and the Python integration guide |

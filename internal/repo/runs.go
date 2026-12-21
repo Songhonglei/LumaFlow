@@ -96,8 +96,30 @@ func takeRun(db *gorm.DB, id string) (runRow, bool) {
 // ---------- Reads ----------
 
 func (r *RunsRepo) Runs() []domain.Run {
+	return r.listRuns(r.DB)
+}
+
+// RestrictRecoveryToBusiness is set once at startup, before starting workers.
+// Keep history and quota accounting intact when upgrading a shared database.
+func (r *RunsRepo) RestrictRecoveryToBusiness() {
+	r.businessRecoveryOnly = true
+}
+
+func (r *RunsRepo) recoveryScope(db *gorm.DB) *gorm.DB {
+	if r.businessRecoveryOnly {
+		return db.Where("id LIKE ? AND JSON_EXTRACT(snapshot, '$.business') = true", "luma-%")
+	}
+	return db
+}
+
+// RecoveryRuns omits terminal runs before loading node state and artifacts.
+func (r *RunsRepo) RecoveryRuns() []domain.Run {
+	return r.listRuns(r.recoveryScope(r.DB).Where("status IN ?", []string{"running", "waiting"}))
+}
+
+func (r *RunsRepo) listRuns(db *gorm.DB) []domain.Run {
 	var rows []runRow
-	if err := r.DB.Find(&rows).Error; err != nil {
+	if err := db.Find(&rows).Error; err != nil {
 		return []domain.Run{}
 	}
 	out := make([]domain.Run, 0, len(rows))

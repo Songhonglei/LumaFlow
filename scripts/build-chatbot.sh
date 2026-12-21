@@ -4,6 +4,7 @@ set -euo pipefail
 chat_root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$chat_root"
 node -e 'if (+process.versions.node.split(".")[0] < 22) { console.error("Chatbot build requires Node >= 22"); process.exit(1) }'
+if [[ ${LUMAFLOW_BUILD:-0} != 1 ]]; then node scripts/prepare-workspace-ide.mjs; fi
 npm --prefix chatbot ci --include=dev --no-audit --no-fund
 # Tests import src; Vite only writes web/native-chat. Run them together.
 status=0
