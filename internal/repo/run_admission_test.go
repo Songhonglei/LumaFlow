@@ -896,3 +896,41 @@ func checkConversationWorkspaces(t *testing.T, s *Store, project, prefix string)
 	}
 	return ids
 }
+
+func TestBusinessRecoveryScope(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.RunsRepo.RestrictRecoveryToBusiness()
+	for i := range ProjectRunLimit {
+		if err := s.PutRun(admissionRun(fmt.Sprintf("legacy-%d", i), "mixed")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"legacy-queued", "luma-legacy", "luma-business"} {
+		run := admissionRun(id, "mixed")
+		run.WorkflowSnapshot.Business = id == "luma-business"
+		if err := s.PutRun(run); err != nil {
+			t.Fatal(err)
+		}
+		if stored, ok := s.RunState(id); !ok || stored.Status != "queued" {
+			t.Fatalf("%s should be queued", id)
+		}
+	}
+	released, _ := s.RunState("legacy-0")
+	released.Status = "succeeded"
+	if err := s.PutRun(released); err != nil {
+		t.Fatal(err)
+	}
+	if promoted, err := s.PromoteQueuedRuns(); err != nil || !slices.Equal(promoted, []string{"luma-business"}) {
+		t.Fatalf("promotion: %v %v", promoted, err)
+	}
+	if runs := s.RecoveryRuns(); len(runs) != 1 || runs[0].ID != "luma-business" {
+		t.Fatalf("unexpected recovery candidates: %d", len(runs))
+	}
+	if got := len(s.Runs()); got != ProjectRunLimit+3 {
+		t.Fatalf("history count: %d", got)
+	}
+}

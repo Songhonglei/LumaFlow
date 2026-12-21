@@ -10,7 +10,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -39,12 +38,13 @@ import (
 
 // deps 聚合所有领域 handler 共享的基础依赖与跨领域行为。
 type deps struct {
-	repo       *repo.Store
-	engine     *engine.Engine
-	sync       *tracker.Service
-	schedule   *schedule.Service
-	authClient *auth.Client
-	api        http.Handler
+	businessMode bool
+	repo         *repo.Store
+	engine       *engine.Engine
+	sync         *tracker.Service
+	schedule     *schedule.Service
+	authClient   *auth.Client
+	api          http.Handler
 	// passwordAttempts is this server's brute-force budget (auth_password.go).
 	passwordAttempts *passwordLimiter
 }
@@ -103,6 +103,9 @@ type Server struct {
 }
 
 func New(s *repo.Store, e *engine.Engine, syncSvc *tracker.Service, basicUser, basicPass string) *gin.Engine {
+	if os.Getenv("LUMAFLOW_ENABLED") == "1" {
+		return newBusinessRouter(s, e, basicUser, basicPass, strings.TrimRight(os.Getenv("AGENTFLOW_PUBLIC_URL"), "/"), nil)
+	}
 	return NewWithNotifications(s, e, syncSvc, basicUser, basicPass, notification.New(s))
 }
 
@@ -130,10 +133,14 @@ func NewWithNotificationsAndBackground(ctx context.Context, s *repo.Store, e *en
 }
 
 func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Service, basicUser, basicPass string, notifications *notification.Service, bg *Background, startBackground func(*assistantHandlers, *runsHandlers)) *gin.Engine {
-	d := &deps{repo: s, engine: e, sync: syncSvc, authClient: auth.NewClientFromEnv(), passwordAttempts: newPasswordLimiter()}
-	if trustGatewayIdentityHeaders() && strings.TrimSpace(os.Getenv("AGENTFLOW_IDENTITY_HEADER_SECRET")) == "" {
-		log.Printf("warning: AGENTFLOW_TRUST_IDENTITY_HEADERS is on without AGENTFLOW_IDENTITY_HEADER_SECRET; any loopback caller without forwarding headers, including a proxy that passes client headers through, can sign in as any user")
+	if os.Getenv("LUMAFLOW_ENABLED") == "1" {
+		publicURL := strings.TrimRight(os.Getenv("AGENTFLOW_PUBLIC_URL"), "/")
+		if notifications != nil {
+			publicURL = notifications.PublicURL
+		}
+		return newBusinessRouter(s, e, basicUser, basicPass, publicURL, bg)
 	}
+	d := newServerDeps(s, e, syncSvc)
 	if err := ensureDefaultMCPsForAllProjects(s); err != nil {
 		log.Printf("ensure default project MCPs: %v", err)
 	} else {
@@ -147,15 +154,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	if flag.Lookup("test.v") != nil {
 		stream.clarifyRun = testClarifyExec
 	}
-	runnerControls := newRunnerControlHub()
-	runnerControls.sshHostLookup = s.PlatformSSHKnownHosts
-	runnerControls.successor = relayRunnerWorkspaceToSuccessor(e)
-	if bg != nil {
-		bg.runnerControls = runnerControls
-	}
-	e.WorkspaceCheckpointTransport = func(ctx context.Context, run domain.Run, request domain.RunnerWorkspaceRequest) (domain.RunnerWorkspaceResponse, error) {
-		return runnerControls.requestWorkspace(ctx, e.RunExecutionRunner(run), request)
-	}
+	runnerControls := configureRunnerTransport(d, bg)
 	api := &Server{
 		deps:            d,
 		notifications:   &notificationHandlers{deps: d, service: notifications},
@@ -174,7 +173,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		mcp:             &mcpHandlers{deps: d},
 		market:          &marketHandlers{deps: d},
 		skillhub:        &skillhubHandlers{deps: d, client: newSkillhubClientFromEnv()},
-		issues:          &issuesHandlers{deps: d, tasks: tasks, stream: stream},
+		issues:          &issuesHandlers{deps: d, tasks: tasks, stream: stream, routes: newIssueRoutes()},
 		tasks:           tasks,
 		runs:            &runsHandlers{deps: d, runnerControls: runnerControls, evalJobs: newRunEvalHub()},
 		previews:        &previewsHandlers{deps: d},
@@ -195,16 +194,12 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		e.FindBranchMR = syncSvc.FindBranchMR
 		e.FindBranchMRsInto = syncSvc.FindBranchMRsInto
 	}
-	// Wake long-polling CLI runners the moment the engine queues a task.
-	e.SetRunnerDispatchNotify(func(provider string) { api.runners.runnerWaiters.notify([]string{provider}) })
-	// Push durable task controls (cancel) to connected runners over WebSocket.
-	e.SetRunnerControlNotify(api.runners.runnerControls.sendControl)
+	configureRunnerDispatch(api, bg)
 	sched := schedule.New(s, syncSvc, api.schedule.dispatchScheduled)
 	sched.SetBaselineGuard(api.schedule.guardScheduledBaseline)
 	sched.SetRunDispatcher(api.schedule.dispatchScheduledRun)
 	// deps 由所有领域共享，schedule 服务就绪后回填一次即全局可见。
 	d.schedule = sched
-	api.runners.startRunnerSweeper()
 	runAfterGate(bg.gate(), api.evolution.startReplayMonitor)
 	if bg != nil && bg.sopDetectionContext != nil {
 		go api.evolution.monitorSOPDetection(bg.sopDetectionContext, bg.gate())
@@ -228,36 +223,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		}
 		c.JSON(http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	})
-	g.Use(logging(), securityHeaders(), cors(), gzipMaybe())
-	g.Use(api.tokens.userAccessAuth())
-	if basicUser != "" && basicPass != "" {
-		g.Use(basicAuth(basicUser, basicPass))
-	}
-	g.Use(d.runWriteGuard(), d.assetWriteGuard())
-	if os.Getenv("LUMAFLOW_ENABLED") == "1" {
-		business := registerBusinessWorkflow(g, d, api.platformSetting)
-		workbench, _ := fs.Sub(webassets.Files, "workbench")
-		redirectToWork := func(c *gin.Context) {
-			target := url.URL{Path: "/work/", RawQuery: c.Request.URL.RawQuery}
-			c.Redirect(http.StatusTemporaryRedirect, target.String())
-		}
-		g.GET("/work", redirectToWork)
-		g.GET("/", redirectToWork)
-		g.StaticFS("/work", http.FS(workbench))
-		g.GET("/studio", func(c *gin.Context) {
-			if !d.isPlatformAdmin(c.Request) {
-				c.Status(http.StatusForbidden)
-				return
-			}
-			c.Request.URL.Path = "/"
-			studioFileServer(webassets.Files).ServeHTTP(c.Writer, c.Request)
-		})
-		if bg != nil && bg.sopDetectionContext != nil {
-			go business.recoverBusinessWork(bg.sopDetectionContext, bg.gate())
-			go business.outboundHandlers.recoverBusinessDeliveries(bg.sopDetectionContext, bg.gate())
-			go business.monitorHandlers.recover(bg.sopDetectionContext, bg.gate())
-		}
-	}
+	registerCommonMiddleware(g, api, basicUser, basicPass)
 
 	g.GET("/api/notification-bots", api.notifications.bots)
 	g.POST("/api/notification-bots", api.notifications.bots)
@@ -272,29 +238,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.POST("/api/notification-deliveries/:deliveryId/confirm", api.notifications.retry)
 
 	// --- auth & users ---
-	g.GET("/api/health", api.health)
-	g.GET("/api/auth/current", api.auth.authCurrent)
-	g.POST("/api/auth/password", api.auth.authPassword)
-	g.GET("/api/auth/setup", api.auth.authSetup)
-	g.POST("/api/auth/register", api.auth.authRegister)
-	g.GET("/api/auth/local", api.auth.authLocal)
-	g.POST("/api/auth/local", api.auth.authLocal)
-	g.GET("/api/auth/gongfeng", api.auth.gongfengOAuthStatus)
-	g.GET("/api/auth/gongfeng/start", api.auth.gongfengOAuthStart)
-	g.GET("/api/auth/gongfeng/callback", api.auth.gongfengOAuthCallback)
-	g.GET("/api/auth/github", api.github.status)
-	g.PUT("/api/auth/github/config", api.github.configure)
-	g.POST("/api/auth/github/device", api.github.start)
-	g.POST("/api/auth/github/poll", api.github.poll)
-	g.GET("/api/auth/github/repositories", api.github.repositories)
-	g.GET("/api/auth/exchange", api.auth.authExchange)
-	g.POST("/api/auth/exchange", api.auth.authExchange)
-	g.POST("/api/auth/logout", api.auth.authLogout)
-	g.GET("/api/auth/photo", api.auth.authPhoto)
-	g.GET("/api/auth/photo/:spec/:username", api.auth.authPhoto)
-	g.GET("/api/auth/tokens", api.tokens.authTokens)
-	g.POST("/api/auth/tokens", api.tokens.authTokens)
-	g.DELETE("/api/auth/tokens/:id", api.tokens.authToken)
+	registerAccountRoutes(g, api)
 	g.GET("/api/users", api.users.users)
 	g.GET("/api/platform/admins", api.users.platformAdmins)
 	g.PUT("/api/platform/admins", api.users.platformAdmins)
@@ -316,9 +260,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.PUT("/api/platform/git-https-hosts/:host", api.httpsHostTrust.save)
 	g.DELETE("/api/platform/git-https-hosts/:host", api.httpsHostTrust.remove)
 	g.GET("/api/git-https-hosts", api.httpsHostTrust.choices)
-	g.GET("/api/platform/public-url", api.platformSetting.publicURL)
-	g.PUT("/api/platform/public-url", api.platformSetting.publicURL)
-	g.DELETE("/api/platform/public-url", api.platformSetting.publicURL)
+	registerPublicURLRoutes(g, api)
 	g.GET("/api/platform/git-http-hosts", api.httpHostTrust.list)
 	g.POST("/api/platform/git-http-hosts", api.httpHostTrust.save)
 	g.DELETE("/api/platform/git-http-hosts/:host", api.httpHostTrust.remove)
@@ -359,6 +301,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	}
 	api.runs.assistant = asst
 	api.runners.assistant = asst
+	api.runners.conversationTool = (&agentToolGateway{deps: d}).runnerTool
 	api.schedule.assistant = asst
 	api.notifications.service.GenerateReport = asst.generateSOPReport
 	if api.notifications.service.Interactions != nil {
@@ -519,31 +462,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.POST("/api/chat-clarify/cancel", api.stream.chatClarifyCancel)
 	g.GET("/api/tasks", api.tasks.tasks)
 	g.GET("/api/tasks/:id", api.tasks.task)
-	g.GET("/api/agents", api.catalog.agents)
-	g.PUT("/api/agents", api.catalog.agents)
-	g.GET("/api/agents/:id", api.catalog.agent)
-	g.DELETE("/api/agents/:id", api.catalog.agent)
-	g.GET("/api/agents/:id/revisions", api.catalog.agent)
-	g.GET("/api/agents/:id/revisions/:rev", api.catalog.agent)
-	g.POST("/api/agents/:id/revisions/:rev/restore", api.catalog.agent)
-	g.POST("/api/agents/:id/clone", api.catalog.agent)
-	g.GET("/api/rules", api.catalog.rules)
-	g.PUT("/api/rules", api.catalog.rules)
-	g.DELETE("/api/rules", api.catalog.rules)
-	g.GET("/api/skills", api.catalog.skills)
-	g.PUT("/api/skills", api.catalog.skills)
-	g.DELETE("/api/skills", api.catalog.skills)
-	g.POST("/api/skills/:id/files", api.catalog.skillFiles)
-	g.GET("/api/skills/:id/files/*path", api.catalog.skillFile)
-	g.DELETE("/api/skills/:id/files/*path", api.catalog.skillFile)
-	g.GET("/api/mcp-servers", api.mcp.mcpServers)
-	g.PUT("/api/mcp-servers", api.mcp.mcpServers)
-	g.DELETE("/api/mcp-servers", api.mcp.mcpServers)
-	g.POST("/api/mcp-servers/import", api.mcp.mcpImport)
-	g.POST("/api/mcp-servers/:id/files", api.mcp.mcpFiles)
-	g.GET("/api/mcp-servers/:id/files/*path", api.mcp.mcpFile)
-	g.DELETE("/api/mcp-servers/:id/files/*path", api.mcp.mcpFile)
-	g.POST("/api/mcp-servers/custom", api.market.mcpCustomInstall)
+	registerResourceRoutes(g, api)
 	g.GET("/api/mcp-market", api.market.mcpMarket)
 	g.POST("/api/mcp-market/install", api.market.mcpMarketInstall)
 	g.GET("/api/skillhub/skills", api.skillhub.list)
@@ -555,10 +474,6 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/skillhub/skills/:slug/evaluation", api.skillhub.evaluation)
 	g.POST("/api/skillhub/install", api.skillhub.install)
 	g.POST("/api/skillhub/update", api.skillhub.update)
-	g.GET("/api/executors", api.catalog.executors)
-	g.GET("/api/sandboxes", api.catalog.sandboxes)
-	g.PUT("/api/sandboxes", api.catalog.sandboxes)
-	g.DELETE("/api/sandboxes", api.catalog.sandboxes)
 	g.GET("/api/workflows", api.catalog.workflows)
 	g.PUT("/api/workflows", api.catalog.workflows)
 	g.GET("/api/workflows/:id", api.catalog.workflow)
@@ -673,76 +588,16 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/schedule-job-executions", api.schedule.scheduleJobExecutions)
 	g.GET("/api/schedule-job-executions/dashboard", api.schedule.scheduleJobExecutionDashboard)
 
-	// --- runner management plane ---
-	g.GET("/api/runners", api.runners.runners)
-	g.POST("/api/runners/register", api.runners.runnerRegister)
-	g.POST("/api/runners/deregister", api.runners.runnerDeregister)
-	g.POST("/api/runners/disconnect", api.runners.runnerDisconnect)
-	g.POST("/api/runners/bind-codes", api.runners.issueRunnerBindCode)
-	g.GET("/api/runners/default", api.runners.runnerDefault)
-	g.PUT("/api/runners/default", api.runners.runnerDefaultSet)
-	g.DELETE("/api/runners/:id", api.runners.runnerRemove)
-	g.PUT("/api/runners/platform/run-limit", api.runners.platformRunnerRunLimitSet)
-	g.PUT("/api/runners/platform/privileged-sandbox", api.runners.platformRunnerPrivilegedSandboxSet)
-	g.PUT("/api/runners/:id/run-limit", api.runners.runnerRunLimitSet)
-	g.PUT("/api/runners/:id/privileged-sandbox", api.runners.runnerPrivilegedSandboxSet)
-	g.PUT("/api/runners/:id/shared-projects", api.runners.runnerSharedProjectsSet)
-	g.GET("/api/runners/:id/maintenance", api.runners.runnerMaintenance)
-	g.POST("/api/runners/:id/maintenance", api.runners.runnerMaintenance)
-	g.POST("/api/runners/:id/models/probe", api.runners.probeRunnerModels)
-	g.PUT("/api/runners/:id/models", api.runners.saveRunnerLoginModels)
-	g.POST("/api/runners/heartbeat", api.runners.runnerHeartbeat)
-	g.GET("/api/runners/tasks", api.runners.runnerTasksCollection)
-	g.POST("/api/runners/tasks", api.runners.runnerTasksCollection)
-	g.POST("/api/runners/tasks/claim", api.runners.runnerTaskClaim)
-	g.GET("/api/runners/tasks/:id", api.runners.runnerTaskGet)
-	g.POST("/api/runners/tasks/:id/cancel", api.runners.runnerTaskCancel)
-	g.POST("/api/runners/tasks/:id/start", api.runners.runnerTaskStart)
-	g.POST("/api/runners/tasks/:id/lease/renew", api.runners.runnerTaskLeaseRenew)
-	g.GET("/api/runners/tasks/:id/events", api.runners.runnerTaskEventsOut)
-	g.POST("/api/runners/tasks/:id/events", api.runners.runnerTaskEventsIngest)
-	g.POST("/api/runners/tasks/:id/complete", api.runners.runnerTaskComplete)
-	g.PUT("/api/runners/tasks/:id/output-file", api.runners.runnerTaskOutputFile)
-	g.GET("/api/runners/tasks/:id/input-file", api.runners.runnerTaskInputFile)
-	g.GET("/api/runners/tasks/:id/control", api.runners.runnerTaskControl)
-	g.PUT("/api/runners/runtimes", api.runners.runnerRuntimeStatus)
-	g.POST("/api/runners/runtimes", api.runners.runnerRuntimeStatus)
-	g.POST("/api/runners/runtimes/test", api.runners.runnerRuntimeTest)
-
-	// Machine plane: this prefix is safe to exempt from gateway interactive
-	// login. Public install assets are read-only; daemon APIs authenticate with
-	// one-time bind codes or runner session tokens instead of a user identity.
-	g.GET("/runners/install.sh", serveBindCLIScript)
-	g.GET("/runners/agentflow-runner", serveRunnerBinary)
-	g.GET("/runners/agentflow-gate-mcp", serveGateMCPBinary)
-	g.GET("/runners/health", api.health)
-	g.GET("/runners/connect", api.runners.runnerControlConnect)
-	g.POST("/runners/register", api.runners.runnerRegister)
-	g.POST("/runners/deregister", api.runners.runnerDeregister)
-	g.POST("/runners/disconnect", api.runners.runnerDisconnect)
-	g.POST("/runners/heartbeat", api.runners.runnerHeartbeat)
-	g.GET("/runners/privileged-sandbox", api.runners.runnerPrivilegedSandboxSetting)
-	g.POST("/runners/tasks/claim", api.runners.runnerTaskClaim)
-	g.POST("/runners/tasks/:id/start", api.runners.runnerTaskStart)
-	g.POST("/runners/tasks/:id/lease/renew", api.runners.runnerTaskLeaseRenew)
-	g.POST("/runners/tasks/:id/events", api.runners.runnerTaskEventsIngest)
-	g.POST("/runners/tasks/:id/complete", api.runners.runnerTaskComplete)
-	g.PUT("/runners/tasks/:id/output-file", api.runners.runnerTaskOutputFile)
-	g.GET("/runners/tasks/:id/input-file", api.runners.runnerTaskInputFile)
-	g.GET("/runners/tasks/:id/control", api.runners.runnerTaskControl)
-	g.Any(knowledge.ProxyPath, api.know.proxyMCP)
+	registerRunnerRoutes(g, api)
 	g.PUT("/runners/previews/:previewId/content", api.runners.runnerPreviewContent)
 	g.POST("/runners/previews/:previewId/complete", api.runners.runnerPreviewComplete)
-	g.GET("/deploy/bind-cli.sh", serveBindCLIScript)
-	g.GET("/deploy/agentflow-runner", serveRunnerBinary)
-	g.GET("/deploy/agentflow-gate-mcp", serveGateMCPBinary)
+	g.POST("/api/runners/runtimes/test", api.runners.runnerRuntimeTest)
 	mcpHandler := mcpserver.New(mcpserver.LocalInvoker{Handler: g}).HTTPHandler()
 	g.Any("/mcp", func(c *gin.Context) {
 		ctx := withConversationSession(c.Request.Context(), c.GetHeader(chatSessionHeader))
 		mcpHandler.ServeHTTP(c.Writer, c.Request.WithContext(ctx))
 	})
-	g.POST("/internal/workspace-checkpoint", func(c *gin.Context) { e.HandleWorkspaceCheckpoint(c.Writer, c.Request) })
-	g.POST(runnerWorkspaceRelayPath, handleRunnerWorkspaceRelay(e, runnerControls))
+	registerCheckpointRoutes(g, api)
 	g.POST("/internal/agent-tools/:token/mcp", api.handleAgentToolMCP)
 	g.DELETE("/internal/agent-tools/:token/mcp", api.handleAgentToolMCP)
 	asst.api = g
@@ -987,4 +842,181 @@ func basicAuth(user, pass string) gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+func newServerDeps(s *repo.Store, e *engine.Engine, syncSvc *tracker.Service) *deps {
+	d := &deps{repo: s, engine: e, sync: syncSvc, authClient: auth.NewClientFromEnv(), passwordAttempts: newPasswordLimiter()}
+	if trustGatewayIdentityHeaders() && strings.TrimSpace(os.Getenv("AGENTFLOW_IDENTITY_HEADER_SECRET")) == "" {
+		log.Printf("warning: AGENTFLOW_TRUST_IDENTITY_HEADERS is on without AGENTFLOW_IDENTITY_HEADER_SECRET; any loopback caller without forwarding headers, including a proxy that passes client headers through, can sign in as any user")
+	}
+	return d
+}
+
+func configureRunnerTransport(d *deps, bg *Background) *runnerControlHub {
+	s, e := d.repo, d.engine
+	runnerControls := newRunnerControlHub()
+	runnerControls.sshHostLookup = s.PlatformSSHKnownHosts
+	runnerControls.successor = relayRunnerWorkspaceToSuccessor(e)
+	if bg != nil {
+		bg.runnerControls = runnerControls
+	}
+	e.WorkspaceCheckpointTransport = func(ctx context.Context, run domain.Run, request domain.RunnerWorkspaceRequest) (domain.RunnerWorkspaceResponse, error) {
+		return runnerControls.requestWorkspace(ctx, e.RunExecutionRunner(run), request)
+	}
+	return runnerControls
+}
+
+func configureRunnerDispatch(api *Server, bg *Background) {
+	e := api.engine
+	// Wake long-polling CLI runners the moment the engine queues a task.
+	e.SetRunnerDispatchNotify(func(provider string) { api.runners.runnerWaiters.notify([]string{provider}) })
+	// Push durable task controls (cancel) to connected runners over WebSocket.
+	e.SetRunnerControlNotify(api.runners.runnerControls.sendControl)
+	if bg != nil {
+		api.runners.startRunnerSweeper(bg.sopDetectionContext)
+	}
+}
+
+func registerCommonMiddleware(g *gin.Engine, api *Server, basicUser, basicPass string) {
+	d := api.deps
+	g.Use(logging(), securityHeaders(), cors(), gzipMaybe())
+	g.Use(api.tokens.userAccessAuth())
+	if basicUser != "" && basicPass != "" {
+		g.Use(basicAuth(basicUser, basicPass))
+	}
+	g.Use(d.runWriteGuard(), d.assetWriteGuard())
+}
+
+func registerAccountRoutes(g *gin.Engine, api *Server) {
+	g.GET("/api/health", api.health)
+	g.GET("/api/auth/current", api.auth.authCurrent)
+	g.POST("/api/auth/password", api.auth.authPassword)
+	g.GET("/api/auth/setup", api.auth.authSetup)
+	g.POST("/api/auth/register", api.auth.authRegister)
+	g.GET("/api/auth/local", api.auth.authLocal)
+	g.POST("/api/auth/local", api.auth.authLocal)
+	g.GET("/api/auth/gongfeng", api.auth.gongfengOAuthStatus)
+	g.GET("/api/auth/gongfeng/start", api.auth.gongfengOAuthStart)
+	g.GET("/api/auth/gongfeng/callback", api.auth.gongfengOAuthCallback)
+	g.GET("/api/auth/github", api.github.status)
+	g.PUT("/api/auth/github/config", api.github.configure)
+	g.POST("/api/auth/github/device", api.github.start)
+	g.POST("/api/auth/github/poll", api.github.poll)
+	g.GET("/api/auth/github/repositories", api.github.repositories)
+	g.GET("/api/auth/exchange", api.auth.authExchange)
+	g.POST("/api/auth/exchange", api.auth.authExchange)
+	g.POST("/api/auth/logout", api.auth.authLogout)
+	g.GET("/api/auth/photo", api.auth.authPhoto)
+	g.GET("/api/auth/photo/:spec/:username", api.auth.authPhoto)
+	g.GET("/api/auth/tokens", api.tokens.authTokens)
+	g.POST("/api/auth/tokens", api.tokens.authTokens)
+	g.DELETE("/api/auth/tokens/:id", api.tokens.authToken)
+}
+
+func registerPublicURLRoutes(g *gin.Engine, api *Server) {
+	g.GET("/api/platform/public-url", api.platformSetting.publicURL)
+	g.PUT("/api/platform/public-url", api.platformSetting.publicURL)
+	g.DELETE("/api/platform/public-url", api.platformSetting.publicURL)
+}
+
+func registerResourceRoutes(g *gin.Engine, api *Server) {
+	g.GET("/api/agents", api.catalog.agents)
+	g.PUT("/api/agents", api.catalog.agents)
+	g.GET("/api/agents/:id", api.catalog.agent)
+	g.DELETE("/api/agents/:id", api.catalog.agent)
+	g.GET("/api/agents/:id/revisions", api.catalog.agent)
+	g.GET("/api/agents/:id/revisions/:rev", api.catalog.agent)
+	g.POST("/api/agents/:id/revisions/:rev/restore", api.catalog.agent)
+	g.POST("/api/agents/:id/clone", api.catalog.agent)
+	g.GET("/api/rules", api.catalog.rules)
+	g.PUT("/api/rules", api.catalog.rules)
+	g.DELETE("/api/rules", api.catalog.rules)
+	g.GET("/api/skills", api.catalog.skills)
+	g.PUT("/api/skills", api.catalog.skills)
+	g.DELETE("/api/skills", api.catalog.skills)
+	g.POST("/api/skills/:id/files", api.catalog.skillFiles)
+	g.GET("/api/skills/:id/files/*path", api.catalog.skillFile)
+	g.DELETE("/api/skills/:id/files/*path", api.catalog.skillFile)
+	g.GET("/api/mcp-servers", api.mcp.mcpServers)
+	g.PUT("/api/mcp-servers", api.mcp.mcpServers)
+	g.DELETE("/api/mcp-servers", api.mcp.mcpServers)
+	g.POST("/api/mcp-servers/import", api.mcp.mcpImport)
+	g.POST("/api/mcp-servers/:id/files", api.mcp.mcpFiles)
+	g.GET("/api/mcp-servers/:id/files/*path", api.mcp.mcpFile)
+	g.DELETE("/api/mcp-servers/:id/files/*path", api.mcp.mcpFile)
+	g.POST("/api/mcp-servers/custom", api.market.mcpCustomInstall)
+	g.GET("/api/executors", api.catalog.executors)
+	g.GET("/api/sandboxes", api.catalog.sandboxes)
+	g.PUT("/api/sandboxes", api.catalog.sandboxes)
+	g.DELETE("/api/sandboxes", api.catalog.sandboxes)
+}
+
+func registerRunnerRoutes(g *gin.Engine, api *Server) {
+	// --- runner management plane ---
+	g.GET("/api/runners", api.runners.runners)
+	g.POST("/api/runners/register", api.runners.runnerRegister)
+	g.POST("/api/runners/deregister", api.runners.runnerDeregister)
+	g.POST("/api/runners/disconnect", api.runners.runnerDisconnect)
+	g.POST("/api/runners/bind-codes", api.runners.issueRunnerBindCode)
+	g.GET("/api/runners/default", api.runners.runnerDefault)
+	g.PUT("/api/runners/default", api.runners.runnerDefaultSet)
+	g.DELETE("/api/runners/:id", api.runners.runnerRemove)
+	g.PUT("/api/runners/platform/run-limit", api.runners.platformRunnerRunLimitSet)
+	g.PUT("/api/runners/platform/privileged-sandbox", api.runners.platformRunnerPrivilegedSandboxSet)
+	g.PUT("/api/runners/:id/run-limit", api.runners.runnerRunLimitSet)
+	g.PUT("/api/runners/:id/privileged-sandbox", api.runners.runnerPrivilegedSandboxSet)
+	g.PUT("/api/runners/:id/shared-projects", api.runners.runnerSharedProjectsSet)
+	g.GET("/api/runners/:id/maintenance", api.runners.runnerMaintenance)
+	g.POST("/api/runners/:id/maintenance", api.runners.runnerMaintenance)
+	g.POST("/api/runners/:id/models/probe", api.runners.probeRunnerModels)
+	g.PUT("/api/runners/:id/models", api.runners.saveRunnerLoginModels)
+	g.POST("/api/runners/heartbeat", api.runners.runnerHeartbeat)
+	g.GET("/api/runners/tasks", api.runners.runnerTasksCollection)
+	g.POST("/api/runners/tasks", api.runners.runnerTasksCollection)
+	g.POST("/api/runners/tasks/claim", api.runners.runnerTaskClaim)
+	g.GET("/api/runners/tasks/:id", api.runners.runnerTaskGet)
+	g.POST("/api/runners/tasks/:id/cancel", api.runners.runnerTaskCancel)
+	g.POST("/api/runners/tasks/:id/start", api.runners.runnerTaskStart)
+	g.POST("/api/runners/tasks/:id/lease/renew", api.runners.runnerTaskLeaseRenew)
+	g.GET("/api/runners/tasks/:id/events", api.runners.runnerTaskEventsOut)
+	g.POST("/api/runners/tasks/:id/events", api.runners.runnerTaskEventsIngest)
+	g.POST("/api/runners/tasks/:id/complete", api.runners.runnerTaskComplete)
+	g.PUT("/api/runners/tasks/:id/output-file", api.runners.runnerTaskOutputFile)
+	g.GET("/api/runners/tasks/:id/input-file", api.runners.runnerTaskInputFile)
+	g.GET("/api/runners/tasks/:id/control", api.runners.runnerTaskControl)
+	g.PUT("/api/runners/runtimes", api.runners.runnerRuntimeStatus)
+	g.POST("/api/runners/runtimes", api.runners.runnerRuntimeStatus)
+
+	// Agents with a knowledge base use this read-only, scoped proxy.
+	g.Any(knowledge.ProxyPath, api.know.proxyMCP)
+	// Machine plane: this prefix is safe to exempt from gateway interactive
+	// login. Public install assets are read-only; daemon APIs authenticate with
+	// one-time bind codes or runner session tokens instead of a user identity.
+	g.GET("/runners/install.sh", serveBindCLIScript)
+	g.GET("/runners/agentflow-runner", serveRunnerBinary)
+	g.GET("/runners/agentflow-gate-mcp", serveGateMCPBinary)
+	g.GET("/runners/health", api.health)
+	g.GET("/runners/connect", api.runners.runnerControlConnect)
+	g.POST("/runners/register", api.runners.runnerRegister)
+	g.POST("/runners/deregister", api.runners.runnerDeregister)
+	g.POST("/runners/disconnect", api.runners.runnerDisconnect)
+	g.POST("/runners/heartbeat", api.runners.runnerHeartbeat)
+	g.GET("/runners/privileged-sandbox", api.runners.runnerPrivilegedSandboxSetting)
+	g.POST("/runners/tasks/claim", api.runners.runnerTaskClaim)
+	g.POST("/runners/tasks/:id/start", api.runners.runnerTaskStart)
+	g.POST("/runners/tasks/:id/lease/renew", api.runners.runnerTaskLeaseRenew)
+	g.POST("/runners/tasks/:id/events", api.runners.runnerTaskEventsIngest)
+	g.POST("/runners/tasks/:id/complete", api.runners.runnerTaskComplete)
+	g.PUT("/runners/tasks/:id/output-file", api.runners.runnerTaskOutputFile)
+	g.GET("/runners/tasks/:id/input-file", api.runners.runnerTaskInputFile)
+	g.GET("/runners/tasks/:id/control", api.runners.runnerTaskControl)
+	g.GET("/deploy/bind-cli.sh", serveBindCLIScript)
+	g.GET("/deploy/agentflow-runner", serveRunnerBinary)
+	g.GET("/deploy/agentflow-gate-mcp", serveGateMCPBinary)
+}
+
+func registerCheckpointRoutes(g *gin.Engine, api *Server) {
+	e, runnerControls := api.engine, api.runners.runnerControls
+	g.POST("/internal/workspace-checkpoint", func(c *gin.Context) { e.HandleWorkspaceCheckpoint(c.Writer, c.Request) })
+	g.POST(runnerWorkspaceRelayPath, handleRunnerWorkspaceRelay(e, runnerControls))
 }

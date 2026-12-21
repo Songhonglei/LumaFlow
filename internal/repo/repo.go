@@ -136,11 +136,12 @@ type AssistantRepo struct {
 // run leases and workflow metrics.
 type RunsRepo struct {
 	*deps
-	assistant     *AssistantRepo
-	issues        *IssuesRepo
-	catalog       *CatalogRepo
-	runners       *RunnersRepo
-	notifications *NotificationsRepo
+	businessRecoveryOnly bool
+	assistant            *AssistantRepo
+	issues               *IssuesRepo
+	catalog              *CatalogRepo
+	runners              *RunnersRepo
+	notifications        *NotificationsRepo
 	*BotInteractionsRepo
 }
 

@@ -107,7 +107,7 @@ func (d deps) requestUser(r *http.Request, allowBearer bool) (*auth.User, bool) 
 }
 
 func (d deps) usableBusinessSession(user *auth.User) bool {
-	if os.Getenv("LUMAFLOW_ENABLED") != "1" || d.repo == nil || user.ID <= 0 {
+	if !d.businessMode || d.repo == nil || user.ID <= 0 {
 		return true
 	}
 	profile, err := d.repo.BusinessProfile(user.ID)
@@ -278,7 +278,7 @@ func (h *tokenHandlers) authTokens(c *gin.Context) {
 		if c.GetBool("requireWorkScope") || input.WorkScope != "" || input.SpaceID != "" {
 			space, exists := h.repo.Project(input.SpaceID)
 			role := workSpaceRole(space, user.ID)
-			if os.Getenv("LUMAFLOW_ENABLED") != "1" || !exists || workState(space) != "active" || role == "" ||
+			if !h.businessMode || !exists || workState(space) != "active" || role == "" ||
 				(input.WorkScope != "read" && input.WorkScope != "submit" && input.WorkScope != "approve") ||
 				(input.WorkScope != "read" && !space.HasWritableMember(user.ID)) || !workTokenOrigin(c) {
 				workAbort(c, 403, "请在工作台选择自己有权限的空间和操作范围")

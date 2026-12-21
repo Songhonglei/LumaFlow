@@ -22,6 +22,26 @@ type agentToolGateway struct {
 	*deps
 }
 
+func (h *agentToolGateway) runnerTool(ctx context.Context, runnerID string, input *domain.RunnerToolRequest) domain.RunnerToolResponse {
+	session, ok := agentToolSessions.get(input.Token)
+	if !ok || session.ExecutionRunnerID != runnerID {
+		return domain.RunnerToolResponse{Error: "invalid conversation gateway"}
+	}
+	var request agentToolRPCRequest
+	if err := json.Unmarshal(input.Body, &request); err != nil {
+		return domain.RunnerToolResponse{Error: "invalid tool request"}
+	}
+	ctx = withAgentToolToken(ctx, input.Token)
+	if !input.SupportsCancel {
+		ctx = context.WithValue(ctx, legacyRunnerToolRequestKey{}, true)
+	}
+	var result domain.RunnerToolResponse
+	if response := h.handleRPC(ctx, session, request); response != nil {
+		result.Body, _ = json.Marshal(response)
+	}
+	return result
+}
+
 type agentToolTokenKey struct{}
 
 func withAgentToolToken(ctx context.Context, token string) context.Context {

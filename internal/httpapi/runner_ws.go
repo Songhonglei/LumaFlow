@@ -685,24 +685,9 @@ func (h *runnersHandlers) runnerControlConnect(c *gin.Context) {
 			go func(input runnerControlMessage) {
 				defer toolCancels.Delete(input.RequestID)
 				defer stop()
-				result := domain.RunnerToolResponse{}
-				session, ok := agentToolSessions.get(input.ToolRequest.Token)
-				if !ok || session.ExecutionRunnerID != runner.ID {
-					result.Error = "invalid conversation gateway"
-				} else {
-					var request agentToolRPCRequest
-					if err := json.Unmarshal(input.ToolRequest.Body, &request); err != nil {
-						result.Error = "invalid tool request"
-					} else {
-						ctx := withAgentToolToken(toolCtx, input.ToolRequest.Token)
-						if !input.ToolRequest.SupportsCancel {
-							ctx = context.WithValue(ctx, legacyRunnerToolRequestKey{}, true)
-						}
-						response := (&agentToolGateway{deps: h.deps}).handleRPC(ctx, session, request)
-						if response != nil {
-							result.Body, _ = json.Marshal(response)
-						}
-					}
+				result := domain.RunnerToolResponse{Error: "invalid conversation gateway"}
+				if h.conversationTool != nil {
+					result = h.conversationTool(toolCtx, runner.ID, input.ToolRequest)
 				}
 				select {
 				case conn.send <- runnerControlMessage{Type: "agent_tool.response", RequestID: input.RequestID, ToolResponse: &result}:

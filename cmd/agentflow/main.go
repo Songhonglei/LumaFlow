@@ -99,6 +99,12 @@ func main() {
 	credentialAction := flag.String("credential-action", "", "Bot credential administration: status or reencrypt; exits without starting services")
 	flag.Parse()
 	loadDotEnv()
+	if businessEdition {
+		if err := os.Setenv("LUMAFLOW_ENABLED", "1"); err != nil {
+			log.Fatal(err)
+		}
+	}
+	businessMode := businessEdition || os.Getenv("LUMAFLOW_ENABLED") == "1"
 	if *browserImage {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		image, err := runtime.EnsureBrowserImage(ctx)
@@ -159,6 +165,9 @@ func main() {
 		log.Printf("bot credential keyring current_kid=%s", keyring.CurrentKID())
 	}
 	log.Printf("storage driver=%v database=%v role=%s", s.StorageInfo()["driver"], s.StorageInfo()["database"], role)
+	if businessMode {
+		s.RunsRepo.RestrictRecoveryToBusiness()
+	}
 	e := engine.New(s, runtime.NewManagerWithLimit(root, *workerConcurrency))
 	host, _ := os.Hostname()
 	instanceID := strings.TrimSpace(os.Getenv("AGENTFLOW_INSTANCE_ID"))
@@ -191,7 +200,9 @@ func main() {
 		// of pool projects: they wait for, or move to, a pool runner.
 		Required: strings.EqualFold(strings.TrimSpace(os.Getenv("AGENTFLOW_LOCAL_EXECUTION")), "false"),
 	})
-	attachPreviewStore(e, s)
+	if !businessMode {
+		attachPreviewStore(e, s)
+	}
 	log.Printf("engine instance=%s role=%s execute_runs=%t run_lease_ttl=%s", instanceID, role, executeRuns, leaseTTL)
 	claimCtx, stopClaim := context.WithCancel(context.Background())
 	defer stopClaim()
@@ -218,53 +229,59 @@ func main() {
 	readyStatus := "serving"
 	switch role {
 	case "worker":
-		httpapi.ConfigureWorkerSOPHelpers(s, e)
+		if !businessMode {
+			httpapi.ConfigureWorkerSOPHelpers(s, e)
+		}
 		e.ConfigureControl(engine.ControlConfig{Role: role, URL: endpoints.ControlURL, Token: endpoints.ControlToken, APIURL: endpoints.APIBase})
 		e.StartInstanceHeartbeat(claimCtx)
 		srv = &http.Server{Addr: endpoints.ListenAddr, Handler: workerHandler(e), ReadHeaderTimeout: 10 * time.Second}
 	default:
 		readyStatus = handoverStatus
-		agentToolLn, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			log.Fatal(err)
-		}
-		endpoints = endpoints.WithPrivateAgentToolGateway("http://" + agentToolLn.Addr().String())
-		config.SetCurrent(endpoints)
-		log.Printf("agent tool gateway=%s", endpoints.AgentToolGateway)
 		e.ConfigureControl(engine.ControlConfig{Token: endpoints.ControlToken, FallbackURL: endpoints.WorkerFallbackURL, APIURL: endpoints.APIBase})
 		listenAddr := endpoints.ListenAddr
-		syncSvc = tracker.NewService()
-		token := *mcpToken
-		if token == "" {
-			token = os.Getenv("AGENTFLOW_MCP_TOKEN")
-		}
-		if token != "" {
-			syncSvc.SetAuthToken(token)
-		}
 		gin.SetMode(gin.ReleaseMode)
-		cfg := s.SyncConfig()
-		syncSvc.ConfigureWithStore(cfg, s)
-		if cfg.AutoSyncEnabled {
-			syncSvc.StartAutoSync(s)
-		}
-		syncSvc.StartMRStateSync(s)
-		notifications := notification.New(s)
 		opts := httpapi.BackgroundOptions{}
 		if inherited {
 			log.Printf("taking over listener %s from pid %d; startup recovery waits for it to exit", mainLn.Addr(), os.Getppid())
 			opts.RecoveryGate = predecessorExited()
 		}
-		handler, bg := httpapi.NewWithNotificationsAndBackground(claimCtx, s, e, syncSvc, *basicUser, *basicPass, notifications, opts)
-		background = bg
-		defer background.Stop()
-		notifications.Start(claimCtx)
-		srv = &http.Server{Addr: listenAddr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-		agentToolSrv = &http.Server{Handler: httpapi.AgentToolHandler(handler), ReadHeaderTimeout: 10 * time.Second}
-		go func() {
-			if err := agentToolSrv.Serve(agentToolLn); err != nil && err != http.ErrServerClosed {
-				log.Printf("agent tool gateway: %v", err)
+		var handler http.Handler
+		if businessMode {
+			handler, background = httpapi.NewBusinessServer(claimCtx, s, e, *basicUser, *basicPass, opts)
+		} else {
+			agentToolLn, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				log.Fatal(err)
 			}
-		}()
+			endpoints = endpoints.WithPrivateAgentToolGateway("http://" + agentToolLn.Addr().String())
+			config.SetCurrent(endpoints)
+			log.Printf("agent tool gateway=%s", endpoints.AgentToolGateway)
+			syncSvc = tracker.NewService()
+			token := *mcpToken
+			if token == "" {
+				token = os.Getenv("AGENTFLOW_MCP_TOKEN")
+			}
+			if token != "" {
+				syncSvc.SetAuthToken(token)
+			}
+			cfg := s.SyncConfig()
+			syncSvc.ConfigureWithStore(cfg, s)
+			if cfg.AutoSyncEnabled {
+				syncSvc.StartAutoSync(s)
+			}
+			syncSvc.StartMRStateSync(s)
+			notifications := notification.New(s)
+			handler, background = httpapi.NewWithNotificationsAndBackground(claimCtx, s, e, syncSvc, *basicUser, *basicPass, notifications, opts)
+			notifications.Start(claimCtx)
+			agentToolSrv = &http.Server{Handler: httpapi.AgentToolHandler(handler), ReadHeaderTimeout: 10 * time.Second}
+			go func() {
+				if err := agentToolSrv.Serve(agentToolLn); err != nil && err != http.ErrServerClosed {
+					log.Printf("agent tool gateway: %v", err)
+				}
+			}()
+		}
+		defer background.Stop()
+		srv = &http.Server{Addr: listenAddr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	}
 
 	// Configure control endpoints and wire the API's Runner transport before

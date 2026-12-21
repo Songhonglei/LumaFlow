@@ -89,11 +89,12 @@ const (
 
 type runnersHandlers struct {
 	*deps
-	runnerWaiters   *runnerWaiterRegistry
-	runnerControls  *runnerControlHub
-	assistant       *assistantHandlers
-	runnerBindMu    stdsync.Mutex
-	runnerBindCodes map[string]runnerBindCode
+	runnerWaiters    *runnerWaiterRegistry
+	runnerControls   *runnerControlHub
+	assistant        *assistantHandlers
+	conversationTool func(context.Context, string, *domain.RunnerToolRequest) domain.RunnerToolResponse
+	runnerBindMu     stdsync.Mutex
+	runnerBindCodes  map[string]runnerBindCode
 }
 
 // ---------- waiter registry ----------
@@ -159,11 +160,16 @@ func (w *runnerWaiter) accepts(providers []string) bool {
 // startRunnerSweeper recovers tasks whose lease expired (runner slept or
 // crashed) and marks silent runners offline. Both thresholds follow the
 // defaults recommended in cli-connect.md.
-func (h *runnersHandlers) startRunnerSweeper() {
+func (h *runnersHandlers) startRunnerSweeper(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(runnerSweepInterval)
 		defer ticker.Stop()
-		for range ticker.C {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 			now := time.Now().UTC()
 			h.repo.MarkOfflineRunners(runnerOfflineThreshold, now)
 			recovered, err := h.repo.ExpireRunnerTasks(now)

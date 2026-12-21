@@ -96,7 +96,7 @@ func (h *authHandlers) authRegister(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid registration request"})
 		return
 	}
-	if (os.Getenv("LUMAFLOW_ENABLED") == "1" || input.ConfirmPassword != "") && input.Password != input.ConfirmPassword {
+	if (h.businessMode || input.ConfirmPassword != "") && input.Password != input.ConfirmPassword {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "两次输入的密码不一致"})
 		return
 	}

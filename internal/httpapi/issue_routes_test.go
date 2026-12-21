@@ -91,6 +91,7 @@ func TestValidateManualTapdID(t *testing.T) {
 }
 
 func TestIssueRoutesCoverRegisteredPaths(t *testing.T) {
+	issueRoutes := newIssueRoutes()
 	for path, route := range issueRoutes {
 		if route.handle == nil || len(route.methods) == 0 {
 			t.Fatalf("%s: incomplete route", path)
