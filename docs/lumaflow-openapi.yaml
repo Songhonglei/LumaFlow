@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Luma Flow Business Workflow API
-  version: '0.3.0'
+  version: '0.4.0'
   description: Use the authenticated end-user identity. Cookie-authenticated writes require a matching Origin. Agent Tokens restrict access to one space and one business scope.
 servers:
   - url: /api/work/v1
@@ -574,6 +574,111 @@ paths:
         '204': {description: Marked all the caller's notifications in this space as read}
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/delegation:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    get:
+      operationId: myDelegation
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: 当前用户的代理设置。delegateId 为 0 表示未设置。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Delegation'}
+        '403': {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setMyDelegation
+      security: [{browserSession: []}]
+      description: 限当前空间本人设置，按设备时区转换为 RFC 3339，授权时段左闭右开。覆盖已有设置。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Delegation'}
+      responses:
+        '204': {description: 已保存}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: revokeMyDelegation
+      security: [{browserSession: []}]
+      responses:
+        '204': {description: 已撤销，保留历史决定}
+        '403': {$ref: '#/components/responses/Problem'}
+  /spaces/{spaceId}/decisions:
+    parameters:
+      - $ref: '#/components/parameters/spacePath'
+    post:
+      operationId: batchDecide
+      description: 逐项处理正式任务。读取返回列表判断每项结果，退回必须附原因。使用个人身份。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, action]
+              properties:
+                items: {type: array, minItems: 1, maxItems: 50, items: {$ref: '#/components/schemas/ReviewItem'}}
+                action: {type: string, enum: [approve, return]}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '200':
+          description: 顺序与请求一致，voted 表示会签意见已记录，pending 表示已保存待同步。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [runId, nodeId, status]
+                      properties:
+                        runId: {type: string}
+                        nodeId: {type: string}
+                        status: {type: string, enum: [applied, pending, voted, failed]}
+                        action: {type: string, enum: [approve, return]}
+                        decidedAt: {type: string, format: date-time, description: 首次记录该决定的时间}
+                        principalId: {type: integer, description: 原审批人}
+                        remaining: {type: integer, minimum: 1, description: 当前会签轮次仍待审核的人数，无法确认时省略}
+                        error: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /runs/{runId}/remind:
+    parameters:
+      - $ref: '#/components/parameters/run'
+    post:
+      operationId: remindApproval
+      description: 正式任务的发起人或管理员发送站内催办。每个节点轮次 10 分钟内限一次。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeId, attempt, nodeAttempt]
+              properties:
+                nodeId: {type: string}
+                attempt: {type: integer, minimum: 1}
+                nodeAttempt: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: 已写入的站内通知人数
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notified]
+                properties:
+                  notified: {type: integer}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/Problem'}
   /spaces/{spaceId}/inbox:
     parameters:
       - $ref: '#/components/parameters/spacePath'
@@ -910,6 +1015,7 @@ paths:
       - $ref: '#/components/parameters/run'
     post:
       operationId: decide
+      description: 正式流程到达发起人本人的审批节点时由系统自动通过，发起人不能手工审批。试跑保留人工审批。
       requestBody:
         required: true
         content:
@@ -1098,6 +1204,33 @@ components:
             properties:
               error: {type: string}
   schemas:
+    ReviewItem:
+      type: object
+      required: [runId, nodeId, attempt, nodeAttempt]
+      properties:
+        runId: {type: string}
+        nodeId: {type: string}
+        attempt: {type: integer, minimum: 1}
+        nodeAttempt: {type: integer, minimum: 1}
+        principalId: {type: integer, description: 指定原审批人以防授权变更}
+        proxy: {type: boolean, readOnly: true}
+    Delegation:
+      type: object
+      required: [delegateId, endsAt]
+      properties:
+        projectId: {type: string, readOnly: true}
+        principalId: {type: integer, readOnly: true}
+        delegateId: {type: integer}
+        startsAt: {type: string, format: date-time}
+        endsAt: {type: string, format: date-time}
+    ApprovalConfig:
+      type: object
+      description: 单人指定 assignee 或动态来源。会签和或签使用 assignees。动态人选在发起时确定。
+      properties:
+        approvalMode: {type: string, enum: [single, all, any], default: single}
+        approvalSource: {type: string, enum: [space_owner, flow_owner, initiator]}
+        assignee: {type: integer}
+        assignees: {type: array, minItems: 2, maxItems: 20, uniqueItems: true, items: {type: integer}}
     MonitorRuleKey:
       type: object
       required: [kind]
@@ -1284,6 +1417,7 @@ components:
         ownerId: {type: integer}
         isOwner: {type: boolean}
         canReview: {type: boolean}
+        reviewItems: {type: array, items: {$ref: '#/components/schemas/ReviewItem'}}
         canRetry: {type: boolean, description: Whether the requester can retry this run from its detail view.}
         projectId: {type: string}
         projectName: {type: string}
@@ -1294,6 +1428,9 @@ components:
           items:
             type: object
             properties:
+              approvalMode: {type: string, enum: [single, all, any]}
+              pendingIds: {type: array, items: {type: integer}}
+              principalId: {type: integer}
               receipt: {type: string, description: Stable idempotency key sent to the Agent service.}
               externalReceipt:
                 type: object
@@ -1301,7 +1438,16 @@ components:
                   requestId: {type: string}
                   jobId: {type: string, description: External task ID when the service supplied one.}
                   connection: {type: string}
-        decisions: {type: array, items: {type: object}}
+        decisions:
+          type: array
+          items:
+            type: object
+            properties:
+              principalId: {type: integer, description: 原审批人}
+              actorId: {type: integer, description: 实际处理人}
+              partial: {type: boolean, description: 是否为会签过程中的个人审核意见}
+              automatic: {type: boolean, default: false, description: 该决定由系统自动记录}
+              applied: {type: boolean, description: 决定已生效。会签未结束时仅表示个人意见已记录}
         evidence: {type: array, items: {type: object}}
         documents: {type: array, items: {$ref: '#/components/schemas/Document'}}
     RunPerson:

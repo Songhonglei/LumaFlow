@@ -35,6 +35,14 @@ class TestCLI(unittest.TestCase):
         return self.invoke("approval", "approve", "run", "--node", "review", "--attempt", attempt,
                            "--node-attempt", node_attempt)
 
+    def test_countersignature_replay_recognizes_my_partial_vote(self):
+        self.run["decisions"] = [{**self.decision, "id": "run:2:review:1@12",
+                                 "principalId": 12, "partial": True, "applied": True}]
+        code, result = self.approve()
+        self.assertEqual(code, 0)
+        self.assertTrue(result["decision"]["partial"])
+        self.client.decide.assert_not_called()
+
     def test_self_approval_reports_permission_failure_without_writing(self):
         self.run["ownerId"] = 7
         self.run["nodes"][0]["canDecide"] = False

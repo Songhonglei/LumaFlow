@@ -55,8 +55,7 @@ function skillhubCount(n){
 function skillhubDate(ms){
   let n=Number(ms)||0;if(!n)return '';
   if(n<1e12)n*=1000;
-  const d=new Date(n);if(Number.isNaN(d.getTime()))return '';
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  return formatTimestamp(n,'date');
 }
 function skillhubSafeURL(raw){
   try{const u=new URL(String(raw||''));return u.protocol==='https:'||u.protocol==='http:'?u.href:''}catch{return ''}

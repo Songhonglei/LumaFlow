@@ -97,7 +97,7 @@ function monitorAlerts(state) {
   const rows = (data.items || []).map(item => `<tr><th scope="row">${e(item.flowName || item.flowId)}</th>
     ${platform ? cell(spaces.get(item.projectId) || item.projectId,"空间") : ""}
     ${cell(ruleLabels[item.kind],"类型")}${cell(severityLabels[item.severity],"级别")}
-    ${cell(item.nodeName || item.nodeId || "—","节点")}${cell(alertLabels[item.status],"状态")}${cell(time(item.observedSince,true),timestamp)}
+    ${cell(item.nodeName || item.nodeId || "—","节点")}${cell(alertLabels[item.status],"状态")}${cell(time(item.observedSince),timestamp)}
     <td>${button("查看","monitor-alert",{id:item.id,kind:"text"})}</td></tr>`);
   const columns = ["流程",...(platform ? ["空间"] : []),"类型","级别","节点","状态",timestamp,"操作"];
   return `    <search><form method="get" novalidate data-monitor-filters class="operation-filters" aria-label="告警筛选">
@@ -128,7 +128,7 @@ export function monitorView(state, heading) {
   const lastScan = selected === "idle" ? scan?.idleAt : scan?.lastAt;
   const scanDate = scan?.failedAt || lastScan;
   const scanLabel = scan?.failedAt ? "最近扫描失败" : lastScan ? "上次扫描" : "等待首次扫描";
-  const scanText = full => scanLabel + (scanDate ? " " + time(scanDate,full) : "");
+  const scanText = scanLabel + (scanDate ? " " + time(scanDate) : "");
   const scope = state.view === "platform-monitor" ? "平台 · 全部空间" : "当前空间 · " + state.space.name;
   return heading("运行监控",scope) + `<section class="panel">
     <div class="notification-tab-head monitor-tab-head">
@@ -138,8 +138,7 @@ export function monitorView(state, heading) {
           data-action="monitor-tab" data-id="${id}">${label}</button>`).join("")}
       </div>
       ${rules ? button("新增规则","monitor-rule-edit",{kind:"primary",glyph:"plus"}) :
-        `<span class="muted monitor-scan" title="${e(scanText(true))}"><span>${e(scanText(true))}</span>
-          <span class="monitor-scan-compact">${e(scanText(false))}</span></span>`}
+        `<span class="muted monitor-scan">${e(scanText)}</span>`}
     </div>
     ${Object.keys(tabs).map(id => `<div role="tabpanel" aria-labelledby="monitor-tab-${id}" ${id === selected ? "" : "hidden"}>
       ${id === selected ? (rules ? monitorRules(state) : monitorAlerts(state)) : ""}</div>`).join("")}
@@ -300,14 +299,14 @@ export function operationsActions({state,dialog,render,notice,writeRoute}) {
     const {alert,history,deliveries = []} = await request(target);
     const details = `<dl class="operation-summary"><dt>流程</dt><dd>${e(alert.flowName)}</dd>
       <dt>节点</dt><dd>${e(alert.nodeName || alert.nodeId || "—")}</dd>
-      <dt>开始时间</dt><dd>${e(time(alert.observedSince,true))}</dd>
+      <dt>开始时间</dt><dd>${e(time(alert.observedSince))}</dd>
       <dt>状态</dt><dd>${e(alertLabels[alert.status])}</dd>
-      <dt>静默至</dt><dd>${e(alert.snoozedUntil ? time(alert.snoozedUntil,true) : "—")}</dd></dl>
+      <dt>静默至</dt><dd>${e(alert.snoozedUntil ? time(alert.snoozedUntil) : "—")}</dd></dl>
       ${alert.runId ? `<p><a href="/work/?space=${path(alert.projectId)}&amp;task=${path(alert.runId)}">查看任务</a></p>` : ""}
       ${deliveries.length ? "<h3>通知投递</h3>" + table("通知投递",["时间","状态","说明"],deliveries.map(row =>
-        `<tr>${cell(time(row.createdAt,true))}${cell(deliveryLabels[row.status])}${cell(row.lastError || "—")}</tr>`)) : ""}
+        `<tr>${cell(time(row.createdAt))}${cell(deliveryLabels[row.status])}${cell(row.lastError || "—")}</tr>`)) : ""}
       ${history.length ? "<h3>处理记录</h3>" + table("处理记录",["时间","操作者","处理","说明"],history.map(event =>
-        `<tr>${cell(time(event.createdAt,true))}${cell(event.actorId)}
+        `<tr>${cell(time(event.createdAt))}${cell(event.actorId)}
         ${cell(({"monitor.acknowledge":"确认","monitor.snooze":"静默","monitor.resolve":"结案"})[event.action])}${cell(event.detail)}</tr>`)) : ""}`;
     if (!state.user.platformAdmin || ["resolved","closed"].includes(alert.status)) {
       dialog(ruleLabels[alert.kind],details);
@@ -495,7 +494,7 @@ export function operationsActions({state,dialog,render,notice,writeRoute}) {
     const tokens = await request(target);
     const rows = tokens.map(row => `<tr>${cell(row.name)}${cell(scopeLabels[row.workScope])}
       ${cell(state.spaces.find(space => space.id === row.spaceId)?.name || row.spaceId)}
-      ${cell(row.revokedAt ? "已撤销" : time(row.expiresAt,true))}
+      ${cell(row.revokedAt ? "已撤销" : time(row.expiresAt))}
       ${td(row.revokedAt ? "—" : `<button type="button" class="button text" data-revoke-agent="${e(row.id)}">撤销</button>`)}</tr>`);
     const space = opt("","请选择") + state.spaces.filter(row => row.role && row.state === "active").map(row => opt(row.id,row.name)).join("");
     const panel = dialog("Agent 授权",table("Agent 授权",["名称","权限","空间","有效期","操作"],rows) +

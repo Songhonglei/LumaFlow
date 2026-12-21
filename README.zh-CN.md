@@ -6,6 +6,8 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
 
 ![七节点供应商材料审核，展示并行、条件分支、跳过节点与人工复核](site/assets/approval-detail.webp)
 
+v0.4.0 新增[批量审批、代理、催办、会签与或签、动态审批人](docs/lumaflow-approvals.md)。
+
 ## 可以做什么
 
 - **设计流程**。配置表单、脚本、条件、并行节点和人工审批，可从月结异常检查或材料审核模板开始。
@@ -32,8 +34,8 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
     aarch64|arm64) arch=arm64 ;;
     *) echo '不支持此 Linux 架构' >&2; exit 1 ;;
   esac
-  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0
-  bundle="lumaflow-v0.3.0-standard-linux-$arch"
+  release=https://github.com/Songhonglei/LumaFlow/releases/download/v0.4.0
+  bundle="lumaflow-v0.4.0-standard-linux-$arch"
   curl -fLO "$release/$bundle.tar.gz"
   curl -fLO "$release/SHA256SUMS"
   sha256sum --ignore-missing -c SHA256SUMS
@@ -47,10 +49,10 @@ Luma Flow 是面向财务、审核和共享服务团队的开源业务流程平�
 
 ## Python SDK
 
-在 Python 3.11 或更新版本中安装 SDK，连接已有的 Luma Flow 服务。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.1.0a1/) · [接入指南](docs/lumaflow-python.md)
+在 Python 3.11 或更新版本中安装 SDK，连接已有的 Luma Flow 服务。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.4.0/) · [接入指南](docs/lumaflow-python.md)
 
 ```bash
-python3 -m pip install lumaflow-sdk==0.1.0a1
+python3 -m pip install lumaflow-sdk==0.4.0
 ```
 
 ## 文档
@@ -63,13 +65,13 @@ python3 -m pip install lumaflow-sdk==0.1.0a1
 | [Webhook](docs/lumaflow-webhooks.md) | 版本绑定、入参、密钥和幂等投递 |
 | [用户与权限](docs/lumaflow-governance.md) · [配置超级管理员](docs/lumaflow-self-host.md#配置超级管理员) | 角色权限与账号配置 |
 | [依赖说明](docs/lumaflow-dependencies.md) | 必需组件、可选集成、内嵌代码和许可 |
-| [v0.3 开发版说明](docs/lumaflow-operations.md) | 站外通知、子流程、运行监控与 Agent 授权 |
+| [v0.3 运行与接入](docs/lumaflow-operations.md) | 站外通知、子流程、运行监控与 Agent 授权 |
 | [路线图](docs/lumaflow-progress.md) · [Python SDK](docs/lumaflow-python.md) | 当前进度和 Python 接入指南 |
 
 执行底座来自 [Tencent LoopForge v0.4.3](https://github.com/Tencent/LoopForge/tree/v0.4.3)。[MIT 许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [CI](https://github.com/Songhonglei/LumaFlow/actions/workflows/platform.yml)
 
 ## Release
 
-**[下载正式版 v0.3.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.3.0)** · [SHA-256 校验文件](https://github.com/Songhonglei/LumaFlow/releases/download/v0.3.0/SHA256SUMS) · [历史版本](https://github.com/Songhonglei/LumaFlow/releases)
+**[下载正式版 v0.4.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.4.0)** · [SHA-256 校验文件](https://github.com/Songhonglei/LumaFlow/releases/download/v0.4.0/SHA256SUMS) · [历史版本](https://github.com/Songhonglei/LumaFlow/releases)
 
 纯净版、推荐版和完整版均提供 x86_64 与 arm64 安装包。完整版附 MySQL 8.4，支持离线安装。[查看体积和安装方式](https://songhonglei.github.io/LumaFlow/#start)。

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"agentflow/internal/business"
 	"agentflow/internal/domain"
@@ -126,7 +127,7 @@ func (h *businessWorkflowHandlers) importBusinessTemplate(c *gin.Context) {
 	missing := []string{}
 	for i := range draft.Nodes {
 		node := &draft.Nodes[i]
-		if !business.TemplateResource(node.Type) {
+		if !business.TemplateResource(node.Type) || (node.Type == "approval" && node.ApprovalSource != "") {
 			continue
 		}
 		id := input.Mappings[node.ID]
@@ -154,6 +155,18 @@ func (h *businessWorkflowHandlers) importBusinessTemplate(c *gin.Context) {
 func applyBusinessTemplateMapping(node *domain.BusinessNode, id string, c business.Catalog, states map[repo.BusinessResourceKey]string) bool {
 	switch node.Type {
 	case "approval":
+		if node.ApprovalMode == "all" || node.ApprovalMode == "any" {
+			seen := map[int64]bool{}
+			for _, part := range strings.Split(id, ",") {
+				uid, err := strconv.ParseInt(part, 10, 64)
+				if err != nil || seen[uid] || !c.CanApprove(uid) {
+					return false
+				}
+				seen[uid] = true
+				node.Assignees = append(node.Assignees, uid)
+			}
+			return len(seen) >= 2 && len(seen) <= 20
+		}
 		userID, err := strconv.ParseInt(id, 10, 64)
 		if err != nil || !c.CanApprove(userID) {
 			return false

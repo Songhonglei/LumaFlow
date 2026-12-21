@@ -13,6 +13,7 @@ export const auditActions = {
   "monitor.rule.save":"保存告警规则", "monitor.rule.enable":"启用告警规则", "monitor.rule.disable":"停用告警规则", "monitor.rule.delete":"删除告警规则",
   "notification.channel.test":"试发通知渠道", "notification.channel.save":"保存通知渠道", "notification.channel.enable":"启用通知渠道", "notification.channel.disable":"停用通知渠道", "notification.channel.delete":"删除通知渠道",
   "notification.subscription.create":"新建通知设置", "notification.subscription.update":"编辑通知设置", "notification.subscription.pause":"暂停通知设置", "notification.subscription.resume":"启用通知设置", "notification.subscription.delete":"删除通知设置",
+  "approval.proxy.set":"设置审批代理", "approval.proxy.revoke":"撤销审批代理", "task.remind":"发送催办", "task.approval.auto":"自动通过", "task.approval.approve":"批准", "task.approval.return":"退回",
   "flow.owner":"移交流程", "flow.admins":"调整流程管理员", "task.assignment":"转派审批", "task.resubmit":"补交材料", "task.retry":"重试任务", "task.cancel":"取消任务",
 };
 const textButton = (label, action, id) => button(label,action,{kind:"text",id:String(id)});
@@ -111,13 +112,15 @@ export function auditTable(events, spaces = null) {
   const rows = events.map(event => {
     const actor = event.actor?.name || event.actor?.account || event.actorId;
     const space = spaces ? spaces.get(event.projectId) || event.projectId || "平台" : "";
-    const description = event.detail || "—";
+    const description = event.action==="approval.proxy.set" && event.detail
+      ? event.detail.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, stamp => time(stamp))
+      : event.detail || "—";
     const scope = event.action.startsWith("monitor.rule.") && !event.target ? (event.projectId ? " · 本空间" : " · 全部空间") : "";
     const target = (event.targetName || event.target || "—") + scope;
     const note = `<details><summary>${description.length > 45 ? "查看详情" : e(description === "—" ? "详情" : description)}</summary>
       <dl class="review-details"><dt>事件码</dt><dd><code>${e(event.action)}</code></dd><dt>对象编号</dt><dd>${e(event.target || "—")}</dd>
       ${description.length > 45 ? `<dt>说明</dt><dd>${e(description)}</dd>` : ""}</dl></details>`;
-    return `<tr><th scope="row"><time datetime="${e(event.createdAt)}">${e(time(event.createdAt,true))}</time>
+    return `<tr><th scope="row"><time datetime="${e(event.createdAt)}">${e(time(event.createdAt))}</time>
       ${mobileDetails([...(spaces ? [["空间",space]] : []),["对象",target],["事件码",event.action],["对象编号",event.target || "—"],["说明",description]])}</th>
       <td>${e(auditActions[event.action] || event.action)}</td>
       <td>${e(actor)}${event.actor?.name && event.actor.account && event.actor.account !== actor ? `<small class="muted">${e(event.actor.account)}</small>` : ""}</td>

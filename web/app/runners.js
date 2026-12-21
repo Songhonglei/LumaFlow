@@ -181,7 +181,7 @@ function runnerLastSeen(value){
   const seconds=Math.max(0,Math.round((Date.now()-new Date(value).getTime())/1000));
   if(seconds<60)return `${seconds} 秒前`;
   if(seconds<3600)return `${Math.floor(seconds/60)} 分钟前`;
-  return new Date(value).toLocaleString();
+  return formatTimestamp(value);
 }
 function runnerCopyCommand(btn,text,message){
   const done=()=>{

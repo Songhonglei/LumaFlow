@@ -15,6 +15,7 @@ import (
 
 	"agentflow/internal/domain"
 	"agentflow/internal/engine"
+	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
 
 	"github.com/gin-gonic/gin"
@@ -38,6 +39,8 @@ func TestBrowserStreamPushesFramesAndRunsCommands(t *testing.T) {
 	a.deps.engine = en
 	h := &browserHandlers{deps: a.deps}
 	r, _ := a.repo.RunState("shared-run")
+	// Both the Chromium preflight and the loopback page belong to this host.
+	r.WorkflowSnapshot.SandboxProfileID = repo.TestNativeSandboxID
 	r.ID, r.Status, r.Nodes, r.WorkspaceCleanedAt = "stream-run-"+t.Name(), "succeeded", map[string]*domain.NodeRun{}, time.Time{}
 	if err := a.repo.PutRun(r); err != nil {
 		t.Fatal(err)

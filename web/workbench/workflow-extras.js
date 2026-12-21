@@ -44,13 +44,13 @@ function deliveryQuery(state,active) {
   const channelChoices = opt("","全部渠道",filters.channelId) + opt("webhook","签名 Webhook",filters.channelId) +
     [...destinations].map(([id,label]) => opt(id,label,filters.channelId)).join("");
   const rows = (result?.items || []).map(item => `<tr>
-    <th scope="row"><time datetime="${e(item.createdAt)}">${e(time(item.createdAt,true))}</time></th>
+    <th scope="row"><time datetime="${e(item.createdAt)}">${e(time(item.createdAt))}</time></th>
     <td data-label="渠道">${e(item.channelName || (item.channelId ? "渠道不可用" : "签名 Webhook"))}</td>
     <td data-label="流程">${e(item.flowName || item.flowId || "—")}</td>
     <td data-label="事件">${e(events[item.event] || item.event)}</td>
     <td data-label="状态">${e(deliveryStatus[item.status] || item.status)}</td>
     <td data-label="说明" ${!item.lastError && !(item.status === "pending" && item.tries) ? "data-no-detail" : ""}>${e([item.lastCode,item.lastError].filter(Boolean).join(" · ") || "—")}
-      ${item.status === "pending" && item.tries ? `<small>下次尝试 ${e(time(item.dueAt,true))}</small>` : ""}</td>
+      ${item.status === "pending" && item.tries ? `<small>下次尝试 ${e(time(item.dueAt))}</small>` : ""}</td>
     <td><div class="row">
       ${item.runId ? button("查看任务","view-run",{id:item.runId,kind:"text"}) : ""}
       ${active && item.canRetry ? button("重投","outbound-retry",{id:item.id,kind:"text"}) : ""}
@@ -238,9 +238,13 @@ export function workflowExtraActions({state,dialog,render,notice,openFlowEditor,
         dialog("预览与资源映射",`<p><strong>${e(draft.name)}</strong> · ${draft.nodes?.length || 0} 个节点</p>` +
           (missing.length ? '<p class="muted">请选择目标空间的资源。暂未配置的项可在草稿中补齐。</p>' : "") +
           (draft.nodes || []).filter(node => missing.includes(node.id)).map(node => field(node.id,node.name,{
-            options:opt("","稍后配置") + optionsFor(node).map(res => opt(res.id,res.name)).join(""),
+            extra:["any","all"].includes(node.approvalMode) ? 'multiple size="5"' : "",
+            help:["any","all"].includes(node.approvalMode) ? "选择 2–20 位审批人，或留空稍后配置。" : "",
+            options:(["any","all"].includes(node.approvalMode) ? "" : opt("","稍后配置")) + optionsFor(node).map(res => opt(res.id,res.name)).join(""),
           })).join(""),"保存草稿",async (mapping,preview) => {
-            const result = await request(target,"POST",{template,mappings:Object.fromEntries(new FormData(mapping))});
+            const data = new FormData(mapping);
+            const mappings = Object.fromEntries(missing.map(id => [id,data.getAll(id).join(",")]));
+            const result = await request(target,"POST",{template,mappings});
             if (state.space?.id !== project || state.view !== "flows") return;
             preview.close();
             openFlowEditor(result.draft);

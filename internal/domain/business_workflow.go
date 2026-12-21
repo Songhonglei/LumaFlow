@@ -31,19 +31,22 @@ type BusinessField struct {
 }
 
 type BusinessNode struct {
-	ID        string            `json:"id"`
-	Name      string            `json:"name"`
-	Type      string            `json:"type"`
-	Config    string            `json:"config,omitempty"`
-	Prompt    string            `json:"prompt,omitempty"`
-	Assignee  int64             `json:"assignee,omitempty"`
-	Constants map[string]any    `json:"constants,omitempty"`
-	Outputs   map[string]string `json:"outputs,omitempty"`
-	Mapping   map[string]string `json:"mapping,omitempty"`
-	After     []string          `json:"after,omitempty"`
-	Route     string            `json:"route,omitempty"`
-	Field     string            `json:"field,omitempty"`
-	Equals    string            `json:"equals,omitempty"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Type           string            `json:"type"`
+	Config         string            `json:"config,omitempty"`
+	Prompt         string            `json:"prompt,omitempty"`
+	ApprovalMode   string            `json:"approvalMode,omitempty"`
+	ApprovalSource string            `json:"approvalSource,omitempty"`
+	Assignees      []int64           `json:"assignees,omitempty"`
+	Assignee       int64             `json:"assignee,omitempty"`
+	Constants      map[string]any    `json:"constants,omitempty"`
+	Outputs        map[string]string `json:"outputs,omitempty"`
+	Mapping        map[string]string `json:"mapping,omitempty"`
+	After          []string          `json:"after,omitempty"`
+	Route          string            `json:"route,omitempty"`
+	Field          string            `json:"field,omitempty"`
+	Equals         string            `json:"equals,omitempty"`
 }
 
 // BusinessRelease freezes form, workflow and execution definitions.
@@ -88,8 +91,10 @@ type BusinessRun struct {
 	Attempt           int                `json:"attempt"`
 	Input             map[string]any     `json:"input" gorm:"serializer:json;type:mediumtext"`
 	Documents         []BusinessDocument `json:"-" gorm:"-"`
+	Proxies           map[int64]int64    `json:"-" gorm:"-"`
 	ApprovalAssignees map[string]int64   `json:"-" gorm:"serializer:json;type:mediumtext"`
 	PriorRuns         []string           `json:"priorRuns" gorm:"serializer:json;type:mediumtext"`
+	LaunchUntil       int64              `json:"-" gorm:"not null;default:0"`
 	LaunchError       string             `json:"launchError,omitempty" gorm:"type:text"`
 	CreatedAt         time.Time          `json:"createdAt"`
 	UpdatedAt         time.Time          `json:"updatedAt"`
@@ -120,15 +125,17 @@ func BusinessEngineID(runID string, attempt int) string {
 }
 
 type BusinessDecision struct {
-	ID        string    `json:"id" gorm:"size:128;primaryKey"`
-	RunID     string    `json:"runId" gorm:"size:64;index;not null"`
-	Attempt   int       `json:"attempt"`
-	NodeID    string    `json:"nodeId" gorm:"size:40"`
-	ActorID   int64     `json:"actorId"`
-	Action    string    `json:"action" gorm:"size:16"`
-	Note      string    `json:"note" gorm:"type:text"`
-	Applied   bool      `json:"applied"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          string    `json:"id" gorm:"size:128;primaryKey"`
+	RunID       string    `json:"runId" gorm:"size:64;index;not null"`
+	Attempt     int       `json:"attempt"`
+	NodeID      string    `json:"nodeId" gorm:"size:40"`
+	Partial     bool      `json:"partial,omitempty" gorm:"not null;default:false"`
+	PrincipalID int64     `json:"principalId,omitempty" gorm:"not null;default:0"`
+	ActorID     int64     `json:"actorId"`
+	Action      string    `json:"action" gorm:"size:16"`
+	Note        string    `json:"note" gorm:"type:text"`
+	Applied     bool      `json:"applied"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // BusinessConnection defines one operation used by a workflow node. Secret

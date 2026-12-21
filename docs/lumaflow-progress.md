@@ -1,6 +1,6 @@
 # Luma Flow 路线图
 
-当前正式版为 **[v0.2.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.2.0)**。纯净版、推荐版与完整版均提供 Linux x86_64 和 ARM64 安装包。[快速开始](lumaflow-self-host.md) · [Webhook](lumaflow-webhooks.md)
+当前正式版为 **[v0.4.0](https://github.com/Songhonglei/LumaFlow/releases/tag/v0.4.0)**。纯净版、推荐版与完整版均提供 Linux x86_64 和 ARM64 安装包。[快速开始](lumaflow-self-host.md) · [Webhook](lumaflow-webhooks.md)
 
 ## 当前进度
 
@@ -13,6 +13,8 @@
 | v0.2.0-alpha.3 | 定时触发、运行通知、Agent 异步回执、PDF／DOCX 原件。修复解包恢复、缓存镜像安装和独立前台任务列表。 | 本地 Linux ARM64／MySQL、浏览器和针对性回归通过。 [本版更新](releases/v0.2.0-alpha.3.md) |
 | v0.2.0 | 平台成员资料、部署配置的唯一超级管理员、多级管理权限、流程协作与事项范围 | 本地隔离环境验证权限升级、撤销、跨空间隔离和审批。 [权限与部署说明](lumaflow-governance.md) |
 | v0.2.0 | 个人工作台、跨空间综合查询、分页与筛选、手机任务和审批界面、发起表单整行／半行布局 | [工作台使用说明](lumaflow-workbench.md) · [发布说明](releases/v0.2.0.md) |
+| v0.3.0 | 站外通知、子流程、模板导入导出、运行监控、Agent 授权与 CLI | [发布说明](releases/v0.3.0.md) · [部署验收](lumaflow-operations.md#升级和验收) |
+| v0.4.0 | 批量审批、代理、催办、会签与或签、动态审批人，改进并发恢复和查询性能。 | [发布说明](releases/v0.4.0.md) · [审批指南](lumaflow-approvals.md) |
 
 演示和验收使用合成数据，实际财务口径、企业连接、模型服务和独立安装体验按试点环境验证。 [自托管和升级](lumaflow-self-host.md)
 
@@ -20,9 +22,8 @@
 
 | 版本 | 工作范围 |
 | --- | --- |
-| v0.2 后续 | 站外通知、子流程、模板导入导出与资源映射。 |
-| v0.3 | 企业身份、数据权限、审计、运行监控、备份恢复和数据保留 |
-| v0.4 系列 | 扩展 SDK、连接协议和前台示例。首版 [Python SDK](lumaflow-python.md) 已发布到 PyPI。 |
+| 后续规划 | 企业身份、数据权限、审计、备份恢复和数据保留 |
+| 后续集成 | 扩展 SDK、连接协议和前台示例。首版 [Python SDK](lumaflow-python.md) 已发布到 PyPI。 |
 | v1.0 | 稳定业务接口与流程格式、兼容迁移和分发产物 |
 
 财务审核、月结和材料审核是当前优先场景。合同审核的真实材料、审批和集成要求进入后续试点。

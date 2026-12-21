@@ -78,16 +78,9 @@ export function formField(field, value, paired = false) {
   const control = options.length
     ? `<select ${attrs}>${opt("","请选择",value)}${options.map(([key,text]) => opt(key,text,value)).join("")}</select>`
     : `<input ${attrs} type="${e(field.type)}" value="${e(value)}" ${field.type === "number" ? 'step="any" inputmode="decimal"' : field.type === "text" ? 'maxlength="12000"' : ""}>`;
-  const fieldControl = field.type === "date" ? `<div class="submission-date" ${value ? "" : "data-empty"}>
-    ${control}<span aria-hidden="true">选择日期</span></div>` : control;
+  const fieldControl = field.type === "date" ? `<div class="submission-date">${control}</div>` : control;
   return `<div class="field submission-field" ${fieldAttrs}>
     <div class="submission-label"><label for="${name}">${label}</label>${mark}</div>${fieldControl}${error}</div>`;
-}
-
-for (const event of ["input","change"]) {
-  document.addEventListener(event, ({target}) => {
-    if (target.matches?.(".submission-date > input")) target.parentElement.toggleAttribute("data-empty",!target.value);
-  });
 }
 
 export function fieldProblem(field) {

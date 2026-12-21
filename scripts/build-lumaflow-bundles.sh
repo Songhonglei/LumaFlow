@@ -25,7 +25,7 @@ docker_access pull --platform "$platform" "$mysql_image"
 for edition in minimal standard full; do
   image="lumaflow-platform:$version-$edition-$arch"
   docker_access buildx build --load --platform "$platform" --target "$edition" \
-    --build-arg "LOOPFORGE_COMMIT=$commit" --build-arg "LOOPFORGE_RELEASE_VERSION=$version" \
+    --build-arg LUMAFLOW_BUILD=1 --build-arg "LOOPFORGE_COMMIT=$commit" --build-arg "LOOPFORGE_RELEASE_VERSION=$version" \
     --build-arg "LOOPFORGE_BUILD_JOBS=${LOOPFORGE_BUILD_JOBS:-}" \
     --build-arg "HTTP_PROXY=${http_proxy:-${HTTP_PROXY:-}}" \
     --build-arg "HTTPS_PROXY=${https_proxy:-${HTTPS_PROXY:-}}" \

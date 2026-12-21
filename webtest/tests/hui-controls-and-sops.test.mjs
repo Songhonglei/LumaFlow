@@ -101,14 +101,14 @@ test('HuiDate opens calendar, navigates months and keyboard grid, selects today/
   // Open via trigger click
   api.trigger.click();
   assert.equal(api.isOpen(), true);
-  assert.match(api.panel.textContent, /2026 年 10 月/);
+  assert.match(api.panel.textContent, /2026\/10/);
 
   // Navigate prev / next month
   const [prevBtn, nextBtn] = api.panel.querySelectorAll('.hui-date-nav');
   prevBtn.click();
-  assert.match(api.panel.textContent, /2026 年 9 月/);
+  assert.match(api.panel.textContent, /2026\/09/);
   nextBtn.click();
-  assert.match(api.panel.textContent, /2026 年 10 月/);
+  assert.match(api.panel.textContent, /2026\/10/);
 
   // Keyboard navigation on day cell
   const focusedDay = api.panel.querySelector('.hui-date-day[tabindex="0"]');

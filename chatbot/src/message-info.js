@@ -15,7 +15,7 @@ function validDate(value) {
 export function fullTime(value) {
   const date = validDate(value);
   return date
-    ? `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+    ? `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
     : NOT_REPORTED;
 }
 
@@ -33,20 +33,8 @@ export function messageSentAt(messages, index) {
   return reply?.role === "assistant" ? validDate(reply.startedAt) : null;
 }
 
-/** Short label: 14:05 today, 10-31 14:05 this year, 2025-12-01 14:05 before. */
-export function messageTimeLabel(date, now = new Date()) {
-  if (!date) return "";
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-  )
-    return time;
-  const day = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return date.getFullYear() === now.getFullYear()
-    ? `${day} ${time}`
-    : `${date.getFullYear()}-${day} ${time}`;
+export function messageTimeLabel(date) {
+  return date ? fullTime(date) : "";
 }
 
 export const formatTokens = (n) =>

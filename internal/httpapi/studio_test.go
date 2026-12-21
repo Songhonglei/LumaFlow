@@ -144,6 +144,12 @@ func TestStudioVscodePageStampsAssetsWithContentHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	js, err := fs.ReadFile(static, "vscode.js")
+	if !webassets.WorkspaceIDE {
+		if !os.IsNotExist(err) {
+			t.Fatalf("unexpected IDE asset in business build: %v", err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +355,11 @@ func TestStudioServesSiteIcons(t *testing.T) {
 			t.Fatalf("GET %s: Content-Type %q, want %s*", path, got, wantType)
 		}
 	}
-	for _, page := range []string{"/", "/vscode.html"} {
+	pages := []string{"/"}
+	if webassets.WorkspaceIDE {
+		pages = append(pages, "/vscode.html")
+	}
+	for _, page := range pages {
 		req := httptest.NewRequest(http.MethodGet, page, nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

@@ -32,6 +32,7 @@ const ctx = {
   window: {},
 };
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('app/date-format.js', 'utf8'), ctx);
 vm.runInContext(assetsSrc, ctx);
 vm.runInContext(skillhubSrc, ctx);
 

@@ -39,7 +39,19 @@ def submit(page, form, action="提交", endpoint="/runs"):
 
 
 def monthly_input(form, csv):
-    form.get_by_label("账期", exact=True).fill("2026-10-31")
+    period = form.get_by_label("账期", exact=True)
+    period.fill("2026-10-31")
+    trigger = form.locator("#f-period + .date-trigger")
+    expect(trigger).to_have_text("2026/10/31")
+    trigger.click()
+    expect(form.page.locator(".calendar-days button")).to_have_count(42)
+    form.page.keyboard.press("ArrowRight")
+    form.page.keyboard.press("Enter")
+    expect(period).to_have_value("2026-11-01")
+    trigger.click()
+    form.page.keyboard.press("ArrowLeft")
+    form.page.keyboard.press("Enter")
+    expect(period).to_have_value("2026-10-31")
     form.get_by_label("主体", exact=True).fill("合成主体")
     form.get_by_label("科目余额", exact=True).set_input_files({
         "name": "sample.csv", "mimeType": "text/csv", "buffer": csv.encode(),
@@ -56,6 +68,14 @@ def monthly_flow(owner, reviewer, base, project, reviewer_id, output):
     expect(owner.get_by_label("审批人")).to_be_focused()
     owner.get_by_label("审批人").select_option(str(reviewer_id))
     expect(owner.get_by_role("alert")).to_have_count(0)
+    for width in (1440, 1024, 800):
+        owner.set_viewport_size({"width": width, "height": 900})
+        bar, canvas, settings = [owner.locator(css).bounding_box() for css in
+                                 (".designer .toolbox", "#flow-canvas", ".designer .inspector")]
+        assert bar["y"] + bar["height"] <= canvas["y"]
+        assert canvas["y"] == settings["y"] and canvas["height"] == settings["height"]
+        assert abs(bar["x"] + bar["width"] - settings["x"] - settings["width"]) < 1
+    owner.set_viewport_size({"width": 1440, "height": 900})
     owner.screenshot(path=output / "月结模板-PC.png", animations="disabled")
     owner.set_viewport_size({"width": 390, "height": 844})
     measure(owner)

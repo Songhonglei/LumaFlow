@@ -70,12 +70,7 @@ func (h *businessWorkflowHandlers) createSchedule(c *gin.Context) {
 		workError(c, err)
 		return
 	}
-	for _, node := range release.ExecutionDefinition().Nodes {
-		if node.Type == "approval" && node.Assignee == actor.ID {
-			workAbort(c, 400, "请先为该流程指定其他审批人并发布。定时触发创建者是任务发起人")
-			return
-		}
-	}
+
 	input, err := business.ValidateInput(release.Definition, req.Input)
 	if err != nil {
 		workAbort(c, 400, err.Error())

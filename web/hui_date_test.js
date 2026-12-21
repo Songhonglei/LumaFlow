@@ -24,8 +24,8 @@ const { createDOM } = require('./hui_fake_dom');
   assert.strictEqual(trigger.type, 'button');
   assert.strictEqual(trigger.getAttribute('aria-haspopup'), 'dialog');
   const value = () => trigger.querySelector('.hui-date-value');
-  assert.strictEqual(value().textContent, '2026-03-15');
-  assert.strictEqual(trigger.getAttribute('aria-label'), '开始日期：2026-03-15', 'trigger is named by the wrapping label');
+  assert.strictEqual(value().textContent, '2026/03/15');
+  assert.strictEqual(trigger.getAttribute('aria-label'), '开始日期：2026/03/15', 'trigger is named by the wrapping label');
   assert.strictEqual(api.panel.parentNode, null, 'panel is only in the document while open');
 
   const events = [];
@@ -36,7 +36,7 @@ const { createDOM } = require('./hui_fake_dom');
   assert.ok(api.isOpen());
   assert.strictEqual(api.panel.parentNode, document.body);
   assert.strictEqual(trigger.getAttribute('aria-expanded'), 'true');
-  assert.strictEqual(api.panel.querySelector('.hui-date-title').textContent, '2026 年 3 月');
+  assert.strictEqual(api.panel.querySelector('.hui-date-title').textContent, '2026/03');
   const days = () => api.panel.querySelectorAll('.hui-date-day');
   const day = key => api.panel.querySelector(`[data-date="${key}"]`);
   assert.strictEqual(days().length, 42, 'six weeks are always rendered');
@@ -67,7 +67,7 @@ const { createDOM } = require('./hui_fake_dom');
   key('End');
   assert.strictEqual(document.activeElement, day('2026-03-08'), 'End goes to Sunday');
   key('PageDown');
-  assert.strictEqual(api.panel.querySelector('.hui-date-title').textContent, '2026 年 4 月', 'PageDown moves a month');
+  assert.strictEqual(api.panel.querySelector('.hui-date-title').textContent, '2026/04', 'PageDown moves a month');
   assert.strictEqual(document.activeElement, day('2026-04-08'));
   key('ArrowDown');
   assert.strictEqual(document.activeElement, day('2026-04-10'), 'clamped to max');
@@ -80,14 +80,14 @@ const { createDOM } = require('./hui_fake_dom');
   assert.deepStrictEqual(events, ['input', 'change:2026-04-10']);
   assert.ok(!api.isOpen());
   assert.strictEqual(document.activeElement, trigger, 'choosing returns focus to the trigger');
-  assert.strictEqual(value().textContent, '2026-04-10');
+  assert.strictEqual(value().textContent, '2026/04/10');
   assert.ok(new FormData_(form).from === '2026-04-10', 'the form still submits the native value');
 
   dom.advance(300);
   assert.strictEqual(api.panel.parentNode, null, 'closed panel leaves <body> after its exit transition');
 
   input.value = '2026-03-20';
-  assert.strictEqual(value().textContent, '2026-03-20', 'programmatic writes resync the trigger');
+  assert.strictEqual(value().textContent, '2026/03/20', 'programmatic writes resync the trigger');
   assert.strictEqual(events.length, 2, 'programmatic writes do not fire events');
 
   trigger.click();

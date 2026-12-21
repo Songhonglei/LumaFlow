@@ -84,18 +84,18 @@ ctx.state.analytics={
   activity:{sessionUsage:{},collaborativeUsage:{}},
   activityTrend:[{date:'2026-10',sessionUsage:{},collaborativeUsage:{}}],
 };
-assert.equal(ctx.obsPeriodRange('2026-10').label,'Oct 2026');
+assert.equal(ctx.obsPeriodRange('2026-10').label,'2026/10');
 assert.equal(ctx.obsActivityKpis().match(/Input 0 \/ Output 0/g).length,2);
 const monthlyUsage=ctx.obsUsageKpis({period:true});
-assert.match(monthlyUsage,/Oct 2026 runs/);
-assert.match(monthlyUsage,/Oct 2026 requirements/);
-assert.match(monthlyUsage,/Oct 2026 cost/);
-assert.match(monthlyUsage,/Oct 2026 workspaces/);
+assert.match(monthlyUsage,/2026\/10 runs/);
+assert.match(monthlyUsage,/2026\/10 requirements/);
+assert.match(monthlyUsage,/2026\/10 cost/);
+assert.match(monthlyUsage,/2026\/10 workspaces/);
 assert.match(monthlyUsage,/0 this month/);
 ctx.lfT = zh => zh;
-assert.equal(ctx.obsPeriodRange('2026-10').label,'2026年10月');
+assert.equal(ctx.obsPeriodRange('2026-10').label,'2026/10');
 assert.match(ctx.obsActivityKpis(),/输入 0 \/ 输出 0/);
-assert.match(ctx.obsUsageKpis({period:true}),/10月运行/);
+assert.match(ctx.obsUsageKpis({period:true}),/2026\/10运行/);
 
 // Unknown conversation costs must remain partial in totals and period views.
 ctx.state.obsTrendGrain='all';

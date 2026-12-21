@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,17 +48,38 @@ func enqueueBusinessDelivery(tx *gorm.DB, project, flow, run, node, event, event
 		if !slices.Contains(sub.Events, event) {
 			continue
 		}
-		hash := sha256.Sum256([]byte(sub.ID + ":" + eventKey))
-		item := domain.BusinessDelivery{
-			ID: hex.EncodeToString(hash[:]), SubscriptionID: sub.ID, ProjectID: project, FlowID: flow, RunID: run,
-			ChannelID: &sub.ChannelID, RouteVersion: sub.RouteVersion,
-			NodeID: node, Event: event, Attempt: attempt, Status: "pending", DueAt: at, CreatedAt: at,
+		recipients := []int64{0}
+		if sub.ChannelID != "" && strings.HasPrefix(event, "approval.") {
+			var ch domain.BusinessNotificationChannel
+			err := tx.Select("kind").Where("id=?", sub.ChannelID).Take(&ch).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if business.DirectChannel(ch.Kind) {
+				ids, err := approvalRecipients(tx, run, node, attempt)
+				if err != nil {
+					return err
+				}
+				recipients = ids
+			}
 		}
-		if len(alertID) > 0 {
-			item.AlertID = alertID[0]
-		}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&item).Error; err != nil {
-			return err
+		for _, recipient := range recipients {
+			key := sub.ID + ":" + eventKey
+			if recipient != 0 {
+				key += ":" + strconv.FormatInt(recipient, 10)
+			}
+			hash := sha256.Sum256([]byte(key))
+			item := domain.BusinessDelivery{
+				ID: hex.EncodeToString(hash[:]), RecipientID: recipient, SubscriptionID: sub.ID, ProjectID: project, FlowID: flow, RunID: run,
+				ChannelID: &sub.ChannelID, RouteVersion: sub.RouteVersion,
+				NodeID: node, Event: event, Attempt: attempt, Status: "pending", DueAt: at, CreatedAt: at,
+			}
+			if len(alertID) > 0 {
+				item.AlertID = alertID[0]
+			}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&item).Error; err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -475,4 +497,30 @@ func (r *BusinessOutboundRepo) BusinessAlertDeliveries(project, id string) ([]do
 	items := []domain.BusinessDelivery{}
 	err := r.DB.Where("project_id = ? AND alert_id = ?", project, id).Order("created_at DESC").Limit(50).Find(&items).Error
 	return items, err
+}
+
+// A group subscription keeps one delivery per event. A direct channel gets
+// one independently retryable message per seat, rechecked before sending.
+func approvalRecipients(tx *gorm.DB, id, node string, attempt int) ([]int64, error) {
+	var run domain.BusinessRun
+	if err := tx.Select("id", "owner_id", "release_id", "approval_assignees").Take(&run, "id=? AND attempt=?", id, attempt).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var release domain.BusinessRelease
+	if err := tx.Take(&release, "id=?", run.ReleaseID).Error; err != nil {
+		return nil, err
+	}
+	for _, step := range release.ExecutionDefinition().Nodes {
+		if step.ID != node || step.Type != "approval" {
+			continue
+		}
+		if len(step.Assignees) == 0 {
+			return []int64{0}, nil
+		}
+		return slices.DeleteFunc(step.Reviewers(run), func(uid int64) bool { return uid == run.OwnerID }), nil
+	}
+	return nil, nil
 }

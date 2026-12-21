@@ -157,7 +157,9 @@ def _decision(client, args):
 
     def lookup(run):
         for item in run.get("decisions", []):
-            if item.get("id") == decision_id:
+            seat_id = f"{decision_id}@{item.get('principalId')}"
+            partial = item.get("partial") and item.get("actorId") == actor and item.get("id") == seat_id
+            if partial or item.get("id") == decision_id:
                 if item.get("actorId") != actor or item.get("action") != args.action or item.get("note") != args.note.strip():
                     if run.get("attempt") != args.attempt:
                         raise APIError(409, "Run attempt changed. Read the current attempt with approval show.")

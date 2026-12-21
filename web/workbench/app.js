@@ -1,3 +1,4 @@
+import { dateLabel, installCalendars, localInput } from "./date-time.js";
 import { request, e, path, button, icon, brandName, wordmark, status, time, empty, opt, field, revealContentTab, selectContentTab, verifyPasswordConfirmation, passwordVisibility } from "./components.js";
 import { blankFlow, addNode, editorBody, connectCanvas, types, flowProblems } from "./editor.js";
 import { outboundPage, newDeliverySearch, workflowExtraActions } from "./workflow-extras.js";
@@ -16,6 +17,7 @@ import { userAvatar, membersView, platformUsersView, platformSpacesView,
 import { sourceLabels, runSource, personName, waitTime, listFields, listQuery, listForm, listPage,
   localFilterBar, matchesFilter, filterActive, filterEmpty, mobileDetails } from "./lists.js";
 
+installCalendars();
 const app = document.getElementById("app");
 const showReceipt = createToast(document.body);
 const themeMeta = document.querySelector('meta[name="color-scheme"]');
@@ -131,7 +133,7 @@ const canDesign = () => Boolean(state.space?.design);
 const managesSpace = () => Boolean(state.space?.manage);
 const activeSpace = () => state.space?.state === "active";
 const canStart = () => activeSpace() && (state.user?.platformAdmin || state.space.role !== "viewer");
-const canRefreshHome = () => !document.hidden && !openAccount() && !document.querySelector("dialog[open], .review-filter-form[data-edited]") &&
+const canRefreshHome = () => !document.hidden && !openAccount() && !document.querySelector("dialog[open], .work-calendar, .review-filter-form[data-edited]") &&
   (!compactViewport.matches || !app.querySelector(".review-filters[open]")) &&
   !document.activeElement?.closest(".page") && !listState().loading && !listState().error;
 const draftContent = draft => JSON.stringify([draft.name,draft.fields,draft.nodes]);
@@ -318,7 +320,19 @@ function render() {
     return;
   }
   if (state.view === "editor" && state.draft) {
+    const old = document.getElementById("flow-canvas");
+    const scroll = old?.scrollTop || 0;
     layout(editorPage());
+    const canvas = document.getElementById("flow-canvas");
+    if (canvas) {
+      canvas.scrollTop = scroll;
+      const current = canvas.querySelector('[aria-pressed="true"]');
+      if (current) {
+        const rect = current.getBoundingClientRect(), bounds = canvas.getBoundingClientRect();
+        if (rect.bottom > bounds.bottom || rect.top < bounds.top + 55)
+          canvas.scrollTop += rect.top - bounds.top - (canvas.clientHeight - rect.height)/2;
+      }
+    }
     requestAnimationFrame(drawConnections);
     return;
   }
@@ -407,7 +421,8 @@ function workbenchFieldValue(run, column) {
   const field = column?.matches.find(item => item.flowId === run.flowId);
   if (!field || run.summaryLabels?.[field.key] !== field.label ||
       (run.summaryTypes?.[field.key] && run.summaryTypes[field.key] !== field.type)) return "—";
-  return run.summary?.[field.key] ?? "—";
+  const value = run.summary?.[field.key];
+  return field.type === "date" ? dateLabel(value) : value ?? "—";
 }
 
 function runTable(runs, emptyTitle, tableName, {history = false, pending = false, aggregate = false, workbench = null} = {}) {
@@ -482,6 +497,9 @@ function homePage() {
         ${startButton()}
       </div>
       <div id="home-task-panel" role="tabpanel" aria-labelledby="home-tab-${state.homeTab}">
+        ${pending && canStart() ? `<div class="row end approval-commands">
+          ${state.space.role && state.space.role !== "viewer" ? button("审批代理","edit-delegation",{kind:"text"}) : ""}
+          ${reviewChoices().length ? button("批量审批","batch-approval") : ""}</div>` : ""}
         ${taskList(currentReview(),title,{pending,history:!pending,workbench:currentApp()})}</div>
     </div>${entryPanel}</div>`;
 }
@@ -495,10 +513,10 @@ function flowsPage() {
   const rows = state.flows.filter(flow => matchesFilter(filters,[flow.name,flow.ownerName],{owner:flow.ownerId,status:flowStatus(flow)})).map(flow => {
     const stateLabel = flowStatus(flow);
     const version = flow.version ? `v${flow.version}` : "—";
-    return `<tr><th scope="row">${e(flow.name)}${mobileDetails([["流程负责人",flow.ownerName || "待分配"],["生效版本",version],["更新时间",time(flow.updatedAt,true)]])}</th>
+    return `<tr><th scope="row">${e(flow.name)}${mobileDetails([["流程负责人",flow.ownerName || "待分配"],["生效版本",version],["更新时间",time(flow.updatedAt)]])}</th>
       <td data-secondary>${e(flow.ownerName || "待分配")}</td>
       <td><span class="status" data-status="${stateLabel === "published" ? "succeeded" : "pending"}">${flowStates[stateLabel]}</span></td>
-      <td data-secondary>${version}</td><td data-secondary>${e(time(flow.updatedAt,true))}</td>
+      <td data-secondary>${version}</td><td data-secondary>${e(time(flow.updatedAt))}</td>
       <td><div class="row">${activeSpace() ? button("编辑","edit-flow",{id:flow.id,kind:"text"}) : ""}${button("查看任务","flow-runs",{id:flow.id,kind:"text"})}${button("导出模板","export-template",{id:flow.id,kind:"text"})}</div></td></tr>`;
   }).join("");
   return heading("流程", "", activeSpace() ? `<div class="row">${button("从模板创建","template-flow")}${button("导入模板","import-template")}${button("新建","new-flow",{kind:"primary",glyph:"plus"})}</div>` : "") +
@@ -527,11 +545,6 @@ function notificationsPage() {
       ${reviewList("notifications",`<ul class="notification-list">${rows}</ul>`,"暂无运行通知")}</section>`;
 }
 
-function scheduleTime(value, timeZone) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("zh-CN",{timeZone,dateStyle:"short",timeStyle:"short"}).format(new Date(value));
-}
-
 function scheduleFrequency(cron = "") {
   const [minute,hour,day,month,week] = cron.split(/\s+/);
   if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || month !== "*") return cron || "—";
@@ -548,7 +561,7 @@ function schedulePanel() {
     status:item.disabled ? "disabled" : "enabled",
   })).map(schedule => {
     const frequency = scheduleFrequency(schedule.cron);
-    const next = schedule.disabled ? "—" : scheduleTime(schedule.nextAt,schedule.timeZone);
+    const next = schedule.disabled ? "—" : time(schedule.nextAt,schedule.timeZone);
     const version = schedule.flowName + " · v" + schedule.version;
     return `<tr><th scope="row">${e(schedule.name)}
       ${mobileDetails([["流程版本",version],["频率",frequency],["时区",schedule.timeZone],["下次执行",next]])}</th>
@@ -568,7 +581,8 @@ function showScheduleDetail(id) {
   const schedule = state.schedules.find(item => item.id === id);
   if (!schedule) return;
   dialog("定时触发执行详情",`<dl class="review-details"><dt>名称</dt><dd>${e(schedule.name)}</dd>
-    <dt>上次触发</dt><dd>${e(scheduleTime(schedule.lastAt,schedule.timeZone))}</dd>
+    <dt>时区</dt><dd>${e(schedule.timeZone)}</dd>
+    <dt>上次触发</dt><dd>${e(time(schedule.lastAt,schedule.timeZone))}</dd>
     <dt>触发结果</dt><dd>${e(schedule.lastError || (schedule.lastRunId ? "已发起任务" : "暂无执行记录"))}</dd>
     <dt>规则</dt><dd><code>${e(schedule.cron)}</code></dd></dl>`,"关闭",() => {});
 }
@@ -969,7 +983,7 @@ function detailPage() {
     const docs = (run.documents || []).filter(doc => doc.fieldKey === f.key);
     const links = docs.map(doc => `<li><a class="document-link" download href="/api/work/v1/runs/${path(run.id)}/documents/${path(doc.fieldKey)}?attempt=${doc.attempt}">${e(doc.name)}</a>
       <span class="muted"> · ${Math.max(1,Math.ceil(doc.size / 1024))} KB${doc.attempt === run.attempt ? "" : ` · 第 ${doc.attempt} 次提交`}</span></li>`).join("");
-    return `<dt>${e(f.label)}</dt><dd>${links ? `<ul class="document-list">${links}</ul>` : e(run.input?.[f.key] ?? "—")}</dd>`;
+    return `<dt>${e(f.label)}</dt><dd>${links ? `<ul class="document-list">${links}</ul>` : e(f.type==="date" ? dateLabel(run.input?.[f.key]) : run.input?.[f.key] ?? "—")}</dd>`;
   }).join("");
   const nodes = run.nodes || [];
   const hasSubflows = nodes.some(node => node.subflowId);
@@ -981,12 +995,15 @@ function detailPage() {
     (!run.projectId || run.projectId === state.space?.id);
   const nodeActions = writable && selected?.canDecide && selected.id !== nextNode?.id ?
     `<div class="row">${button("批准","approve",{id:selected.id,kind:"primary"})}${button("退回","return",{id:selected.id})}</div>` : "";
-  const decisions = (run.decisions || []).map(item => `<li><div><strong>${item.action === "approve" ? "批准" : "退回"} · 第 ${e(item.attempt)} 次</strong>
-    <p class="muted">${e(item.note || "")}${item.applied ? "" : " 正在同步决定"}</p></div><span class="muted">${e(personName(item.actor,item.actorId))} · ${e(time(item.createdAt,true))}</span></li>`).join("");
+  const automatic = new Set((run.decisions || []).filter(item =>
+    item.automatic && !item.partial && item.applied && item.attempt === run.attempt).map(item => item.nodeId));
+  const decisions = decisionHistory(run);
   const actions = (run.isOwner || run.canManage) && writable ? (run.status === "needs_input" ? button("补充材料","resubmit",{kind:"primary"}) :
     run.status === "failed" && run.canRetry ? button("重试","retry",{kind:"primary"}) :
     ["running","waiting","queued"].includes(run.status) ? button("取消任务","cancel",{kind:"secondary"}) : "") : "";
   const bench = state.apps.find(item => item.id === run.appId)?.name;
+  const remind = writable && run.version && (run.isOwner || run.canManage) && selected?.pendingIds?.length ?
+    button("催办","remind-approval",{kind:"text",id:selected.id}) : "";
   const reassignment = writable && run.canManage && run.assignments?.some(item => item.nodeId === selected?.id) ? button("转派审批","reassign-run",{kind:"text"}) : "";
   const caption = run.version ? [bench,sourceLabels[runSource(run)],`流程版本 v${run.version}`,`第 ${run.attempt} 次运行`].filter(Boolean).join(" · ") : "试跑";
   const canDecide = nextNode?.canDecide && writable;
@@ -995,14 +1012,14 @@ function detailPage() {
     + (run.launchError ? `<p class="notice error">${e(run.launchError)}</p>` : "")
     + (nextNode && ["waiting_approval","running","failed","pending_input"].includes(nextNode.status)
       ? `<section class="panel run-current" aria-label="当前节点">
-        <div><h2>${e(nextNode.name)}</h2>${nextNode.assignee?.name || nextNode.assignee?.account
+        <div><h2>${e(nextNode.name)}${nextNode.approvalMode==="all" ? " · 会签" : nextNode.approvalMode==="any" ? " · 或签" : ""}${nextNode.principalId && nextNode.principalId!==state.user.id ? " · 代理审批" : ""}</h2>${nextNode.assignee?.name || nextNode.assignee?.account
           ? `<p class="muted">${e(personName(nextNode.assignee))}</p>` : ""}</div>${status(nextNode.status)}
         <div class="row">${canDecide ? button("批准","approve",{id:nextNode.id,kind:"primary"}) +
           button("退回","return",{id:nextNode.id}) : button("定位节点","locate-run-node",{id:nextNode.id,kind:"text"})}</div>
       </section>` : "") +
-    `<section class="panel run-flow">${panelHead("流程进度",reassignment + (hasSubflows ?
+    `<section class="panel run-flow">${panelHead("流程进度",remind + reassignment + (hasSubflows ?
       button(expandSubflows ? "收起子流程" : "展开子流程","toggle-run-subflow",{kind:"text",extra:`aria-expanded="${expandSubflows}"`}) : ""))}
-      ${runGraph(visibleNodes,currentRunNode(visibleNodes,expandSubflows ? selected?.id : (selected?.subflowId || selected?.id)))}</section>
+      ${runGraph(visibleNodes,currentRunNode(visibleNodes,expandSubflows ? selected?.id : (selected?.subflowId || selected?.id)),automatic)}</section>
     ${detailTabs(businessResults(run,state.results,selected,nodeActions),info,decisions)}`;
 }
 
@@ -1760,6 +1777,152 @@ function activateTriggerTab(tab) {
   writeRoute(true);
 }
 
+function reviewChoices() {
+  const page = listState("home-todo");
+  if (page.loading || page.error) return [];
+  return (page.result?.items || []).flatMap(run =>
+    run.version && run.canReview && run.projectId === state.space?.id
+      ? (run.reviewItems || []).map(gate => ({run,gate})) : []);
+}
+
+// Keep personal review, node outcome and workflow completion distinct.
+function approvalOutcome(item) {
+  const returned = item.action === "return";
+  if (item.status === "voted") return {
+    label:"已审核", tone:"reviewed",
+    detail:item.remaining > 0 ? `会签还需 ${item.remaining} 人审核` : "会签意见已记录",
+  };
+  if (item.status === "applied") return {label:returned ? "已退回补件" : "节点已通过",tone:returned ? "returned" : "passed"};
+  if (item.status === "pending") return {label:returned ? "退回待生效" : "批准待生效",tone:"pending",detail:"决定已保存，无需重复提交"};
+  if (item.status === "failed") return {label:"未完成",tone:"failed",detail:item.error || "请刷新待办后核对"};
+  return {label:"待核对",tone:"pending",detail:"未收到明确结果，请先查看审批记录"};
+}
+
+function showBatchReceipt(choices,items,action) {
+  const counts = new Map();
+  const rows = choices.map(({run,gate},i) => {
+    const result = items?.[i];
+    const item = result?.runId===run.id && result.nodeId===gate.nodeId ? result : {};
+    const outcome = approvalOutcome({action,...item});
+    counts.set(outcome.label,(counts.get(outcome.label)||0)+1);
+    const principal = state.catalog.members.find(user=>user.id===gate.principalId)?.name || "成员 " + gate.principalId;
+    return `<li>
+      <div class="receipt-line"><strong>${e(run.name)}</strong><span data-outcome="${outcome.tone}">${outcome.label}</span></div>
+      <div>${e(gate.name)} · 发起人 ${e(personName(run.originator,run.ownerId))}</div>
+      ${gate.proxy ? `<div class="muted">代 ${e(principal)} 审批</div>` : ""}
+      ${outcome.detail ? `<div class="receipt-note">${e(outcome.detail)}</div>` : ""}
+      <div class="receipt-line muted"><a href="?task=${path(run.id)}&amp;space=${path(run.projectId)}" target="_blank" rel="noopener" aria-label="查看任务 ${e(run.id)}">任务 …${e(run.id.slice(-8))}</a>
+      ${item.decidedAt ? `<time datetime="${e(item.decidedAt)}">${e(time(item.decidedAt))}</time>` : ""}</div>
+    </li>`;
+  });
+  const summary = [...counts].map(([label,n])=>`<span>${label} ${n} 项</span>`).join("");
+  const receipt = dialog("审批结果",`<p class="receipt-summary">${summary}</p>
+    <ul class="approval-receipt">${rows.join("")}</ul>`,"关闭",()=>{});
+  receipt.querySelector("[data-close]").remove();
+}
+
+function decisionHistory(run) {
+  return (run.decisions || []).map(item => {
+    const node = run.nodes?.find(n=>n.id===item.nodeId);
+    const outcome = approvalOutcome({...item,status:item.partial?"voted":item.applied?"applied":"pending"});
+    const label = item.automatic ? (item.partial ? "已自动审核" : item.applied ? "自动通过" : "自动审批中") : outcome.label;
+    const acting = item.principalId && item.principalId!==item.actorId ? " 代 " + personName(item.principal,item.principalId) : "";
+    return `<li><div><strong>${e(node?.name || item.nodeId)} · ${label}</strong>
+      <p class="muted">第 ${e(item.attempt)} 次运行 · ${e(personName(item.actor,item.actorId)+acting)}</p>
+      ${item.note ? `<p>${e(item.note)}</p>` : ""}</div>
+      <time class="muted" datetime="${e(item.createdAt)}">${e(time(item.createdAt))}</time></li>`;
+  }).join("");
+}
+
+function batchApproval() {
+  const choices = reviewChoices(), project = state.space.id;
+  if (!choices.length) return;
+  const labels = choices.map(({run,gate}) =>
+    `${run.name} · ${gate.name} · ${personName(run.originator,run.ownerId)} · ${run.id.slice(-8)}${gate.proxy ? " · 代 " + (state.catalog.members.find(user=>user.id===gate.principalId)?.name || "成员 " + gate.principalId) + " 审批" : ""}`);
+  const panel = dialog("批量审批",
+    `<p class="muted">当前页共 ${choices.length} 个审批节点，每次最多 50 个。各项独立处理。</p>
+     <label class="check"><input type="checkbox" id="batch-all">全选本页</label>
+     <div class="approval-options">${labels.map((text,i) =>
+        `<label class="check"><input type="checkbox" name="gate" value="${i}">${e(text)}</label>`).join("")}</div>` +
+    field("batch-action","处理方式",{options:opt("approve","批准")+opt("return","退回")}) +
+    field("batch-note","统一意见",{type:"textarea",extra:'maxlength="1000"',help:"退回时须填写原因，相关任务将退回补件。"}),
+    "确认批准",async (form,modal) => {
+      const data = new FormData(form), indexes = data.getAll("gate").map(Number);
+      const action = data.get("batch-action"), note = data.get("batch-note").trim();
+      if (!indexes.length || indexes.length > 50) throw new Error("请选择 1–50 个节点");
+      if (action === "return" && !note) throw new Error("请填写退回原因");
+      let result;
+      try {
+        result = await request("/spaces/" + path(project) + "/decisions","POST",{
+          action,note,items:indexes.map(i => choices[i].gate),
+        });
+      } catch (error) {
+        // A disconnected request can leave only some decisions committed.
+        if (error.status && error.status < 500) throw error;
+      }
+      modal.close();
+      showBatchReceipt(indexes.map(i=>choices[i]),result?.items,action);
+      if (state.space?.id === project) await loadReview("home-todo");
+      return false;
+    },{blockDismissWhileSubmitting:true,pendingLabel:"正在处理…"});
+  const all = panel.querySelector("#batch-all"), inputs = [...panel.querySelectorAll('[name="gate"]')];
+  all.disabled = inputs.length > 50;
+  const update = event => {
+    if (event?.target === all) for (const input of inputs) input.checked = all.checked;
+    const count = inputs.filter(input=>input.checked).length;
+    all.indeterminate = count > 0 && count < inputs.length;
+    all.checked = count === inputs.length;
+    const submit = panel.querySelector('[type="submit"]');
+    submit.disabled = !count || count > 50;
+    submit.textContent = "确认" + (panel.querySelector("#batch-action").value === "return" ? "退回" : "批准") + " " + count + " 项";
+  };
+  panel.addEventListener("change",update);
+  update();
+}
+
+async function editDelegation() {
+  const space = state.space;
+  const endpoint = "/spaces/" + path(space.id) + "/delegation";
+  const [saved,catalog] = await Promise.all([request(endpoint),request("/spaces/" + path(space.id) + "/catalog")]);
+  if (state.space?.id !== space.id) return;
+  const active = saved.delegateId && Date.parse(saved.endsAt)>Date.now();
+  const people = catalog.members.filter(user => user.id !== state.user.id);
+  const panel = dialog("审批代理",`<p class="muted">${e(space.name)} · 有效期内，代理人可以查看和处理你的正式待办。你仍可处理，首个决定生效。代理权不能转授。</p>` +
+    field("proxy-person","代理人",{options:opt("","请选择") + people.map(user => opt(user.id,user.name,saved.delegateId)).join(""),required:true}) +
+    field("proxy-start","开始时间",{type:"datetime-local",value:localInput(active?saved.startsAt:Date.now()),required:true}) +
+    field("proxy-end","结束时间",{type:"datetime-local",value:localInput(active?saved.endsAt:Date.now()+86400000),required:true,help:"使用当前设备时区。到期后自动失效。"}) +
+    (active ? button("撤销代理","revoke-proxy",{kind:"text"}) : ""),
+    active ? "保存修改" : "设置代理", async form => {
+      const data = new FormData(form);
+      await request(endpoint,"PUT",{delegateId:Number(data.get("proxy-person")),
+        startsAt:new Date(data.get("proxy-start")).toISOString(),endsAt:new Date(data.get("proxy-end")).toISOString()});
+      setNotice("已保存审批代理");
+    },{blockDismissWhileSubmitting:true});
+  panel.querySelector('[data-action="revoke-proxy"]')?.addEventListener("click",async event => {
+    const submit = panel.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    event.target.disabled = submit.disabled = true;
+    try {
+      await request(endpoint,"DELETE");
+      panel.close();
+      setNotice("已撤销代理，已处理记录保留");
+    } catch (error) {
+      panel.querySelector(".dialog-error").textContent = error.message;
+      event.target.disabled = submit.disabled = false;
+    }
+  });
+}
+
+function remindApproval(id) {
+  const run = state.run, node = run.nodes.find(item=>item.id===id);
+  if (!node?.pendingIds?.length) return;
+  dialog("催办审批",`<p>${e(run.name)} · ${e(node.name)}</p><p class="muted">向尚未处理的审批人和有效代理人发送站内通知。同一节点每 10 分钟可催办一次。</p>`,
+    "发送催办",async () => {
+      const result = await request("/runs/" + path(run.id) + "/remind","POST",{attempt:run.attempt,nodeId:id,nodeAttempt:node.attempt});
+      setNotice(`已向 ${result.notified} 人发送站内催办`);
+    },{blockDismissWhileSubmitting:true,pendingLabel:"正在发送…"});
+}
+
 function stepDecision(action, nodeId) {
   const run = state.run;
   const node = run.nodes.find(item => item.id === nodeId);
@@ -1767,11 +1930,24 @@ function stepDecision(action, nodeId) {
     `<p class="decision-context">${e(run.name)} · ${e(node.name)}</p>` +
     field("decision-note",action === "return" ? "退回原因（必填）" : "审批意见（选填）",{type:"textarea",required:action === "return",extra:'maxlength="1000"'}),
     action === "approve" ? "批准" : "退回", async form => {
-      await request("/runs/" + path(run.id) + "/decision","POST",{
-        nodeId, action, note:new FormData(form).get("decision-note"), attempt:run.attempt, nodeAttempt:node.attempt,
-      });
-      await showRun(run.id);
-      setNotice(action === "approve" ? "已记录批准决定" : "已记录退回原因");
+      let saved;
+      try {
+        saved = await request("/runs/" + path(run.id) + "/decision","POST",{
+          nodeId, action, principalId:node.principalId, note:new FormData(form).get("decision-note"), attempt:run.attempt, nodeAttempt:node.attempt,
+        });
+      } catch (error) {
+        if (error.status && error.status < 500) throw error;
+        throw new Error("暂时无法确认审批是否生效，请先查看审批记录再决定是否重试。");
+      }
+      const decision = saved?.decisions?.find(item => item.actorId===state.user.id && item.action===action &&
+        (item.id===`${run.id}:${run.attempt}:${nodeId}:${node.attempt}` || item.id?.startsWith(`${run.id}:${run.attempt}:${nodeId}:${node.attempt}@`)));
+      const updated = saved?.nodes?.find(n=>n.id===nodeId);
+      const outcome = approvalOutcome({action,status:decision?.partial?"voted":decision?.applied?"applied":decision?"pending":"unknown",
+        remaining:updated?.pendingIds?.length});
+      const feedback = [outcome.label,outcome.detail].filter(Boolean).join("，");
+      try { await showRun(run.id); }
+      catch { setNotice("",feedback + "。详情刷新失败，请重新打开任务核对。"); return; }
+      setNotice(feedback);
     },{blockDismissWhileSubmitting:true,pendingLabel:action === "approve" ? "正在批准…" : "正在退回…"});
 }
 
@@ -1897,6 +2073,9 @@ async function changeReview(update, reveal = false) {
 }
 
 const actions = {
+  "batch-approval": batchApproval,
+  "edit-delegation": editDelegation,
+  "remind-approval": remindApproval,
   ...governanceActions({state,dialog,render,notice:setNotice,refreshSpaces:refreshGovernanceSpaces,login,saveDraft}),
   "copy-receipt": (_,element) => copyText(element.dataset.receipt,"编号"),
   "copy-run-link": () => copyText(location.href,"链接"),
@@ -1960,15 +2139,17 @@ const actions = {
   },
   "reassign-run": async () => {
     const run = state.run;
-    const item = run.assignments?.find(row => row.nodeId === currentRunNode(run.nodes,state.runNode)?.id);
-    if (!item) return;
+    const seats = (run.assignments || []).filter(row => row.nodeId === currentRunNode(run.nodes,state.runNode)?.id);
+    if (!seats.length) return;
     const catalog = await request(resourcePath() + "/catalog");
     if (state.run !== run) return;
-    const people = catalog.members.filter(user => user.id !== item.assigneeId && user.id !== run.ownerId);
-    dialog("转派审批",field("userId","新审批人",{required:true,options:opt("","请选择") +
+    const people = catalog.members.filter(user => !seats.some(item => item.assigneeId === user.id) && user.id !== run.ownerId);
+    const target = seats.length < 2 ? "" : field("seat","原审批人",{options:seats.map((seat,i)=>opt(i,catalog.members.find(user=>user.id===seat.assigneeId)?.name || String(seat.assigneeId))).join("")});
+    dialog("转派审批",target + field("userId","新审批人",{required:true,options:opt("","请选择") +
       people.map(user => opt(user.id,user.name)).join("")}) +
       field("reason","转派原因",{required:true,extra:'maxlength="100"'}),"转派",async form => {
       const data = new FormData(form);
+      const item = seats[Number(data.get("seat") || 0)];
       await request("/runs/" + path(run.id) + "/assignment","POST",{...item,userId:Number(data.get("userId")),reason:data.get("reason")});
       await showRun(run.id,"detail");
       setNotice("已转派审批");
@@ -2575,6 +2756,21 @@ app.addEventListener("change", async event => {
       }
       const node = state.draft.nodes.find(item => item.id === state.selected);
       if (!node) return;
+      if (element.id === "approval-method") {
+        const value = element.value;
+        node.approvalMode = ["all","any"].includes(value) ? value : "single";
+        node.approvalSource = ["space_owner","flow_owner","initiator"].includes(value) ? value : "";
+        if (node.approvalMode === "single") node.assignees = [];
+        else node.assignees ||= node.assignee ? [node.assignee] : [];
+        node.assignee = 0;
+        render();
+        document.getElementById("approval-method")?.focus();
+        return;
+      }
+      if (element.matches("[data-reviewer]")) {
+        node.assignees = [...app.querySelectorAll("[data-reviewer]:checked")].map(input => Number(input.value));
+        return;
+      }
       if (element.dataset.childInput) {
         const key = element.dataset.childInput;
         node.constants ||= {};

@@ -3,6 +3,7 @@ import { api, sessionPath } from "./api.js";
 import HarnessIcon from "./HarnessIcon";
 import { CredentialAction } from "./ui";
 import { CLIInstallAction } from "./cli-install.jsx";
+import { fullTime } from "./message-info.js";
 import "./generation-diagnostics.css";
 
 const phases = {
@@ -34,7 +35,7 @@ const toolSources = {
   cli: "CLI 协议",
 };
 const time = (value) =>
-  value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
+  value ? fullTime(value) : "—";
 
 async function copyText(text) {
   if (navigator.clipboard?.writeText)

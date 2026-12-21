@@ -225,7 +225,7 @@ function renderAccessTokens(openCreate=false){
   const rows = tokens.map(t => {
     const revoked = !!t.revokedAt;
     const expired = t.expiresAt && Date.parse(t.expiresAt) <= now;
-    const expiry = t.expiresAt ? `有效至 ${new Date(t.expiresAt).toLocaleDateString()}` : '长期有效';
+    const expiry = t.expiresAt ? `有效至 ${formatTimestamp(t.expiresAt,'date')}` : '长期有效';
     return `<div class="token-row${revoked || expired ? ' revoked' : ''}">
       <span class="token-row-icon">${huiIcon('key')}</span>
       <div class="token-row-main"><b>${escapeHTML(t.name)}</b><code>${escapeHTML(t.prefix)}••••••••</code></div>

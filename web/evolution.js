@@ -393,7 +393,7 @@ function evoIssueChange(f){
   if(p||f.proposalId)return {title:p?.title||'已有相关修改，查看正文对比',...evoChangeState(p)};
   if(evoIssueState(f)==='done')return {title:f.status==='dismissed'?'已忽略这组问题':'问题已归档，不代表经过验证修复',label:'无关联修改记录',tone:'',note:f.closeNote||'可查看历史运行'};
   if(!f.triage)return {title:'先重新检查运行，补全诊断依据',label:'尚未生成修改',tone:'',note:'旧诊断数据，不推断修改内容'};
-  if(evoSnoozed(f))return {title:'已暂缓处理，尚未生成修改建议',label:'已暂缓',tone:'',note:`暂缓至 ${new Date(f.snoozedUntil).toLocaleDateString()}`};
+  if(evoSnoozed(f))return {title:'已暂缓处理，尚未生成修改建议',label:'已暂缓',tone:'',note:`暂缓至 ${formatTimestamp(f.snoozedUntil,'date')}`};
   return {title:evoVerdict(f)==='fix'?'建议生成修改，再对比正文与验证结果':'先观察更多运行，再判断是否需要改指令',label:'还没有修改',tone:'',note:evoVerdict(f)==='noise'?'可能偶发，不必立即修改':'问题线索不等于确定根因'};
 }
 function evoAssetLabel(p){return `<span class="evo-object-name">${evoIcon(p.assetKind==='rule'?'issue':'user')}${escapeHTML(p.assetName||p.assetId||'未知对象')}</span><small>${escapeHTML(evoKindLabel(p.assetKind))} · ${p.assetKind==='rule'?'规则正文':'角色指令'}</small>`}

@@ -766,7 +766,9 @@ describe("App", () => {
     });
     const view = render(<App />);
     const times = [...document.querySelectorAll("time.message-time")].map((t) => t.textContent);
-    expect(times).toEqual(["08:05", "08:06", "09:01", "09:02"]);
+    const date = new Date(today(8, 5));
+    const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("/");
+    expect(times).toEqual(["08:05", "08:06", "09:01", "09:02"].map(clock => `${day} ${clock}:00`));
     expect(document.querySelectorAll(".message-author time.message-time")).toHaveLength(2);
     expect(document.querySelectorAll(".message-actions time.message-time")).toHaveLength(2);
 

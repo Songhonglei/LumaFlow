@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -172,13 +173,13 @@ func (r *BusinessWorkflowRepo) BusinessRuns(projectID string) ([]domain.Business
 }
 
 type BusinessRunQuery struct {
-	ProjectIDs     []string
-	AppID, FlowID  string
-	TriggeredFlows []string
-	OwnerID        int64
-	Todo           bool
-	Before         *domain.BusinessRun
-	From, Until    time.Time
+	ProjectIDs            []string
+	AppID, FlowID, Status string
+	TriggeredFlows        []string
+	OwnerID               int64
+	Todo                  bool
+	Before                *domain.BusinessRun
+	From, Until           time.Time
 }
 
 func (r *BusinessWorkflowRepo) BusinessRunsPage(query BusinessRunQuery) ([]domain.BusinessRun, error) {
@@ -197,6 +198,26 @@ func (r *BusinessWorkflowRepo) BusinessRunsPage(query BusinessRunQuery) ([]domai
 	}
 	if query.OwnerID > 0 {
 		q = q.Where("owner_id = ?", query.OwnerID)
+	}
+	// Conservative SQL prefilter. The HTTP projection still distinguishes
+	// cancelling, returned and launch-failed tasks using the current attempt.
+	if query.Status != "" {
+		engineID := businessEngineIDSQL(r.db, "business_runs")
+		state := "SELECT 1 FROM runs e WHERE e.id = " + engineID
+		switch query.Status {
+		case "failed", "queued":
+			launchCondition := "launch_error = ''"
+			if query.Status == "failed" {
+				launchCondition = "launch_error <> ''"
+			}
+			q = q.Where("(EXISTS ("+state+" AND e.status = ?) OR ("+launchCondition+" AND NOT EXISTS ("+state+")))", query.Status)
+		case "needs_input":
+			q = q.Where("EXISTS (" + state + " AND e.status = 'cancelled')")
+		case "cancelling":
+			q = q.Where("EXISTS ("+state+" AND e.cancel_requested = ?)", true)
+		default:
+			q = q.Where("EXISTS ("+state+" AND e.status = ?)", query.Status)
+		}
 	}
 	if query.Todo {
 		engineID := businessEngineIDSQL(r.db, "business_runs")
@@ -259,6 +280,29 @@ func (r *BusinessWorkflowRepo) ReserveBusinessRun(run domain.BusinessRun, defini
 	return saved, err
 }
 
+// ReserveBusinessTrial commits the compiled snapshot only with a new, valid request.
+func (r *BusinessWorkflowRepo) ReserveBusinessTrial(run domain.BusinessRun, release domain.BusinessRelease, allowed func(domain.Project, domain.BusinessFlow) bool) (domain.BusinessRun, error) {
+	var saved domain.BusinessRun
+	err := r.WithBusinessResources(run.ProjectID, func(tx *BusinessWorkflowRepo) error {
+		flow, err := tx.BusinessFlow(release.FlowID)
+		if err != nil {
+			return err
+		}
+		if flow.Revision != release.Definition.Revision || flow.ProjectID != run.ProjectID {
+			return ErrBusinessRevision
+		}
+		if err := tx.checkBusinessFlowAccess(run.ProjectID, flow, allowed); err != nil {
+			return err
+		}
+		saved, err = tx.reserveBusinessRun(run, release.ExecutionDefinition())
+		if err != nil || saved.ID != run.ID {
+			return err
+		}
+		return tx.db.Create(&release).Error
+	})
+	return saved, err
+}
+
 // reserveBusinessRun is called inside the workspace transaction.
 func (r *BusinessWorkflowRepo) reserveBusinessRun(run domain.BusinessRun, definition domain.BusinessFlow, events ...domain.BusinessAuditEvent) (domain.BusinessRun, error) {
 	var saved domain.BusinessRun
@@ -273,6 +317,9 @@ func (r *BusinessWorkflowRepo) reserveBusinessRun(run domain.BusinessRun, defini
 		return saved, err
 	}
 	if err := r.CheckBusinessResources(definition, false); err != nil {
+		return saved, err
+	}
+	if err := r.resolveDynamicReviewers(&run, definition); err != nil {
 		return saved, err
 	}
 	if err := r.db.Create(&run).Error; err != nil {
@@ -414,7 +461,7 @@ func (r *BusinessWorkflowRepo) ApplyBusinessDecision(id string) error {
 	})
 }
 
-func (r *BusinessWorkflowRepo) SaveBusinessTrial(flow domain.BusinessFlow, allowed func(domain.Project, domain.BusinessFlow) bool, compile func(*BusinessWorkflowRepo, domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
+func (r *BusinessWorkflowRepo) CompileBusinessTrial(flow domain.BusinessFlow, allowed func(domain.Project, domain.BusinessFlow) bool, compile func(*BusinessWorkflowRepo, domain.BusinessFlow) (domain.WorkflowDefinition, error)) (domain.BusinessRelease, error) {
 	var release domain.BusinessRelease
 	err := r.WithBusinessResources(flow.ProjectID, func(resources *BusinessWorkflowRepo) error {
 		var stored domain.BusinessFlow
@@ -435,24 +482,32 @@ func (r *BusinessWorkflowRepo) SaveBusinessTrial(flow domain.BusinessFlow, allow
 			return err
 		}
 		release = domain.BusinessRelease{ID: wf.ID, FlowID: flow.ID, ProjectID: flow.ProjectID, Definition: flow, Workflow: wf}
-		return resources.db.Create(&release).Error
+		return nil
 	})
 	return release, err
 }
 
 func (r *BusinessWorkflowRepo) PendingBusinessDecisions() ([]domain.BusinessDecision, error) {
+	return r.PendingBusinessDecisionsAfter(nil)
+}
+
+func (r *BusinessWorkflowRepo) PendingBusinessDecisionsAfter(after *domain.BusinessDecision) ([]domain.BusinessDecision, error) {
 	var decisions []domain.BusinessDecision
-	err := r.db.Where("applied = ?", false).Order("created_at ASC").Limit(32).Find(&decisions).Error
+	q := r.db.Where("applied = ?", false)
+	if after != nil {
+		q = q.Where("(created_at > ? OR (created_at = ? AND id > ?))", after.CreatedAt, after.CreatedAt, after.ID)
+	}
+	err := q.Order("created_at, id").Limit(32).Find(&decisions).Error
 	return decisions, err
 }
 
 func (r *BusinessWorkflowRepo) PendingBusinessRuns() ([]domain.BusinessRun, error) {
 	var runs []domain.BusinessRun
 	err := r.db.Table("business_runs AS business").Select("business.*").
-		Joins("LEFT JOIN runs ON runs.id = CONCAT('luma-', business.id, '-', business.attempt)").
+		Joins("LEFT JOIN runs ON runs.id = "+businessEngineIDSQL(r.db, "business")).
 		Joins("LEFT JOIN projects AS workspace ON workspace.id = business.project_id").
 		Where(activeBusinessWorkspace(r.db)).
-		Where("runs.id IS NULL AND business.launch_error = ?", "").Order("business.created_at ASC").Limit(16).Find(&runs).Error
+		Where("runs.id IS NULL AND business.launch_error = ? AND business.launch_until <= ?", "", time.Now().UnixMilli()).Order("business.created_at ASC").Limit(16).Find(&runs).Error
 	return runs, err
 }
 
@@ -498,4 +553,106 @@ func (r *BusinessWorkflowRepo) BusinessReleaseOptions(projectID string) ([]Busin
 	err := r.db.Model(&domain.BusinessRelease{}).Select("id", "flow_id", "number").
 		Where("project_id = ? AND number > 0", projectID).Order("flow_id, number DESC").Find(&items).Error
 	return items, err
+}
+
+// ClaimBusinessLaunch serializes dispatch across replicas without holding a
+// database connection during engine calls. The deadline also fences late results.
+func (r *BusinessWorkflowRepo) ClaimBusinessLaunch(run domain.BusinessRun, now time.Time, retry bool) (int64, error) {
+	deadline := now.Add(2 * time.Minute).UnixMilli()
+	q := r.db.Model(&domain.BusinessRun{}).Where("id = ? AND attempt = ? AND launch_until <= ?", run.ID, run.Attempt, now.UnixMilli()).
+		Where("NOT EXISTS (SELECT 1 FROM runs WHERE id = ?)", run.EngineID())
+	if !retry {
+		q = q.Where("launch_error = ?", "")
+	}
+	result := q.UpdateColumn("launch_until", deadline)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return 0, result.Error
+	}
+	return deadline, nil
+}
+
+// BusinessRunListState contains the projection needed by the inbox, without
+// loading engine snapshots, result bodies or the text of approval notes.
+type BusinessRunListState struct {
+	Execution domain.Run
+	Decisions []domain.BusinessDecision
+}
+
+func (r *BusinessWorkflowRepo) BusinessRunListStates(runs []domain.BusinessRun) (map[string]*BusinessRunListState, error) {
+	byID := make(map[string]*BusinessRunListState, len(runs))
+	if len(runs) == 0 {
+		return byID, nil
+	}
+	byEngine := make(map[string]*BusinessRunListState, len(runs))
+	ids, engines := make([]string, 0, len(runs)), make([]string, 0, len(runs))
+	for _, run := range runs {
+		state := &BusinessRunListState{}
+		byID[run.ID], byEngine[run.EngineID()] = state, state
+		ids = append(ids, run.ID)
+		engines = append(engines, run.EngineID())
+	}
+	var headers []runRow
+	if err := r.db.Select("id", "status", "cancel_requested", "updated_at").Where("id IN ?", engines).Find(&headers).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range headers {
+		state := byEngine[row.ID]
+		state.Execution = runFromRow(row)
+		state.Execution.Nodes = map[string]*domain.NodeRun{}
+	}
+	var nodes []runNodeRow
+	if err := r.db.Select("run_id", "node_id", "status", "attempt", "payload").Where("run_id IN ? AND status = ?", engines, "waiting_approval").Find(&nodes).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range nodes {
+		state := byEngine[row.RunID]
+		if state.Execution.Nodes == nil {
+			continue
+		}
+		var node domain.NodeRun
+		if err := json.Unmarshal(row.Payload, &node); err != nil {
+			return nil, err
+		}
+		node.NodeID, node.Status, node.Attempt = row.NodeID, row.Status, row.Attempt
+		state.Execution.Nodes[row.NodeID] = &node
+	}
+	var decisions []domain.BusinessDecision
+	if err := r.db.Select("id", "run_id", "node_id", "attempt", "actor_id", "principal_id", "partial", "action", "created_at").Where("run_id IN ?", ids).Order("created_at").Find(&decisions).Error; err != nil {
+		return nil, err
+	}
+	for _, d := range decisions {
+		state := byID[d.RunID]
+		state.Decisions = append(state.Decisions, d)
+	}
+	return byID, nil
+}
+
+// RequestBusinessCancellation shares the locked task transaction with the audit.
+// Locking the engine row first also serializes with new automatic gate decisions.
+func (r *BusinessWorkflowRepo) RequestBusinessCancellation(run domain.BusinessRun) (domain.Run, bool, error) {
+	runs := RunsRepo{deps: &deps{DB: r.db}}
+	id := run.EngineID()
+	row, err := runs.takeRunForUpdate(r.db, id)
+	if err != nil {
+		return domain.Run{}, false, err
+	}
+	if domain.TerminalRunStatus(row.Status) {
+		return domain.Run{}, false, ErrBusinessRevision
+	}
+	var pending []domain.BusinessDecision
+	if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("run_id = ? AND attempt = ? AND applied = ?", run.ID, run.Attempt, false).Limit(1).Find(&pending).Error; err != nil {
+		return domain.Run{}, false, err
+	}
+	if len(pending) > 0 {
+		return domain.Run{}, false, ErrBusinessRevision
+	}
+	if row.CancelRequested {
+		return domain.Run{}, false, nil
+	}
+	if row.Status == "queued" {
+		cancelled, err := runs.CancelQueuedRun(id)
+		return runFromRow(row), cancelled, err
+	}
+	current, err := runs.RequestRunCancel(id)
+	return current, false, err
 }

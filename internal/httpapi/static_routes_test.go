@@ -12,6 +12,7 @@ import (
 	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
 	"agentflow/internal/tracker"
+	webassets "agentflow/web"
 )
 
 // TestStaticRoutes locks the Studio static-file routing behavior on the gin
@@ -44,6 +45,9 @@ func TestStaticRoutes(t *testing.T) {
 		{"/no-such-file.js", "", 404},
 		{"/no/such/dir/", "", 404},
 	} {
+		if !webassets.WorkspaceIDE && (strings.HasPrefix(tc.path, "/vscode") || strings.HasPrefix(tc.path, "/extensions/")) {
+			tc.wantCode = 404
+		}
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

@@ -39,7 +39,7 @@ function evoHomeRowHTML(row){
   const related=workflows.length===1?`SOP · ${workflows[0].name}`:workflows.length>1?`${workflows.length} 个 SOP`:asset.assetName||asset.assetId||'未知对象';
   const glyph=r?.c?.kind==='user_feedback'?'user':'alert';
   const updated=evoHomeUpdated(row),date=updated?new Date(updated):null;
-  const time=date&&!Number.isNaN(+date)?`<time datetime="${escapeHTML(updated)}" data-tooltip="${escapeHTML(date.toLocaleString())}">${escapeHTML(evoIssueDate(updated))}</time>`:'—';
+  const time=date&&!Number.isNaN(+date)?`<time datetime="${escapeHTML(updated)}" data-tooltip="${escapeHTML(formatTimestamp(date))}">${escapeHTML(evoIssueDate(updated))}</time>`:'—';
   const destination=row.history?`data-evo-proposal="${escapeHTML(p.id)}"`:`data-evo-asset-group="${escapeHTML(key)}"`;
   return `
     <button type="button" class="evo-home-row" ${destination} data-evo-key="${escapeHTML(key)}">

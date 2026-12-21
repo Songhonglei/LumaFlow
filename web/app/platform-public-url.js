@@ -66,7 +66,7 @@ async function loadPlatformPublicURL(host) {
       lines.push(`<small>${lfT('来自部署时的环境变量；在这里保存会覆盖它。', 'From the deployment environment; saving here overrides it.')}</small>`);
     }
     if (view.warning) lines.push(`<small class="bot-record-error">${escapeHTML(view.warning)}</small>`);
-    if (view.updatedBy) lines.push(`<small>${lfT('最后修改', 'Last changed by')}：${escapeHTML(view.updatedBy)}${view.updatedAt ? ` · ${escapeHTML(new Date(view.updatedAt).toLocaleString())}` : ''}</small>`);
+    if (view.updatedBy) lines.push(`<small>${lfT('最后修改', 'Last changed by')}：${escapeHTML(view.updatedBy)}${view.updatedAt ? ` · ${escapeHTML(formatTimestamp(view.updatedAt))}` : ''}</small>`);
     current.innerHTML = lines.join('');
     field.value = view.stored || '';
     field.placeholder = view.envValue || 'https://loopforge.example.com';

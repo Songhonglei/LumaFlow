@@ -340,7 +340,7 @@ function scheduleTraceDiagnostics(traceId){
     ['项目',e.projectId?`${oneLine(project?.name||e.projectId)}${project?.name&&project.name!==e.projectId?`（${e.projectId}）`:''}`:''],
     ['触发方式',e.triggerOrigin?scheduleExecTriggerLabel(e.triggerOrigin):''],
     ['状态',e.status?scheduleExecStatusInfo(e.status).label:''],
-    ['开始时间',started?`${started.toLocaleString()}（${started.toISOString()}）`:''],
+    ['开始时间',started?`${formatTimestamp(started)}（${started.toISOString()}）`:''],
     ['耗时',Number(e.durationMs)>0?scheduleExecDurationLabel(e.durationMs):''],
     ['候选 / 启动',e.jobKind==='trigger'?`${Number(e.pulled)||0} / ${Number(e.dispatched)||0}`:''],
     ['错误',oneLine(e.error).slice(0,1000)],

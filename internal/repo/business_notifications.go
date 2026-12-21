@@ -59,6 +59,12 @@ func enqueueBusinessRunOutcome(tx *gorm.DB, run domain.Run, event domain.RunEven
 		}) {
 			return nil
 		}
+		if node := run.Nodes[event.NodeID]; node != nil && node.Status == "waiting_approval" {
+			automatic, err := reserveOwnerApproval(tx, run, id, attempt, event.NodeID, node.Attempt)
+			if err != nil || automatic {
+				return err
+			}
+		}
 		kind = "approval.waiting"
 	}
 	if err := enqueueBusinessDelivery(tx, run.WorkflowSnapshot.ProjectID, flowID, id, event.NodeID, kind, eventKey, attempt, event.Timestamp); err != nil {
@@ -117,4 +123,43 @@ func (r *BusinessWorkflowRepo) ReadBusinessNotification(projectID string, ownerI
 	}
 	var item domain.BusinessNotification
 	return r.db.Select("id").Where("project_id = ? AND owner_id = ? AND id = ?", projectID, ownerID, id).Take(&item).Error
+}
+
+// Reserve only at a newly reached formal gate. The decision and audit commit
+// with the gate event. The usual recovery loop applies it after commit.
+func reserveOwnerApproval(tx *gorm.DB, execution domain.Run, id string, attempt int, nodeID string, nodeAttempt int) (bool, error) {
+	var run domain.BusinessRun
+	if err := tx.Select("id", "project_id", "owner_id", "release_id", "approval_assignees").Where("id = ? AND attempt = ?", id, attempt).Take(&run).Error; err != nil {
+		return false, err
+	}
+	if run.OwnerID != execution.ExecutionContext.ResponsibleUserID || run.ProjectID != execution.WorkflowSnapshot.ProjectID || run.ReleaseID != execution.WorkflowID {
+		return false, nil
+	}
+	var release domain.BusinessRelease
+	if err := tx.Take(&release, "id = ?", run.ReleaseID).Error; err != nil {
+		return false, err
+	}
+	if release.Number <= 0 {
+		return false, nil
+	}
+	for _, step := range release.ExecutionDefinition().Nodes {
+		if step.ID != nodeID || step.Type != "approval" {
+			continue
+		}
+		if !slices.Contains(step.Reviewers(run), run.OwnerID) {
+			return false, nil
+		}
+		d := domain.BusinessDecision{ID: fmt.Sprintf("%s:%d:%s:%d", id, attempt, nodeID, nodeAttempt), RunID: id, Attempt: attempt, NodeID: nodeID, ActorID: run.OwnerID, Action: "approve", Note: "审批人与发起人相同，系统自动通过"}
+		d.PrincipalID = run.OwnerID
+		if step.ApprovalMode == "all" {
+			d.Partial, d.Applied = true, true
+			d.ID = fmt.Sprintf("%s@%d", d.ID, d.PrincipalID)
+		}
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&d)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return true, result.Error
+		}
+		return !d.Partial, tx.Create(&domain.BusinessAuditEvent{ProjectID: run.ProjectID, Target: id, ActorID: run.OwnerID, Action: "task.approval.auto", Detail: d.ID + " · " + d.Note}).Error
+	}
+	return false, nil
 }

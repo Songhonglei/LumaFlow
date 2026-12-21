@@ -1,13 +1,13 @@
 # Luma Flow Python SDK
 
-`lumaflow-sdk 0.3.0` 面向 Luma Flow v0.3.0，提供 Python 客户端与 `lumaflow` CLI。导入名是 `lumaflow`。需要 Python 3.11 或更新版本，运行时仅使用 Python 标准库。先按[自托管指南](lumaflow-self-host.md)启动 Luma Flow。SDK 调用 [`/api/work/v1`](lumaflow-openapi.yaml) 及 Webhook。
+`lumaflow-sdk 0.4.0` 面向 Luma Flow v0.4.0，提供 Python 客户端与 `lumaflow` CLI。导入名是 `lumaflow`。需要 Python 3.11 或更新版本，运行时仅使用 Python 标准库。先按[自托管指南](lumaflow-self-host.md)启动 Luma Flow。SDK 调用 [`/api/work/v1`](lumaflow-openapi.yaml) 及 Webhook。
 
 ## 安装与调用
 
-从 PyPI 安装 SDK 和 CLI。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.3.0/)
+从 PyPI 安装 SDK 和 CLI。 [PyPI 发行包](https://pypi.org/project/lumaflow-sdk/0.4.0/)
 
 ```sh
-python3 -m pip install --upgrade lumaflow-sdk==0.3.0
+python3 -m pip install --upgrade lumaflow-sdk==0.4.0
 lumaflow --version
 ```
 
@@ -25,9 +25,22 @@ lumaflow --version
 | `get_evidence(run_id, artifact_id, attempt=...)` | 按产物编号和运行次数读取 JSON 结果。 |
 | `trigger_webhook(url, token, inputs, idempotency_key=...)` | 用触发器的完整地址和专用密钥发起任务，返回任务编号。 |
 
+v0.4.0中的 SDK 可用 `trigger_webhook(..., documents=True)` 发送 PDF 或 DOCX 原件，自动带上 `X-LumaFlow-Documents: 1`。原件合计最多 5 MiB，整个请求最多 8 MiB。
+
 收到任务编号即表示服务已受理。流程可能还在排队、运行或等待人工审批。Webhook 固定使用创建时选定的流程版本。发起后用拥有任务访问权限的个人 Token 查结果。 [Webhook 配置指南](lumaflow-webhooks.md)
 
 同一事件的重试沿用相同的输入和提交编号。编号用 1–100 个可打印 ASCII 字符，去掉首尾空格。输入变更后复用编号会返回 409。SDK 由调用方决定何时重试，默认网络超时为 30 秒。遇到 `TransportError` 时，服务端可能已受理。先用「我发起的」或 `lumaflow run list` 核对最近的单据。若仍无法确认，用原编号、输入和附件重试一次。可用 `APIError.status_code` 判断服务端拒绝原因。响应结构异常会抛出 `ProtocolError`。
+
+## v0.4 审批接口
+
+安装 `lumaflow-sdk 0.4.0` 后，可使用个人 Token 调用 `batch_decide` 和 `remind`。从待办响应的 `reviewItems` 取节点和轮次，每批同一空间最多 50 项。确认返回的每一项，`voted` 只表示本人的会签意见已记录。CLI 会识别已记录的代理票与会签意见。代理授权只能由成员在工作台设置，Agent Token 仍按原范围使用单笔审批。
+
+```python
+items = client.batch_decide(space_id, selected_review_items, action="approve", note="已核对")
+for item in items:
+    print(item["runId"], item["status"], item.get("error", ""))
+client.remind(run_id, node_id="review", attempt=1, node_attempt=1)
+```
 
 ## 发布
 
@@ -37,7 +50,7 @@ lumaflow --version
 
 ## CLI 与 Agent
 
-Luma Flow v0.3.0 的 `lumaflow-sdk 0.3.0` 提供 `lumaflow` 命令。可从同一候选提交构建安装包，也可直接从源码安装。操作端需要 Python 3.11 或更新版本。准备 [Agent 授权](lumaflow-operations.md#agent-授权)，将部署地址配置为 `LUMAFLOW_URL`，将使用的 Token 注入 `LUMAFLOW_TOKEN`。
+Luma Flow v0.4.0 的 `lumaflow-sdk 0.4.0` 提供 `lumaflow` 命令。操作端需要 Python 3.11 或更新版本。准备 [Agent 授权](lumaflow-operations.md#agent-授权)，将部署地址配置为 `LUMAFLOW_URL`，将使用的 Token 注入 `LUMAFLOW_TOKEN`。
 
 ```bash
 python3 -m pip install ./sdk/python
