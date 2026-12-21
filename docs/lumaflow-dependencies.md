@@ -16,6 +16,8 @@
 
 ## 代码和许可
 
+升级执行底座前，查看 [LoopForge 依赖与升级](loopforge-dependencies.md)，核对业务版使用的服务、已隔离的模块和必须保留的本地改动。
+
 | 范围 | 仍在使用的组件 |
 | --- | --- |
 | 执行平台 | 基于 Tencent LoopForge v0.4.3。引擎、运行状态、版本、产物、Runner 和 Studio 由底座提供。业务版独立启动工作台、业务通知和执行服务，保留共享资源管理。工单同步、合并请求同步、研发助手和研发调度仅在通用模式启动。保留 MIT 署名。 [上游基线](https://github.com/Tencent/LoopForge/tree/v0.4.3) |
