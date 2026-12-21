@@ -27,7 +27,7 @@ test("new replies show model, elapsed time and token totals", () => {
   assert.deepEqual(
     info.rows.map((r) => [r.label, r.value]),
     [
-      ["时间", "2026-10-31 04:04"],
+      ["时间", "2026/10/31 04:04:12"],
       ["Agent", "主 Bot"],
       ["编码工具", "CodeBuddy"],
       ["模型", "claude-opus-4-5"],
@@ -52,7 +52,7 @@ test("legacy replies fall back to 「未上报」 without token details", () => 
     createdAt: "2026-10-31T03:52:48",
     speakerName: "前端顾问",
   });
-  assert.equal(row(info, "time").value, "2026-10-31 03:52");
+  assert.equal(row(info, "time").value, "2026/10/31 03:52:48");
   assert.equal(row(info, "agent").value, "前端顾问");
   assert.equal(row(info, "tool").value, NOT_REPORTED);
   assert.equal(row(info, "model").value, NOT_REPORTED);
@@ -117,18 +117,18 @@ test("every message has a send time; legacy questions use their reply's start", 
     { role: "assistant", createdAt: "2026-11-01T12:31:00" },
     { role: "user", content: "未回复" },
   ];
-  assert.equal(fullTime(messageSentAt(messages, 0)), "2026-11-01 12:24");
-  assert.equal(fullTime(messageSentAt(messages, 1)), "2026-11-01 12:25");
-  assert.equal(fullTime(messageSentAt(messages, 2)), "2026-11-01 12:30");
+  assert.equal(fullTime(messageSentAt(messages, 0)), "2026/11/01 12:24:51");
+  assert.equal(fullTime(messageSentAt(messages, 1)), "2026/11/01 12:25:36");
+  assert.equal(fullTime(messageSentAt(messages, 2)), "2026/11/01 12:30:00");
   assert.equal(messageSentAt(messages, 4), null);
   assert.equal(messageSentAt(messages, 9), null);
   assert.equal(messageSentAt([{ role: "assistant", createdAt: "0001-01-01T00:00:00Z" }], 0), null);
 });
 
-test("time labels add the date only when it is not today", () => {
+test("time labels retain the full date and seconds across day and year boundaries", () => {
   const now = new Date(2026, 10, 1, 18, 0);
-  assert.equal(messageTimeLabel(new Date(2026, 10, 1, 9, 5), now), "09:05");
-  assert.equal(messageTimeLabel(new Date(2026, 9, 31, 23, 59), now), "10-31 23:59");
-  assert.equal(messageTimeLabel(new Date(2025, 11, 1, 8, 0), now), "2025-12-01 08:00");
+  assert.equal(messageTimeLabel(new Date(2026, 10, 1, 9, 5), now), "2026/11/01 09:05:00");
+  assert.equal(messageTimeLabel(new Date(2026, 9, 31, 23, 59), now), "2026/10/31 23:59:00");
+  assert.equal(messageTimeLabel(new Date(2025, 11, 1, 8, 0), now), "2025/12/01 08:00:00");
   assert.equal(messageTimeLabel(null, now), "");
 });

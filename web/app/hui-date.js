@@ -158,11 +158,12 @@
     }
     function sync() {
       const current = read();
-      value.textContent = current || PLACEHOLDER;
+      const display = current.replace(/-/g, '/');
+      value.textContent = display || PLACEHOLDER;
       value.classList.toggle('is-placeholder', !current);
       trigger.disabled = !!input.disabled || !!input.readOnly;
       trigger.hidden = !!input.hidden || input.style?.display === 'none';
-      trigger.setAttribute('aria-label', label() + (current ? '：' + current : ''));
+      trigger.setAttribute('aria-label', label() + (current ? '：' + display : ''));
       if (open && trigger.disabled) close(false);
       else if (open) render();
     }
@@ -171,7 +172,7 @@
       const now = today();
       const y = view.getFullYear();
       const m = view.getMonth();
-      title.textContent = y + ' 年 ' + (m + 1) + ' 月';
+      title.textContent = y + '/' + pad(m + 1);
       const { min, max } = bounds();
       prev.disabled = !!min && new Date(y, m, 0) < min;
       next.disabled = !!max && new Date(y, m + 1, 1) > max;

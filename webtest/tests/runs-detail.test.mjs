@@ -319,7 +319,8 @@ test('run detail topology shows each stage time window beside its stage label', 
     assert.match(label.querySelector('.graph-stage-name').textContent, /^\u9636\u6bb5 \d/);
     const starts = ids.map((id) => new Date(nodes[id].startedAt).getTime());
     const ends = ids.map((id) => new Date(nodes[id].finishedAt).getTime());
-    const expected = `${new Date(Math.min(...starts)).toLocaleTimeString()} \u2192 ${new Date(Math.max(...ends)).toLocaleTimeString()}`;
+    const clock = (date) => [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    const expected = `${clock(new Date(Math.min(...starts)))} \u2192 ${clock(new Date(Math.max(...ends)))}`;
     assert.equal(label.querySelector('.graph-stage-time').textContent, expected,
       'stage label should show the stage start and finish time');
   });

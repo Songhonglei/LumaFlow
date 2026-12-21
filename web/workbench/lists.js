@@ -57,7 +57,7 @@ export function listForm(view, filters, {flows = [], actions = {}, spaces = [], 
   const pending = ["inbox","home-todo"].includes(view);
   const personal = view.startsWith("home-");
   const statuses = Object.entries(statusLabels).filter(([key]) => pending ? ["waiting","needs_input"].includes(key) :
-    !["pending","skipped","disabled","waiting_approval"].includes(key));
+    !["pending","skipped","disabled","waiting_approval","reminder"].includes(key));
   if (personal) {
     quick = picker("flowId","流程",flows,filters.flowId,"全部流程",inControl) +
       picker("status","状态",statuses,filters.status,"全部状态",inControl) + dateFields(filters);

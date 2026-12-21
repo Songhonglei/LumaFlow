@@ -71,7 +71,7 @@ function obsWeekLabel(key){
   if(!monday)return String(key||'');
   const sunday=new Date(monday);
   sunday.setUTCDate(monday.getUTCDate()+6);
-  const fmt=x=>`${x.getUTCMonth()+1}/${x.getUTCDate()}`;
+  const fmt=x=>x.toISOString().slice(0,10).replaceAll("-","/");
   return `${fmt(monday)}–${fmt(sunday)}`;
 }
 function obsDefaultPeriodKey(grain){
@@ -95,8 +95,8 @@ function obsPeriodRange(key,grain){
   if(grain==='month'&&/^\d{4}-\d{2}$/.test(key)){
     const y=Number(key.slice(0,4)),m=Number(key.slice(5,7));
     const from=new Date(Date.UTC(y,m-1,1));
-    const month=from.toLocaleDateString('en-US',{timeZone:'UTC',month:'short',year:'numeric'});
-    return {from,to:new Date(Date.UTC(y,m,1)),label:lfT(`${y}年${m}月`,month),shortLabel:lfT(`${m}月`,month)};
+    const month=key.replace('-','/');
+    return {from,to:new Date(Date.UTC(y,m,1)),label:month,shortLabel:month};
   }
   if(grain==='week'){
     const monday=obsWeekMonday(key);
@@ -109,7 +109,8 @@ function obsPeriodRange(key,grain){
     const from=new Date(key+'T00:00:00Z');
     const to=new Date(from);
     to.setUTCDate(from.getUTCDate()+1);
-    return {from,to,label:key,shortLabel:`${Number(key.slice(5,7))}/${Number(key.slice(8,10))}`};
+    const label=key.replaceAll('-','/');
+    return {from,to,label,shortLabel:label};
   }
   return null;
 }
@@ -1514,7 +1515,7 @@ function obsReportScope(){
   const dim=obsScope()==='project'?'项目':'个人';
   const who=obsScope()==='project'?(project?.name||project?.id||'当前项目'):(state.obsUserFilter?obsUserName(state.obsUserFilter):'全部成员');
   const source=(state.obsSourceFilter?obsSourceLabel(state.obsSourceFilter):'全部需求来源')+' · '+({internal:'平台内执行',external:'外部工作流'}[state.obsOriginFilter]||'全部执行');
-  return {project:project?.name||project?.id||'全部项目', dim, who, source, at:new Date().toLocaleString()};
+  return {project:project?.name||project?.id||'全部项目', dim, who, source, at:formatTimestamp(Date.now())};
 }
 function obsReportTable(title,headers,rows){
   if(!rows)return `<section class="block"><h2>${title}</h2><p class="empty">暂无数据</p></section>`;
@@ -1634,7 +1635,7 @@ async function openObsSources(){
     try{
       const items=await api('/api/insights/v1/sources?projectId='+encodeURIComponent(project.id),{silent:true});
       if(!dialog.isConnected)return;
-      dialog.querySelector('[data-sources]').innerHTML=items.length?items.map(s=>`<div class="obs-source-row obs-source-item">${obsIcon('key')}<span><b>${escapeHTML(s.name)}</b><code>${escapeHTML(s.tokenPrefix)}</code><em>${s.revokedAt?'已撤销':new Date(s.expiresAt)<=new Date()?'已过期':'有效至 '+new Date(s.expiresAt).toLocaleDateString()}</em></span>${s.revokedAt?'':`<button type="button" class="obs-icon-btn" data-revoke="${escapeHTML(s.id)}" title="撤销" aria-label="撤销 ${escapeHTML(s.name)}">${obsIcon('trash')}</button>`}</div>`).join(''):'<p class="muted">尚无外部数据源</p>';
+      dialog.querySelector('[data-sources]').innerHTML=items.length?items.map(s=>`<div class="obs-source-row obs-source-item">${obsIcon('key')}<span><b>${escapeHTML(s.name)}</b><code>${escapeHTML(s.tokenPrefix)}</code><em>${s.revokedAt?'已撤销':new Date(s.expiresAt)<=new Date()?'已过期':'有效至 '+formatTimestamp(s.expiresAt,'date')}</em></span>${s.revokedAt?'':`<button type="button" class="obs-icon-btn" data-revoke="${escapeHTML(s.id)}" title="撤销" aria-label="撤销 ${escapeHTML(s.name)}">${obsIcon('trash')}</button>`}</div>`).join(''):'<p class="muted">尚无外部数据源</p>';
       obsHydrateIcons(dialog.querySelector('[data-sources]'));
       dialog.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/insights/v1/sources/'+encodeURIComponent(b.dataset.revoke),{method:'DELETE'});await refresh()}catch(e){toast(e.message);b.disabled=false}});
     }catch(e){dialog.querySelector('[data-sources]').textContent=e.message}

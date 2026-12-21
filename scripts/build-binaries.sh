@@ -66,5 +66,8 @@ if [[ $mode != platform ]]; then
 fi
 if [[ $mode != helpers ]]; then
   printf '\nBuilding agentflow for the platform…\n'
+  if [[ "${LUMAFLOW_BUILD:-0}" == 1 ]]; then
+    flags+=(-tags=lumaflow)
+  fi
   build '' ./cmd/agentflow
 fi

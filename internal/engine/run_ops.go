@@ -54,9 +54,7 @@ func (e *Engine) Cancel(runID string) error {
 		return err
 	}
 	if cancelled {
-		e.publish(runID)
-		e.PromoteQueuedRunsAsync()
-		return nil
+		return e.SettleCancellation(domain.Run{ID: runID}, true)
 	}
 	r, ok := e.repo.RunState(runID)
 	if !ok {
@@ -72,6 +70,19 @@ func (e *Engine) Cancel(runID string) error {
 	r, err = e.repo.RequestRunCancel(runID)
 	if err != nil {
 		return err
+	}
+	return e.SettleCancellation(r, false)
+}
+
+// SettleCancellation runs only after the durable control flag (or queued
+// cancellation) commits, so worker callbacks never borrow a second connection
+// while holding the business task lock.
+func (e *Engine) SettleCancellation(r domain.Run, queued bool) error {
+	runID := r.ID
+	if queued {
+		e.publish(runID)
+		e.PromoteQueuedRunsAsync()
+		return nil
 	}
 	full, _ := e.repo.RunState(runID)
 	for _, childID := range childRunIDs(full) {
@@ -99,7 +110,7 @@ func (e *Engine) Cancel(runID string) error {
 	if r.OwnerInstanceID != "" && r.LeaseUntil.After(time.Now().UTC()) && !e.ownsRun(r) {
 		return nil
 	}
-	r, err = e.acquireLease(r)
+	r, err := e.acquireLease(r)
 	if err != nil {
 		return nil
 	}
@@ -143,6 +154,16 @@ func (e *Engine) Pause(runID string) error {
 }
 
 func (e *Engine) Approve(runID, nodeID, humanContext string, expected ...NodeExpectation) error {
+	return e.approveGate(runID, nodeID, humanContext, false, expected...)
+}
+
+// ApproveBusinessOwner records a previously reserved automatic business
+// decision without presenting it as a manual signature in the evidence.
+func (e *Engine) ApproveBusinessOwner(runID, nodeID, note string, expected NodeExpectation) error {
+	return e.approveGate(runID, nodeID, note, true, expected)
+}
+
+func (e *Engine) approveGate(runID, nodeID, humanContext string, automatic bool, expected ...NodeExpectation) error {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
 	r, ok := e.repo.RunState(runID)
@@ -171,14 +192,22 @@ func (e *Engine) Approve(runID, nodeID, humanContext string, expected ...NodeExp
 	}
 	n.Status = "succeeded"
 	n.FinishedAt = time.Now().UTC()
-	note := recordHumanContext(&r, nodeID, "人工批准继续", humanContext)
+	label, message := "人工批准继续", "人工门禁已通过"
 	decision := "# Approval\n\nApproved by a human gate.\n"
+	if automatic {
+		if !r.WorkflowSnapshot.Business || r.WorkflowSnapshot.Version < 1 {
+			return fmt.Errorf("automatic approval requires a published business workflow")
+		}
+		label, message = "系统自动批准", "审批人与发起人相同，系统自动通过"
+		decision = "# Approval\n\nAutomatically approved because the submitter is the assigned reviewer.\n"
+	}
+	note := recordHumanContext(&r, nodeID, label, humanContext)
 	if note != "" {
 		decision += "\n" + note + "\n"
 	}
 	appendArtifact(&r, nodeID, n.Attempt, "decision", "decision.md", "text/markdown", []byte(decision))
-	e.event(&r, nodeID, "gate.approved", "人工门禁已通过")
-	appendControlTelemetry(&r, nodeID, "gate.approved", "人工门禁已通过")
+	e.event(&r, nodeID, "gate.approved", message)
+	appendControlTelemetry(&r, nodeID, "gate.approved", message)
 	r.Status = "running"
 	return e.persistControlDecision(runID, r, expected...)
 }

@@ -63,6 +63,22 @@ func TestBusinessMonitorDetectsAndRecoversWithoutDuplicateDeliveries(t *testing.
 	if err != nil || len(records) != 4 {
 		t.Fatalf("wanted one delivery per alert, got %d: %v", len(records), err)
 	}
+	for i, frozen := range []bool{true, false} {
+		if err := store.GovernBusinessSpace("ops", domain.BusinessAuditEvent{Target: "ops", Action: "space.state"}, func(p *domain.Project) error { p.BusinessFrozen = frozen; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.ScanBusinessMonitor(now.Add(time.Duration(10+i*5) * time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		open, err := store.BusinessMonitorAlerts(BusinessMonitorQuery{SpaceID: "ops"})
+		if err != nil || len(open) != 4 {
+			t.Fatalf("frozen=%t alerts=%v err=%v", frozen, open, err)
+		}
+		messages, err := store.BusinessDeliveries("ops", sub.ID)
+		if err != nil || len(messages) != 4 {
+			t.Fatalf("false recovery on freeze: %+v %v", messages, err)
+		}
+	}
 	for _, run := range []domain.Run{stalled, waiting, delayed} {
 		run.Status = "succeeded"
 		for _, node := range run.Nodes {
@@ -75,7 +91,7 @@ func TestBusinessMonitorDetectsAndRecoversWithoutDuplicateDeliveries(t *testing.
 	if err := store.ApplyBusinessDecision("delayed:1:review:1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ScanBusinessMonitor(now.Add(10 * time.Minute)); err != nil {
+	if err := store.ScanBusinessMonitor(now.Add(20 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	recovered, err := store.BusinessMonitorAlerts(BusinessMonitorQuery{Status: "resolved", SpaceID: "ops"})

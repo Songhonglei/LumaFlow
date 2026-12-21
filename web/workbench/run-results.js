@@ -1,4 +1,5 @@
 import { button, e, empty, status } from "./components.js";
+import { dateLabel } from "./date-time.js";
 import { rowsFor } from "./editor.js";
 
 const labels = {
@@ -9,15 +10,17 @@ const labels = {
 };
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const isScalar = value => value === null || typeof value !== "object";
-const fieldName = (key, names) => names.get(key) ?? (Object.hasOwn(labels,key) ? labels[key] : key);
+const fieldName = (key, names) => names.get(key)?.label ?? (Object.hasOwn(labels,key) ? labels[key] : key);
 const scalar = value => value === true ? "是" : value === false ? "否" : (value ?? "—");
+
+const fieldValue = (key,value,names) => names.get(key)?.type==="date" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? dateLabel(value) : value;
 
 function rowsTable(rows, keys, names, title) {
   return `<div class="list result-table" role="region" tabindex="0" aria-label="${e(title)}"><table>
     <thead><tr>${keys.map(key => `<th scope="col">${e(fieldName(key,names))}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(row => `<tr>${keys.map((key,index) => {
       const tag = index === 0 ? "th" : "td";
-      const value = Object.hasOwn(row,key) ? row[key] : null;
+      const value = Object.hasOwn(row,key) ? fieldValue(key,row[key],names) : null;
       return `<${tag} ${index === 0 ? 'scope="row"' : ""} data-label="${e(fieldName(key,names))}">${e(scalar(value))}</${tag}>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
@@ -39,14 +42,14 @@ function formatValue(value, names, title = "结果明细") {
     return (text ? `<p class="result-text">${e(text)}</p>` : "") +
       (rest.length ? `<dl class="result-fields">${rest.map(([key,item]) => {
         const label = fieldName(key,names);
-        return `<dt>${e(label)}</dt><dd>${formatValue(item,names,label)}</dd>`;
+        return `<dt>${e(label)}</dt><dd>${formatValue(fieldValue(key,item,names),names,label)}</dd>`;
       }).join("")}</dl>` : "");
   }
   return `<p class="result-text">${e(scalar(value))}</p>`;
 }
 
 function formatResult(value, fields) {
-  const names = new Map(fields.map(field => [field.key,field.label]));
+  const names = new Map(fields.map(field => [field.key,field]));
   // Recognize the built-in balance check while preserving other connector schemas.
   if (isRecord(value) && /^示例规则 BS-NEGATIVE-1$/.test(value.rule) &&
       Number.isInteger(value.checked) && Number.isInteger(value.count) && Array.isArray(value.exceptions)) {

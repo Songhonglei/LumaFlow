@@ -2,6 +2,10 @@
 
 ## Luma Flow
 
+- **[v0.4.0](docs/releases/v0.4.0.md).** Batch decisions, per-space delegation, reminders, all/any gates and dynamic reviewers. Requires [migration 055](migrations/055_lumaflow_approvals.sql) after 054. [Approval guide](docs/lumaflow-approvals.md)
+  Published workflows automatically approve newly reached gates assigned to the submitter. Decisions and audits record the reason. Draft trials remain manual. Upgrades require [migration 054](migrations/054_lumaflow_dispatch.sql) after 052 and 053. Includes restart recovery, task query, alert handling, trial retry and SDK document fixes. Luma builds omit the upstream browser IDE.
+- **v0.3.0.** Notifications, reusable subflows, monitoring, scoped Agent access and the Python CLI. [Release notes](docs/releases/v0.3.0.md)
+
 - **v0.2.0-alpha.1 source.** Version-bound business Webhooks, scoped keys, idempotent delivery, and a published input contract. The workbench includes an updated task menu and trigger setup. [Webhook guide](docs/lumaflow-webhooks.md)
 - **v0.1.5 candidate.** Source-built self-hosting, two built-in templates, and automation for first use and restart recovery. [Self-hosting](docs/lumaflow-self-host.md)
 - **V0.1.** First public source snapshot with versioned business flows, workbenches, task evidence, resource sharing, and the business API. [V0.1](https://github.com/Songhonglei/LumaFlow/releases/tag/V0.1)

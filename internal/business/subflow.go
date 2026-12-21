@@ -111,7 +111,7 @@ func (c Catalog) expandedWorkflow(flow domain.BusinessFlow, wf domain.WorkflowDe
 			if i >= len(child.Nodes) || child.Nodes[i].ID != def.ID {
 				return wf, fmt.Errorf("节点「%s」引用的子流程快照不完整", node.Name)
 			}
-			if def.Type == "approval" && !c.CanApprove(def.Assignee) {
+			if def.Type == "approval" && !c.validReviewers(def) {
 				return wf, fmt.Errorf("节点「%s」的审批人已不可用，请重新发布子流程", node.Name)
 			}
 			step, err := scopedSubflowStep(&wf, child, node, child.Nodes[i], names, entry)

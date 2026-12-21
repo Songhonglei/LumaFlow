@@ -76,6 +76,30 @@ class TestClient(unittest.TestCase):
         self.assertEqual(self.calls[1][1], "/platform/api/work/v1/runs/run")
         self.assertEqual(self.calls[2][1], "/platform/api/work/v1/runs/run/evidence/artifact?attempt=2")
 
+    def test_batch_decisions_and_reminders(self):
+        gate = {"runId": "abc", "nodeId": "verify", "attempt": 1, "nodeAttempt": 2}
+        self.payload = {"items": [{"status": "voted"}, {"status": "failed"}]}
+        items = self.client.batch_decide("fin", [gate, {**gate,"runId":"other"}], action="approve")
+        self.assertEqual(items, self.payload["items"])
+        self.assertTrue(self.calls[0][1].endswith("/spaces/fin/decisions"))
+        self.assertEqual(self.calls[0][3]["items"][0], gate)
+        self.payload = {"notified": 2}
+        self.assertEqual(self.client.remind("abc", node_id="verify", attempt=1,node_attempt=2), self.payload)
+        self.assertTrue(self.calls[1][1].endswith("/runs/abc/remind"))
+        with self.assertRaises(ValueError):
+            self.client.batch_decide("fin", [gate], action="return")
+        with self.assertRaises(ValueError):
+            self.client.batch_decide("fin", [gate] * 51, action="approve")
+
+    def test_webhook_documents_opt_in(self):
+        self.status, self.payload = 202, {"id": "doc"}
+        url = self.base + "/api/work/v1/webhooks/doc"
+        trigger_webhook(url, "fixture", {}, idempotency_key="doc-1", documents=True)
+        headers = {key.lower(): val for key, val in self.calls[0][2].items()}
+        self.assertEqual(headers["x-lumaflow-documents"], "1")
+        trigger_webhook(url, "fixture", {"doc": {"name": "a.pdf", "base64": "YQ=="}}, idempotency_key="doc-2")
+        self.assertEqual({k.lower(): v for k, v in self.calls[1][2].items()}["x-lumaflow-documents"], "1")
+
     def test_webhook_uses_its_own_key_and_only_sends_input(self):
         self.status, self.payload = 202, {"id": "from-webhook"}
         delivery_url = self.base + "/api/work/v1/webhooks/example"

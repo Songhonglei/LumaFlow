@@ -450,7 +450,7 @@ func (r *BusinessMonitorRepo) evaluateMonitorNode(candidate monitorCandidate, ru
 		return nil
 	}
 	var run domain.BusinessRun
-	if err := r.DB.Select("release_id", "approval_assignees").Take(&run, "id = ?", item.RunID).Error; err != nil {
+	if err := r.DB.Select("id", "attempt", "release_id", "approval_assignees").Take(&run, "id = ?", item.RunID).Error; err != nil {
 		return err
 	}
 	var release domain.BusinessRelease
@@ -466,10 +466,15 @@ func (r *BusinessMonitorRepo) evaluateMonitorNode(candidate monitorCandidate, ru
 			if entry.Type != "approval" {
 				return nil
 			}
-			item.AssigneeID = entry.Assignee
-			if assigned := run.ApprovalAssignees[entry.ID]; assigned > 0 {
-				item.AssigneeID = assigned
+			var decisions []domain.BusinessDecision
+			if err := r.DB.Where("run_id=? AND node_id=? AND attempt=?", item.RunID, item.NodeID, item.RunAttempt).Find(&decisions).Error; err != nil {
+				return err
 			}
+			pending := run.PendingReviewers(entry, item.NodeAttempt, decisions)
+			if len(pending) == 0 {
+				return nil
+			}
+			item.AssigneeID = pending[0]
 			var handoff domain.BusinessAuditEvent
 			err := r.DB.Where("target = ? AND action = ? AND detail LIKE ?", item.RunID, "task.assignment", item.NodeID+"：%").
 				Order("id DESC").Take(&handoff).Error
@@ -479,14 +484,7 @@ func (r *BusinessMonitorRepo) evaluateMonitorNode(candidate monitorCandidate, ru
 			if handoff.CreatedAt.After(item.ObservedSince) {
 				item.ObservedSince = handoff.CreatedAt
 			}
-			var reserved int64
-			decisionID := fmt.Sprintf("%s:%d:%s:%d", item.RunID, item.RunAttempt, item.NodeID, item.NodeAttempt)
-			if err := r.DB.Model(&domain.BusinessDecision{}).Where("id = ?", decisionID).Count(&reserved).Error; err != nil {
-				return err
-			}
-			if reserved > 0 {
-				return nil
-			}
+
 		}
 		break
 	}
@@ -591,6 +589,19 @@ func (r *BusinessMonitorRepo) observeMonitorAlert(item domain.BusinessMonitorAle
 	var old domain.BusinessMonitorAlert
 	err := r.DB.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&old, "id = ?", item.ID).Error
 	if err == nil {
+		if old.Status == "resolved" {
+			// Re-observing the same incident after a rule or workspace change
+			// must not leave an active problem marked as recovered.
+			if err := r.DB.Model(&old).Updates(map[string]any{"status": "open", "opened_at": now, "seen_at": now, "recovered_at": nil, "snoozed_until": nil, "assignee_id": item.AssigneeID}).Error; err != nil {
+				return err
+			}
+			if item.Kind == domain.MonitorApprovalOverdue {
+				if err := enqueueMonitorDelivery(r.DB, item, "approval.overdue", now); err != nil {
+					return err
+				}
+			}
+			return enqueueMonitorDelivery(r.DB, item, "monitor.opened", now)
+		}
 		if old.SnoozedUntil != nil && !old.SnoozedUntil.After(now) && old.Status != "resolved" && old.Status != "closed" {
 			if err := enqueueMonitorDelivery(r.DB, item, "monitor.opened", now); err != nil {
 				return err
@@ -618,6 +629,8 @@ func (r *BusinessMonitorRepo) recoverMonitorAlerts(now time.Time, idle bool) err
 	for {
 		rows := []domain.BusinessMonitorAlert{}
 		q := r.DB.Clauses(clause.Locking{Strength: "UPDATE"}).Where("status IN ? AND seen_at < ?", []string{"open", "acknowledged"}, now)
+		// Frozen/archived workspaces were excluded from observation.
+		q = q.Where("project_id IN (?)", r.DB.Table("projects AS workspace").Select("workspace.id").Where(activeBusinessWorkspace(r.DB)))
 		if !idle {
 			q = q.Where("kind <> ?", domain.MonitorIdle)
 		}

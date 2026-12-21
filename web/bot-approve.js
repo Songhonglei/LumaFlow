@@ -9,7 +9,7 @@
  async function request(path,method,body){const response=await fetch(path,{method:method||'GET',headers:method?{'Content-Type':'application/json'}:{},body:method?JSON.stringify(body||{}):undefined,credentials:'same-origin',cache:'no-store'});const data=await response.json().catch(()=>({}));if(!response.ok&&!data.draft)throw new Error(data.error||'请求未完成');return response.ok?data:Object.assign(data.draft,{notice:data.error});}
  function failure(error){content.innerHTML=`<p class="error">${escape(error.message)}</p><p>请回到聊天中重新发起请求。</p>`;}
  const labels={pending:'等待确认',executing:'执行中',executed:'已执行',failed:'部分或全部未完成',needs_review:'执行中断，待核对',expired:'已过期',cancelled:'已取消'};
- function meta(d){const rows=[['机器人',d.botName],['项目',d.projectName],['状态',labels[d.status]||d.status],['有效期至',d.status==='pending'?new Date(d.expiresAt).toLocaleString():'']].filter(([,v])=>v);return `<dl>${rows.map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`;}
+ function meta(d){const rows=[['机器人',d.botName],['项目',d.projectName],['状态',labels[d.status]||d.status],['有效期至',d.status==='pending'?formatTimestamp(d.expiresAt):'']].filter(([,v])=>v);return `<dl>${rows.map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>`;}
  function render(d){
   const ops=`<ol>${(d.operations||[]).map(o=>`<li>${escape(String(o).replace(/^\d+\.\s*/,''))}</li>`).join('')}</ol>`;
   const results=d.results?.length?`<p>执行结果</p><ol>${d.results.map(r=>`<li class="${/^已(完成|启动)/.test(r)?'ok':'error'}">${escape(r)}</li>`).join('')}</ol>`:'';

@@ -87,14 +87,14 @@ func (h *businessWorkflowHandlers) testFlow(c *gin.Context) {
 	flow.Version = 0
 	var invalid error
 	allowed := h.flowAccess(c)
-	release, err := h.repo.SaveBusinessTrial(flow, allowed, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
+	release, err := h.repo.CompileBusinessTrial(flow, allowed, func(resources *repo.BusinessWorkflowRepo, flow domain.BusinessFlow) (domain.WorkflowDefinition, error) {
 		compiler, err := h.compiler(p, resources, flow, allowed)
 		if err != nil {
 			return domain.WorkflowDefinition{}, err
 		}
 		wf, err := compiler.Compile(flow)
 		invalid = err
-		wf.ID = "bt-" + uuid.NewString()
+		wf.ID = "bt-" + workHash(fmt.Sprintf("%s/%d/%d/%s", flow.ID, flow.Revision, workActor(c).ID, strings.TrimSpace(c.GetHeader("Idempotency-Key"))))[:40]
 		return wf, err
 	})
 	if invalid != nil {
@@ -140,11 +140,16 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID strin
 	if token, ok := workAgentCredential(c); ok {
 		audit = []domain.BusinessAuditEvent{{ActorID: ownerID, ProjectID: release.ProjectID, Action: "task.submit", Detail: "Agent · " + token.ID}}
 	}
-	run, err := h.repo.ReserveBusinessRun(domain.BusinessRun{
+	run := domain.BusinessRun{
 		ID: uuid.NewString(), ProjectID: release.ProjectID, AppID: appID, WebhookID: webhookID, ReleaseID: release.ID, OwnerID: ownerID,
 		RequestKey:  workHash(keyScope + requestKey),
 		RequestHash: workHash(release.ID + ":" + string(data)), Attempt: 1, Input: values, Documents: documents,
-	}, release.ExecutionDefinition(), webhookKeyRevision, audit...)
+	}
+	if release.Number == 0 {
+		run, err = h.repo.ReserveBusinessTrial(run, release, h.flowAccess(c))
+	} else {
+		run, err = h.repo.ReserveBusinessRun(run, release.ExecutionDefinition(), webhookKeyRevision, audit...)
+	}
 	if err != nil {
 		workError(c, err)
 		return domain.BusinessRun{}, false
@@ -158,43 +163,60 @@ func (h *businessWorkflowHandlers) acceptBusinessRun(c *gin.Context, appID strin
 }
 
 func (h *businessWorkflowHandlers) launchBusinessRun(id string, allowRetry bool) (domain.BusinessRun, error) {
-	candidate, err := h.repo.BusinessRun(id)
+	run, err := h.repo.BusinessRun(id)
 	if err != nil {
-		return candidate, err
+		return run, err
 	}
-	ownerEnabled := h.repo.BusinessAccountEnabled(candidate.OwnerID)
-	return h.repo.WithBusinessRun(id, func(run *domain.BusinessRun) error {
-		if _, exists := h.repo.RunState(run.EngineID()); exists || (run.LaunchError != "" && !allowRetry) {
-			return nil
+	if run.LaunchError != "" && !allowRetry {
+		return run, nil
+	}
+	deadline, err := h.repo.ClaimBusinessLaunch(run, time.Now(), allowRetry)
+	if err != nil {
+		return run, err
+	}
+	if deadline == 0 {
+		return h.repo.BusinessRun(id)
+	}
+	message, dispatchErr := h.dispatchBusinessRun(run)
+	saved, err := h.repo.WithBusinessRun(id, func(current *domain.BusinessRun) error {
+		if current.Attempt != run.Attempt || current.LaunchUntil != deadline {
+			return repo.ErrBusinessRevision
 		}
-		release, err := h.repo.BusinessRelease(run.ReleaseID)
-		if err != nil {
-			return err
-		}
-		p, ok := h.repo.Project(run.ProjectID)
-		if ok && (p.BusinessFrozen || p.ArchivedAt != nil) {
-			return nil
-		}
-		if !ok || !ownerEnabled || !h.canStartAs(p, run.OwnerID) {
-			run.LaunchError = "发起人已失去工作空间权限"
-			return nil
-		}
-		// Accepted requests are durable. A disconnected browser does not cancel dispatch.
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		data, err := json.Marshal(run.Input)
-		if err != nil {
-			return err
-		}
-		_, err = h.engine.StartBusinessWorkflow(ctx, release.Workflow, run.EngineID(), string(data), run.OwnerID)
-		if err != nil {
-			run.LaunchError = "启动流程失败，请检查执行环境后重试"
-			log.Printf("Luma Flow release %s dispatch failed: %v", run.ReleaseID, err)
-		} else {
-			run.LaunchError = ""
+		current.LaunchUntil = 0
+		if dispatchErr == nil {
+			current.LaunchError = message
 		}
 		return nil
 	})
+	if err != nil {
+		return saved, err
+	}
+	return saved, dispatchErr
+}
+
+func (h *businessWorkflowHandlers) dispatchBusinessRun(run domain.BusinessRun) (string, error) {
+	release, err := h.repo.BusinessRelease(run.ReleaseID)
+	if err != nil {
+		return "", err
+	}
+	p, ok := h.repo.Project(run.ProjectID)
+	if ok && (p.BusinessFrozen || p.ArchivedAt != nil) {
+		return run.LaunchError, nil
+	}
+	if !ok || !h.repo.BusinessAccountEnabled(run.OwnerID) || !h.canStartAs(p, run.OwnerID) {
+		return "发起人已失去工作空间权限", nil
+	}
+	data, err := json.Marshal(run.Input)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err = h.engine.StartBusinessWorkflow(ctx, release.Workflow, run.EngineID(), string(data), run.OwnerID); err != nil {
+		log.Printf("Luma Flow release %s dispatch failed: %v", run.ReleaseID, err)
+		return "启动流程失败，请检查执行环境后重试", nil
+	}
+	return "", nil
 }
 
 func (h *businessWorkflowHandlers) canStartAs(space domain.Project, id int64) bool {
@@ -244,10 +266,21 @@ func (h *businessWorkflowHandlers) visibleRun(c *gin.Context, id string) (domain
 		workAbort(c, 404, "未找到任务")
 		return run, release, false
 	}
+	if release.Number > 0 {
+		proxies, err := h.repo.BusinessProxies([]string{run.ProjectID}, actor, false)
+		if err != nil {
+			workError(c, err)
+			return run, release, false
+		}
+		run.Proxies = proxies[run.ProjectID]
+	}
 	manager := h.managesRun(space, release, actor, platform)
 	if !manager && !canReadBusinessRun(run, release, actor) && !h.repo.BusinessRunReviewedBy(run.ID, actor) {
-		workAbort(c, 404, "未找到任务")
-		return run, release, false
+		states, err := h.repo.BusinessRunListStates([]domain.BusinessRun{run})
+		if err != nil || !canReviewAsProxy(run, release, actor, states[run.ID]) {
+			workAbort(c, 404, "未找到任务")
+			return run, release, false
+		}
 	}
 	c.Set(workRunManagerKey, manager)
 	return run, release, true
@@ -261,7 +294,7 @@ func canReadBusinessRun(run domain.BusinessRun, release domain.BusinessRelease, 
 		return false
 	}
 	for _, node := range release.ExecutionDefinition().Nodes {
-		if node.Type == "approval" && approvalAssignee(run, node) == actor {
+		if node.Type == "approval" && slices.Contains(node.Reviewers(run), actor) {
 			return true
 		}
 	}
@@ -372,6 +405,7 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 	originator := strings.ToLower(strings.TrimSpace(c.Query("originator")))
 	handler := strings.ToLower(strings.TrimSpace(c.Query("handler")))
 	status, source := c.Query("status"), c.Query("source")
+	query.Status = status
 	people := map[int64]workPerson{}
 	person := func(id int64) workPerson {
 		if p, found := people[id]; found {
@@ -390,9 +424,19 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 			strings.Contains(strings.ToLower(p.Account), keyword) || strconv.FormatInt(id, 10) == keyword
 	}
 	releases := map[string]domain.BusinessRelease{}
+	proxies, err := h.repo.BusinessProxies(projectIDs, actor, false)
+	if err != nil {
+		workError(c, err)
+		return
+	}
 	managed := map[string]bool{}
 	for {
 		runs, err := h.repo.BusinessRunsPage(query)
+		if err != nil {
+			workError(c, err)
+			return
+		}
+		states, err := h.repo.BusinessRunListStates(runs)
 		if err != nil {
 			workError(c, err)
 			return
@@ -418,11 +462,14 @@ func (h *businessWorkflowHandlers) businessRuns(c *gin.Context) {
 				manager = h.managesRun(space, release, actor, platform)
 				managed[release.FlowID] = manager
 			}
-			if !manager && !reviewed[run.ID] && !canReadBusinessRun(run, release, actor) {
+			if release.Number > 0 {
+				run.Proxies = proxies[run.ProjectID]
+			}
+			if !manager && !reviewed[run.ID] && !canReadBusinessRun(run, release, actor) && !canReviewAsProxy(run, release, actor, states[run.ID]) {
 				continue
 			}
 			var pending workRunParticipants
-			item := h.runProjection(run, release, actor, false, &pending)
+			item := h.runProjection(run, release, actor, false, &pending, *states[run.ID])
 			writable := workState(space) == "active" && (platform || workDesign(workSpaceRole(space, actor)))
 			item["canReview"] = writable && item["canReview"] == true
 			if (status != "" && item["status"] != status) ||
@@ -494,11 +541,14 @@ func (h *businessWorkflowHandlers) runResponse(c *gin.Context, run domain.Busine
 		}
 		if release.Number > 0 && !execution.CancelRequested && !domain.TerminalRunStatus(execution.Status) {
 			items := []gin.H{}
+			ds, _ := h.repo.BusinessDecisions(run.ID)
 			for _, node := range release.ExecutionDefinition().Nodes {
 				current := execution.Nodes[node.ID]
 				if node.Type == "approval" && current != nil && current.Status == "waiting_approval" {
-					items = append(items, gin.H{"nodeId": node.ID, "attempt": run.Attempt, "nodeAttempt": current.Attempt,
-						"assigneeId": approvalAssignee(run, node)})
+					for _, assignee := range run.PendingReviewers(node, current.Attempt, ds) {
+						items = append(items, gin.H{"nodeId": node.ID, "attempt": run.Attempt, "nodeAttempt": current.Attempt,
+							"assigneeId": assignee})
+					}
 				}
 			}
 			out["assignments"] = items
@@ -529,6 +579,9 @@ type workNodeView struct {
 	Attempt         int                          `json:"attempt"`
 	Handler         string                       `json:"handler,omitempty"`
 	Assignee        workPerson                   `json:"assignee,omitzero"`
+	ApprovalMode    string                       `json:"approvalMode,omitempty"`
+	PendingIDs      []int64                      `json:"pendingIds,omitempty"`
+	PrincipalID     int64                        `json:"principalId,omitempty"`
 	CanDecide       bool                         `json:"canDecide"`
 	Note            string                       `json:"note,omitempty"`
 	Receipt         string                       `json:"receipt,omitempty"`
@@ -561,12 +614,14 @@ type workRunParticipants struct {
 }
 
 func (h *businessWorkflowHandlers) runDetail(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool) gin.H {
-	return h.runProjection(run, release, actor, detail, nil)
+	execution, _ := h.repo.RunWithNodes(run.EngineID())
+	decisions, _ := h.repo.BusinessDecisions(run.ID)
+	return h.runProjection(run, release, actor, detail, nil, repo.BusinessRunListState{Execution: execution, Decisions: decisions})
 }
 
-func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool, pending *workRunParticipants) gin.H {
-	execution, executionErr := h.repo.RunWithNodes(run.EngineID())
-	exists := executionErr == nil && execution.ID != ""
+func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release domain.BusinessRelease, actor int64, detail bool, pending *workRunParticipants, state repo.BusinessRunListState) gin.H {
+	execution, decisions := state.Execution, state.Decisions
+	exists := execution.ID != ""
 	status := execution.Status
 	if execution.CancelRequested && !domain.TerminalRunStatus(status) {
 		status = "cancelling"
@@ -577,14 +632,13 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 			status = "failed"
 		}
 	}
-	decisions, _ := h.repo.BusinessDecisions(run.ID)
-	reserved := map[string]bool{}
+	reviewItems := []gin.H{}
 	decisionActors := map[string]int64{}
 	for _, decision := range decisions {
 		if decision.Attempt != run.Attempt {
 			continue
 		}
-		reserved[decision.NodeID] = true
+
 		decisionActors[decision.ID] = decision.ActorID
 		if decision.Action == "return" && execution.Status == "cancelled" {
 			status = "needs_input"
@@ -620,17 +674,21 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 			if current.BusinessReceipt != nil {
 				view.Receipt = current.BusinessReceipt.RequestID
 			}
-			if !execution.CancelRequested && !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" && !reserved[node.ID] {
-				assignee := approvalAssignee(run, node)
-				if pending != nil && assignee > 0 {
-					if !slices.Contains(pending.handlers, assignee) {
-						pending.handlers = append(pending.handlers, assignee)
+			if !execution.CancelRequested && !domain.TerminalRunStatus(execution.Status) && node.Type == "approval" && current.Status == "waiting_approval" {
+				view.PendingIDs = run.PendingReviewers(node, current.Attempt, decisions)
+				if pending != nil && len(view.PendingIDs) > 0 {
+					for _, id := range view.PendingIDs {
+						if !slices.Contains(pending.handlers, id) {
+							pending.handlers = append(pending.handlers, id)
+						}
 					}
 					if !current.StartedAt.IsZero() && (pending.since.IsZero() || current.StartedAt.Before(pending.since)) {
 						pending.since = current.StartedAt
 					}
 				}
-				if assignee == actor && (run.OwnerID != actor || release.Number == 0) {
+				if seat := run.ReviewSeat(node, current.Attempt, decisions, actor); seat > 0 && (run.OwnerID != actor || release.Number == 0) {
+					view.PrincipalID = seat
+					reviewItems = append(reviewItems, gin.H{"runId": run.ID, "nodeId": node.ID, "name": node.Name, "attempt": run.Attempt, "nodeAttempt": current.Attempt, "principalId": seat, "proxy": seat != actor})
 					view.CanDecide, canReview = true, true
 					if !current.StartedAt.IsZero() && (pendingSince.IsZero() || current.StartedAt.Before(pendingSince)) {
 						pendingSince = current.StartedAt
@@ -653,6 +711,7 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 		}
 		if detail {
 			if node.Type == "approval" {
+				view.ApprovalMode = node.ApprovalMode
 				assignee := approvalAssignee(run, node)
 				if id := decisionActors[fmt.Sprintf("%s:%d:%s:%d", run.ID, run.Attempt, node.ID, view.Attempt)]; id > 0 {
 					assignee = id
@@ -668,6 +727,26 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 						view.Handler = fmt.Sprintf("用户 %d", assignee)
 					}
 				}
+				if len(node.Assignees) > 0 {
+					names := []string{}
+					ids := view.PendingIDs
+					if len(ids) == 0 {
+						ids = node.Reviewers(run)
+					}
+					for _, id := range ids {
+						p := personFor(id)
+						name := p.Name
+						if name == "" {
+							name = p.Account
+						}
+						if name == "" {
+							name = fmt.Sprint(id)
+						}
+						names = append(names, name)
+					}
+					view.Handler = strings.Join(names, "、")
+					view.Assignee = workPerson{Name: view.Handler}
+				}
 			} else {
 				view.Handler = businessAutomaticHandler(node, steps[node.ID], release.Workflow)
 			}
@@ -678,7 +757,7 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 		"id": run.ID, "flowId": release.FlowID, "appId": run.AppID, "name": release.Definition.Name, "releaseId": release.ID,
 		"version": release.Number, "ownerId": run.OwnerID, "status": status, "attempt": run.Attempt,
 		"createdAt": run.CreatedAt, "updatedAt": execution.UpdatedAt, "isOwner": actor == run.OwnerID,
-		"canReview": canReview, "launchError": run.LaunchError, "source": workRunSource(run, release),
+		"reviewItems": reviewItems, "canReview": canReview, "launchError": run.LaunchError, "source": workRunSource(run, release),
 	}
 	if !pendingSince.IsZero() {
 		out["pendingSince"] = pendingSince
@@ -709,11 +788,17 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 	out["originator"] = personFor(run.OwnerID)
 	type decisionRow struct {
 		domain.BusinessDecision
-		Actor workPerson `json:"actor"`
+		Principal workPerson `json:"principal,omitzero"`
+		Actor     workPerson `json:"actor"`
+		Automatic bool       `json:"automatic,omitempty"`
 	}
 	details := make([]decisionRow, 0, len(decisions))
 	for _, decision := range decisions {
-		details = append(details, decisionRow{decision, personFor(decision.ActorID)})
+		var principal workPerson
+		if decision.PrincipalID > 0 && decision.PrincipalID != decision.ActorID {
+			principal = personFor(decision.PrincipalID)
+		}
+		details = append(details, decisionRow{decision, principal, personFor(decision.ActorID), release.Number > 0 && decision.ActorID == run.OwnerID && decision.Action == "approve"})
 	}
 	out["decisions"] = details
 	input := map[string]any{}
@@ -756,90 +841,21 @@ func (h *businessWorkflowHandlers) runProjection(run domain.BusinessRun, release
 	return out
 }
 
-func (h *businessWorkflowHandlers) decide(c *gin.Context) {
-	run, release, ok := h.visibleRun(c, c.Param("id"))
-	if !ok {
-		return
-	}
-	var req struct {
-		NodeID, Action, Note string
-		Attempt, NodeAttempt int
-	}
-	if !workBind(c, &req) {
-		return
-	}
-	actor := workActor(c).ID
-	p, _ := h.repo.Project(run.ProjectID)
-	if actor == run.OwnerID && release.Number > 0 {
-		workAbort(c, 403, "发起人不能审批自己提交的任务")
-		return
-	}
-	if !h.canStartAs(p, actor) {
-		workAbort(c, 403, "你没有权限审批该任务")
-		return
-	}
-	req.Note = strings.TrimSpace(req.Note)
-	if (req.Action != "approve" && req.Action != "return") || (req.Action == "return" && req.Note == "") || len([]rune(req.Note)) > 1000 {
-		workAbort(c, 400, "请选择批准或退回，退回时请填写原因")
-		return
-	}
-	i := slices.IndexFunc(release.ExecutionDefinition().Nodes, func(node domain.BusinessNode) bool {
-		return node.ID == req.NodeID && node.Type == "approval" && approvalAssignee(run, node) == actor
-	})
-	if i < 0 {
-		workAbort(c, 403, "当前审批未分配给你")
-		return
-	}
-	if req.Attempt != run.Attempt {
-		workAbort(c, 409, "任务运行次数已变化，请刷新后确认当前待办")
-		return
-	}
-	decisionID := fmt.Sprintf("%s:%d:%s:%d", run.ID, run.Attempt, req.NodeID, req.NodeAttempt)
-	var decision domain.BusinessDecision
-	run, err := h.repo.WithBusinessRunTransaction(run.ID, func(scoped *repo.BusinessWorkflowRepo, saved *domain.BusinessRun) error {
-		if saved.Attempt != req.Attempt || approvalAssignee(*saved, release.ExecutionDefinition().Nodes[i]) != actor {
-			return repo.ErrBusinessRevision
-		}
-		var err error
-		decision, err = scoped.BusinessDecision(decisionID)
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		current, ok := scoped.BusinessRunProgress(saved.EngineID())
-		node := current.Nodes[req.NodeID]
-		if !ok || domain.TerminalRunStatus(current.Status) || current.CancelRequested || node == nil || node.Status != "waiting_approval" || node.Attempt != req.NodeAttempt {
-			return repo.ErrBusinessRevision
-		}
-		decision, err = scoped.ReserveBusinessDecision(domain.BusinessDecision{ID: decisionID, RunID: saved.ID, Attempt: saved.Attempt, NodeID: req.NodeID, ActorID: actor, Action: req.Action, Note: req.Note}, businessRunAudit(c, *saved, "task.approval."+req.Action))
-		return err
-	})
-	if err != nil {
-		workError(c, err)
-		return
-	}
-	if decision.ActorID != actor || decision.Action != req.Action || decision.Note != req.Note {
-		workAbort(c, 409, "该待办已有处理决定")
-		return
-	}
-	h.applyBusinessDecision(decision)
-	c.JSON(200, h.runResponse(c, run, release))
-}
-
 func (h *businessWorkflowHandlers) applyBusinessDecision(decision domain.BusinessDecision) {
 	if decision.Applied {
 		return
 	}
 	engineID := domain.BusinessEngineID(decision.RunID, decision.Attempt)
-	current, ok := h.repo.RunState(engineID)
+	current, err := h.repo.RunWithNodes(engineID)
 	node := current.Nodes[decision.NodeID]
-	if !ok || node == nil {
+	if err != nil || node == nil || decision.ID != fmt.Sprintf("%s:%d:%s:%d", decision.RunID, decision.Attempt, decision.NodeID, node.Attempt) {
 		return
 	}
 	if decision.Action == "return" {
 		if current.Status != "cancelled" && !current.CancelRequested && !domain.TerminalRunStatus(current.Status) {
 			_ = h.engine.Cancel(engineID)
 		}
-		if latest, ok := h.repo.RunState(engineID); ok && latest.Status == "cancelled" {
+		if latest, err := h.repo.RunWithNodes(engineID); err == nil && latest.Status == "cancelled" {
 			_ = h.repo.ApplyBusinessDecision(decision.ID)
 		}
 		return
@@ -847,10 +863,14 @@ func (h *businessWorkflowHandlers) applyBusinessDecision(decision domain.Busines
 	if node.Status == "waiting_approval" && !domain.TerminalRunStatus(current.Status) && !current.CancelRequested {
 		context := fmt.Sprintf("Luma Flow 复核人 #%d\n%s", decision.ActorID, decision.Note)
 		expect := engine.NodeExpectation{NodeID: node.NodeID, Status: node.Status, Attempt: node.Attempt}
-		_ = h.engine.Approve(engineID, node.NodeID, context, expect)
+		if current.WorkflowSnapshot.Business && current.WorkflowSnapshot.Version > 0 && decision.ActorID == current.ExecutionContext.ResponsibleUserID {
+			_ = h.engine.ApproveBusinessOwner(engineID, node.NodeID, decision.Note, expect)
+		} else {
+			_ = h.engine.Approve(engineID, node.NodeID, context, expect)
+		}
 	}
-	if latest, ok := h.repo.RunState(engineID); ok {
-		if n := latest.Nodes[decision.NodeID]; n != nil && n.Status == "succeeded" {
+	if latest, err := h.repo.RunWithNodes(engineID); err == nil {
+		if n := latest.Nodes[decision.NodeID]; n != nil && n.Attempt == node.Attempt && n.Status == "succeeded" {
 			_ = h.repo.ApplyBusinessDecision(decision.ID)
 		}
 	}
@@ -913,12 +933,18 @@ func (h *businessWorkflowHandlers) resubmit(c *gin.Context) {
 		workAbort(c, 400, err.Error())
 		return
 	}
-	run, err = h.repo.WithBusinessRun(run.ID, func(saved *domain.BusinessRun) error {
-		if saved.Attempt != req.Attempt || h.runDetail(*saved, release, saved.OwnerID, false)["status"] != "needs_input" {
+	run, err = h.repo.WithBusinessRunTransaction(run.ID, func(tx *repo.BusinessWorkflowRepo, saved *domain.BusinessRun) error {
+		progress, ok := tx.BusinessRunProgress(saved.EngineID())
+		decisions, err := tx.BusinessDecisions(saved.ID)
+		if err != nil {
+			return err
+		}
+		if saved.Attempt != req.Attempt || !ok || progress.Status != "cancelled" || !slices.ContainsFunc(decisions, func(d domain.BusinessDecision) bool { return d.Attempt == saved.Attempt && d.Action == "return" }) {
 			return repo.ErrBusinessRevision
 		}
 		saved.PriorRuns = append(saved.PriorRuns, saved.EngineID())
 		saved.Attempt++
+		saved.LaunchUntil = 0
 		saved.Input, saved.Documents = business.SeparateDocuments(input)
 		saved.LaunchError = ""
 		return nil
@@ -987,28 +1013,24 @@ func (h *businessWorkflowHandlers) cancelBusinessRun(c *gin.Context) {
 		workAbort(c, 403, "只有经办人可以取消任务")
 		return
 	}
-	run, err := h.repo.WithBusinessRun(run.ID, func(saved *domain.BusinessRun) error {
-		current, found := h.repo.RunState(saved.EngineID())
-		if !found || domain.TerminalRunStatus(current.Status) {
+	var current domain.Run
+	var queued bool
+	run, err := h.repo.WithBusinessRunTransaction(run.ID, func(tx *repo.BusinessWorkflowRepo, saved *domain.BusinessRun) error {
+		if saved.Attempt != run.Attempt {
 			return repo.ErrBusinessRevision
 		}
-		decisions, err := h.repo.BusinessDecisions(saved.ID)
-		if err != nil {
-			return err
-		}
-		for _, decision := range decisions {
-			if decision.Attempt == saved.Attempt && !decision.Applied {
-				return repo.ErrBusinessRevision
-			}
-		}
-		if current.CancelRequested {
-			return nil
-		}
-		return h.engine.Cancel(saved.EngineID())
+		var err error
+		current, queued, err = tx.RequestBusinessCancellation(*saved)
+		return err
 	}, businessRunAudit(c, run, "task.cancel"))
 	if err != nil {
 		workAbort(c, 409, "任务已更新或存在待同步的审批，请刷新")
 		return
+	}
+	if current.ID != "" {
+		if err := h.engine.SettleCancellation(current, queued); err != nil {
+			log.Printf("Luma Flow cancellation pending for %s: %T", current.ID, err)
+		}
 	}
 	c.JSON(202, h.runResponse(c, run, release))
 }
@@ -1047,13 +1069,14 @@ func (h *businessWorkflowHandlers) recoverBusinessWork(ctx context.Context, gate
 	}
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
+	var cursor *domain.BusinessDecision
 	for {
 		h.dispatchBusinessSchedules(time.Now().UTC())
-		decisions, _ := h.repo.PendingBusinessDecisions()
-		for _, decision := range decisions {
-			h.applyBusinessDecision(decision)
+		cursor = h.recoverApprovalBatch(ctx, cursor)
+		runs, err := h.repo.PendingBusinessRuns()
+		if err != nil {
+			log.Printf("Luma Flow pending run scan failed: %T", err)
 		}
-		runs, _ := h.repo.PendingBusinessRuns()
 		for _, run := range runs {
 			_, _ = h.launchBusinessRun(run.ID, false)
 		}
@@ -1063,4 +1086,24 @@ func (h *businessWorkflowHandlers) recoverBusinessWork(ctx context.Context, gate
 		case <-ticker.C:
 		}
 	}
+}
+
+// Rotate through the durable backlog even when the oldest decisions cannot
+// be applied. Restarting the scan also picks up decisions inserted behind it.
+func (h *businessWorkflowHandlers) recoverApprovalBatch(ctx context.Context, cursor *domain.BusinessDecision) *domain.BusinessDecision {
+	decisions, err := h.repo.PendingBusinessDecisionsAfter(cursor)
+	if err != nil {
+		log.Printf("Luma Flow decision scan failed: %T", err)
+		return cursor
+	}
+	for _, decision := range decisions {
+		if ctx.Err() != nil {
+			return cursor
+		}
+		h.applyBusinessDecision(decision)
+	}
+	if len(decisions) < 32 {
+		return nil
+	}
+	return &decisions[len(decisions)-1]
 }

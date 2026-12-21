@@ -1360,7 +1360,7 @@ eval(code.slice(code.indexOf('function obsTrendGrain(){'), code.indexOf('functio
 function formatTokens(n){return String(n)}
 function escapeHTML(s){return String(s)}
 function lfT(zh){return zh}
-assert.equal(obsWeekLabel('2026-W37'), '9/7–9/13');
+assert.equal(obsWeekLabel('2026-W37'), '2026/09/07–2026/09/13');
 assert.equal(obsTrendLabel({date:'2026-09-16'}), '09/16');
 assert.equal(obsTrendValue({tokens:10,runs:2,issues:3,costUsd:1.5},'issues'), 3);
 const delta=obsPeriodDelta([{date:'2026-W36',tokens:200},{date:'2026-W37',tokens:100}],'tokens');
@@ -1377,7 +1377,7 @@ assert.equal(obsTrendWindow(Array.from({length:40},()=>({date:'x'}))).length, 30
 assert.equal(obsStepPeriodKey('2026-09-20','day',1), '2026-09-21');
 assert.equal(obsPeriodRange('2026-09-20','day').to.toISOString().slice(0,10), '2026-09-21');
 assert.equal(obsDateToWeekKey(new Date(Date.UTC(2026,8,16))), '2026-W38');
-assert.equal(obsPeriodRange('2026-W37','week').label, '9/7–9/13');
+assert.equal(obsPeriodRange('2026-W37','week').label, '2026/09/07–2026/09/13');
 state.analytics={runTraces:[
   {status:'succeeded',tokens:100,humanInterventions:0,issueId:'a',createdAt:'2026-09-20T08:00:00Z',durationMs:1000,toolCallsSucceeded:2,toolCallsFailed:0},
   {status:'failed',tokens:50,humanInterventions:1,issueId:'b',createdAt:'2026-09-21T08:00:00Z',durationMs:2000,toolCallsSucceeded:0,toolCallsFailed:1}

@@ -16,7 +16,7 @@ From the Luma Flow repository root:
 python3 -m pip install ./sdk/python
 ```
 
-The 0.3.0 build installs the `lumaflow` CLI. Run `lumaflow --help` to see the
+Version 0.4.0 adds `batch_decide` and `remind` and installs the `lumaflow` CLI. Run `lumaflow --help` to see the
 commands. Use a scoped Agent token for the CLI. [CLI and Agent guide](https://github.com/Songhonglei/LumaFlow/blob/main/docs/lumaflow-python.md#cli-与-agent)
 
 ## Submit and read a task

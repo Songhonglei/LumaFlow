@@ -175,8 +175,8 @@ test('SkillHub market helpers, list, drawer, and install/update modal workflows'
   assert.equal(helpers.traceEmpty, null);
   assert.equal(helpers.traceVal, 4.1);
   assert.equal(helpers.dateZero, '');
-  assert.match(helpers.dateSec, /^2024-/);
-  assert.match(helpers.dateMs, /^2024-/);
+  assert.match(helpers.dateSec, /^2024\/\d{2}\/\d{2}$/);
+  assert.match(helpers.dateMs, /^2024\/\d{2}\/\d{2}$/);
   assert.equal(helpers.badUrl, '');
   assert.equal(helpers.goodUrl, 'https://example.com/a');
   assert.match(helpers.idEmpty, /请填写/);

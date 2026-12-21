@@ -99,6 +99,25 @@ class LumaFlowClient:
             documents=documents,
         ))
 
+    def batch_decide(
+        self, space_id: str, items: list[JSONObject], *, action: str, note: str = "",
+    ) -> list[JSONObject]:
+        """Process up to 50 published gates. Inspect each result independently."""
+        if not 1 <= len(items) <= 50 or action not in {"approve", "return"} or (action == "return" and not note.strip()):
+            raise ValueError("Select 1–50 approvals and provide a reason for returns.")
+        result = _object(request_json(
+            self._base + f"/spaces/{_segment(space_id)}/decisions", self._authorization,
+            self._timeout, 200, body={"items": items, "action": action, "note": note},
+        ))
+        return _objects(result.get("items"))
+
+    def remind(self, run_id: str, *, node_id: str, attempt: int, node_attempt: int) -> JSONObject:
+        """Send an in-app reminder for one waiting gate."""
+        return _object(request_json(
+            self._base + f"/runs/{_segment(run_id)}/remind", self._authorization,
+            self._timeout, 200, body={"nodeId": node_id, "attempt": attempt, "nodeAttempt": node_attempt},
+        ))
+
     def decide(
         self, run_id: str, *, node_id: str, attempt: int, node_attempt: int, action: str, note: str,
     ) -> JSONObject:
@@ -111,11 +130,14 @@ class LumaFlowClient:
         ))
 
 def trigger_webhook(
-    url: str, token: str, inputs: Mapping[str, Any], *, idempotency_key: str, timeout: float = 30.0
+    url: str, token: str, inputs: Mapping[str, Any], *, idempotency_key: str, timeout: float = 30.0, documents: bool | None = None
 ) -> str:
     """Deliver an event using a scoped Webhook key and return the accepted run ID."""
+    if documents is None:
+        documents = any(isinstance(value, Mapping) and isinstance(value.get("base64"), str)
+                        for value in inputs.values())
     payload = request_json(
         http_url(url), bearer(token), timeout_seconds(timeout), 202,
-        body={"input": dict(inputs)}, idempotency_key=idempotency_key, require_idempotency=True,
+        body={"input": dict(inputs)}, idempotency_key=idempotency_key, require_idempotency=True, documents=documents,
     )
     return _run_id(_object(payload))

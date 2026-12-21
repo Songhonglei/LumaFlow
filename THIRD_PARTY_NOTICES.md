@@ -44,7 +44,7 @@ SOFTWARE.
 
 ## Platform editor distributions
 
-- `web/monaco/`: Monaco Editor, MIT, Microsoft. The original `LICENSE` and `ThirdPartyNotices.txt` are included.
+- `web/monaco/`: Historical standalone Monaco Editor, MIT, Microsoft. The redundant standalone runtime was removed. The original `LICENSE` and `ThirdPartyNotices.txt` are included.
 - `web/vscode-web/`: Code-OSS web distribution from `vscode-web@1.91.1`, based on Microsoft Visual Studio Code. The Code-OSS MIT license and upstream third-party notices are included in that directory. This is not the proprietary Microsoft-branded Visual Studio Code distribution.
 - `web/vendor/echarts/`: Apache ECharts 6.1.0. The directory retains the Apache-2.0 license, NOTICE, D3 license, checksum and source references.
 - `web/app/` and `chatbot/src/`: Harness UI, Grasp and Lobe Icons source and license information is linked from [design.md](design.md#设计参考) and the [provider logos README](chatbot/src/assets/provider-logos/README.md).

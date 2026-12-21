@@ -243,7 +243,7 @@ func (c Catalog) Compile(flow domain.BusinessFlow) (domain.WorkflowDefinition, e
 				return wf, fmt.Errorf("节点「%s」需要选择已发布的子流程版本", node.Name)
 			}
 		case "approval":
-			if node.Assignee <= 0 || !c.CanApprove(node.Assignee) {
+			if !c.validReviewers(node) {
 				return wf, fmt.Errorf("节点 %q 需要指定工作空间中的审批人", node.Name)
 			}
 			spec.Type, spec.TaskPrompt = "approval", node.Prompt
@@ -404,4 +404,32 @@ func ValidateInput(flow domain.BusinessFlow, input map[string]any) (map[string]a
 		return nil, fmt.Errorf("表单超过 180 KiB，请缩小附件")
 	}
 	return accepted, nil
+}
+
+func (c Catalog) validReviewers(n domain.BusinessNode) bool {
+	switch n.ApprovalMode {
+	case "", "single":
+		if len(n.Assignees) != 0 {
+			return false
+		}
+		switch n.ApprovalSource {
+		case "":
+			return n.Assignee > 0 && c.CanApprove(n.Assignee)
+		case "space_owner", "flow_owner", "initiator":
+			return n.Assignee == 0
+		}
+	case "all", "any":
+		if n.Assignee != 0 || n.ApprovalSource != "" || len(n.Assignees) < 2 || len(n.Assignees) > 20 {
+			return false
+		}
+		seen := map[int64]bool{}
+		for _, id := range n.Assignees {
+			if id <= 0 || seen[id] || !c.CanApprove(id) {
+				return false
+			}
+			seen[id] = true
+		}
+		return true
+	}
+	return false
 }

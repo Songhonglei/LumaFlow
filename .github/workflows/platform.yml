@@ -8,7 +8,7 @@ permissions:
 jobs:
   core:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       REAL_BROWSER_TESTS: '^(TestMainBotBrowserStartsAndDrivesRunBrowser|TestBrowserStreamPushesFramesAndRunsCommands|TestRunnerStartsPanelBrowserInRunSandbox|TestBrowserAgentOperationsDriveRealChromium|TestBrowserScrollEndsOnASharpFrame)$'
     steps:
@@ -28,6 +28,8 @@ jobs:
       # which is bwrap on Linux.
       - name: Install bubblewrap for the native sandbox
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - name: Check Luma Flow assets and business workflows without the workspace IDE
+        run: go test -tags=lumaflow -count=1 -run '^(TestLumaFlowAssetBoundary|TestStudio|TestStaticRoutes|TestBusiness|TestWorkQuery)' ./web ./internal/httpapi ./internal/repo
       - name: Warm up Chromium so the first real-browser test does not pay the cold start
         run: |
           for name in chromium chromium-browser google-chrome-stable google-chrome; do

@@ -641,6 +641,16 @@ exec sleep 30
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	e, id := checkpointFixture(t)
+	// This fixture supplies a host Chromium stub. The generic Docker
+	// profile instead uses a separate browser container and ignores the stub.
+	fixture, ok := e.repo.RunState(id)
+	if !ok {
+		t.Fatal("missing checkpoint run")
+	}
+	fixture.WorkflowSnapshot.SandboxProfileID = repo.TestNativeSandboxID
+	if err := e.repo.PutRun(fixture); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_, _ = runtime.HandleBrowser(context.Background(), id, domain.BrowserRequest{Operation: "stop"})
 		_ = e.releaseRunEnvironment(id, true)

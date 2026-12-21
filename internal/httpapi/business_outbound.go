@@ -684,15 +684,17 @@ func (h *businessOutboundHandlers) currentNotificationApprover(item domain.Busin
 	if !found || execution.CancelRequested || domain.TerminalRunStatus(execution.Status) || node == nil || node.Status != "waiting_approval" {
 		return 0
 	}
-	decisionID := fmt.Sprintf("%s:%d:%s:%d", run.ID, run.Attempt, item.NodeID, node.Attempt)
-	if _, err := h.repo.BusinessDecision(decisionID); !errors.Is(err, gorm.ErrRecordNotFound) {
+	ds, err := h.repo.BusinessDecisions(run.ID)
+	if err != nil {
 		return 0
 	}
 	for _, entry := range release.ExecutionDefinition().Nodes {
-		if entry.ID == item.NodeID && entry.Type == "approval" {
-			assigned := approvalAssignee(run, entry)
-			if assigned != run.OwnerID {
-				return assigned
+		if entry.ID != item.NodeID || entry.Type != "approval" {
+			continue
+		}
+		for _, id := range run.PendingReviewers(entry, node.Attempt, ds) {
+			if id != run.OwnerID && (item.RecipientID == 0 || item.RecipientID == id) {
+				return id
 			}
 		}
 	}

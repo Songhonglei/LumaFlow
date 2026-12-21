@@ -15,6 +15,7 @@ ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
 # Empty lets build-binaries.sh size parallelism from the builder's CPUs and memory.
+ARG LUMAFLOW_BUILD=0
 ARG LOOPFORGE_BUILD_JOBS=
 ENV LOOPFORGE_BUILD_JOBS=${LOOPFORGE_BUILD_JOBS}
 COPY go.mod go.sum ./

@@ -38,7 +38,7 @@ export function rowsFor(nodes) {
 }
 
 function flowCanvas(draft, selected) {
-  if (!draft.nodes.length) return empty("还没有节点", "从左侧选择第一个节点。");
+  if (!draft.nodes.length) return empty("还没有节点", "从上方选择第一个节点。");
   return `<svg class="canvas-links" aria-hidden="true"></svg><div class="node-rows">${rowsFor(draft.nodes).map(row => `
 
     <div class="node-row">${row.map(node => `<button class="node" type="button" data-action="select-node" data-id="${e(node.id)}" title="${e((node.after || []).map(id => draft.nodes.find(step => step.id === id)?.name).filter(Boolean).join("、") || "起始节点")}" aria-pressed="${node.id === selected}">
@@ -163,7 +163,19 @@ function inspector(draft, node, catalog) {
       <p id="subflow-search-status" class="field-help" role="status"></p></div>
     </form></search>`;
   } else if (node.type === "approval") {
-    config = field("node-assignee", "审批人", { options:opt("", "选择空间成员", node.assignee) + catalog.members.map(user => opt(user.id, user.name, node.assignee)).join("") });
+    const method = node.approvalSource || node.approvalMode || "single";
+    const modes = {single:"指定成员", all:"会签 · 全员通过", any:"或签 · 一人通过", space_owner:"动态 · 空间负责人", flow_owner:"动态 · 主流程负责人", initiator:"动态 · 发起人"};
+    config = field("approval-method","审批方式",{options:Object.entries(modes).map(([key,name])=>opt(key,name,method)).join("")});
+    if (method === "single") {
+      config += field("node-assignee","审批人",{options:opt("","选择空间成员",node.assignee) + catalog.members.map(user=>opt(user.id,user.name,node.assignee)).join("")});
+    } else if (["all","any"].includes(method)) {
+      config += `<fieldset class="approval-options" id="node-assignees" tabindex="-1"><legend>审批人（2–20 人）</legend>
+        ${catalog.members.map(user=>`<label class="check"><input type="checkbox" data-reviewer value="${e(user.id)}" ${node.assignees?.includes(user.id)?"checked":""}>${e(user.name)}</label>`).join("")}</fieldset>
+        <p class="field-help">任一人退回即结束本轮。${method==="all"?"本人自动审核后，其他人仍需审核。":"首个决定生效。"}</p>`;
+    } else {
+      config += '<p class="field-help">发起任务时确定审批人，后续人员变化不影响已有任务。</p>';
+    }
+    config += '<p class="field-help">正式运行时，审批人与发起人相同会自动通过。需要独立复核时，请指定其他人。</p>';
   } else if (node.type !== "condition") {
     config = field("node-config", node.type === "mcp" ? "MCP 工具" : "连接", { options:resourceOptions(catalog.connections.filter(item => item.kind === node.type), node.config, "选择已授权连接") });
     config += `<div class="row end">${button(node.type === "mcp" ? "查看 MCP 工具" : "查看连接", "node-resources", { id:node.type, kind:"text", glyph:"right" })}</div>`;
@@ -217,7 +229,10 @@ export function flowProblems(draft, catalog) {
     const add = (problem,target) => issues.push({label:`${node.name || node.id} · ${problem}`,node:node.id,target});
     if (!node.name?.trim()) add("填写节点名称","node-name");
     if (hasCycle(node)) add("检查前置节点，流程中有循环依赖","dependencies");
-    if (node.type === "approval" && !catalog.members.some(user => String(user.id) === String(node.assignee))) {
+    if (node.type === "approval" && ["all","any"].includes(node.approvalMode)) {
+      const ids = node.assignees || [];
+      if (ids.length<2 || ids.length>20 || ids.some(id=>!catalog.members.some(user=>user.id===id))) add("选择 2–20 位可审批成员","node-assignees");
+    } else if (node.type === "approval" && !node.approvalSource && !catalog.members.some(user => String(user.id) === String(node.assignee))) {
       add("选择可用的审批人","node-assignee");
     }
     if (node.type === "condition" && !node.field) add("选择比较字段","node-field");
@@ -249,7 +264,7 @@ export function editorBody(draft, selected, tab, catalog) {
         ${item.type === "enum" ? '<div class="enum-options">' + field(`field-options-${i}`, "选项，每行一个", { type:"textarea", value:(item.options || []).join("\n"), extra:`data-field-index="${i}" data-key="options"` }) + '</div>' : ""}
       </fieldset>`).join("") : empty("还没有表单字段", "添加经办人发起流程时需要填写的内容。")}</div>`;
   }
-  return `<div class="designer"><section class="panel toolbox"><h2>添加节点</h2>
+  return `<div class="designer"><section class="panel toolbox" aria-labelledby="add-node-title"><h2 id="add-node-title">添加节点</h2>
     ${Object.entries(nodeTypes).map(([type,[label,glyph]]) => button(label, "add-node", { id:type, glyph, kind:"ghost", extra:'draggable="true"' })).join("")}
     </section>
     <section class="canvas" id="flow-canvas" aria-label="流程画布"><div class="row"><h2>流程画布</h2>${draft.nodes.length ? button("定位当前节点","locate-node",{kind:"text"}) : ""}</div>${flowCanvas(draft, selected)}</section>
@@ -260,6 +275,9 @@ export function connectCanvas(canvas, draft, horizontal = false) {
   const svg = canvas?.querySelector(".canvas-links");
   if (!svg) return;
   const ns = "http://www.w3.org/2000/svg";
+  // A previous SVG size must not keep a smaller canvas scrollable.
+  svg.setAttribute("width","0");
+  svg.setAttribute("height","0");
   const stage = canvas.getBoundingClientRect();
   svg.setAttribute("viewBox", `0 0 ${canvas.scrollWidth} ${canvas.scrollHeight}`);
   svg.setAttribute("width", canvas.scrollWidth);

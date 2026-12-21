@@ -1056,5 +1056,35 @@ class ComposeDownloadTests(unittest.TestCase):
                 compose_download.download(Path(root) / 'docker-compose', 'unknown', lambda *a, **kw: self.fail('unexpected download'))
 
 
+class LumaFlowReleaseTests(unittest.TestCase):
+    def test_documented_install_versions(self):
+        # The SDK has its own release cadence. Compare the installation
+        # commands with its guide separately from the platform links.
+        guide = (ROOT / 'docs/lumaflow-python.md').read_text()
+        pin = re.search(r'lumaflow-sdk==([^\s]+)', guide).group(0)
+        roadmap = (ROOT / 'docs/lumaflow-progress.md').read_text()
+        tag = re.search(r'/releases/tag/(v[^)]+)', roadmap).group(1)
+        self.assertTrue((ROOT / 'docs/releases' / (tag + '.md')).is_file())
+        for name in ('README.md', 'README.zh-CN.md'):
+            with self.subTest(name=name):
+                readme = (ROOT / name).read_text()
+                self.assertIn(pin, readme)
+                self.assertIn('/releases/download/' + tag, readme)
+                self.assertIn('/releases/tag/' + tag + ')', readme)
+
+    def test_compose_migration_mounts_and_order(self):
+        compose = (ROOT / 'compose.lumaflow.yaml').read_text()
+        scripts = re.findall(r'< /(migrations/[0-9]+_[a-z0-9_]+[.]sql)', compose)
+        self.assertTrue(scripts)
+        self.assertEqual(scripts, sorted(set(scripts)))
+        self.assertIn('migrations/054_lumaflow_dispatch.sql', scripts)
+        self.assertIn('migrations/055_lumaflow_approvals.sql', scripts)
+        base = (ROOT / 'compose.yaml').read_text()
+        for script in scripts:
+            with self.subTest(script=script):
+                self.assertTrue((ROOT / script).is_file())
+                self.assertIn('target: /' + script, base + compose)
+
+
 if __name__ == '__main__':
     unittest.main()

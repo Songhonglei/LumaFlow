@@ -1,4 +1,4 @@
-# Luma Flow v0.3.0 运行与接入
+# Luma Flow v0.4.0 运行与接入
 
 ## 通知管理
 
@@ -60,4 +60,4 @@
 
 ## 升级和验收
 
-手工管理 MySQL 时，备份运行目录和数据库，登录目标数据库执行 [运行能力迁移](../migrations/052_lumaflow_operations.sql)。继续执行 [通知投递查询迁移](../migrations/053_lumaflow_delivery_query.sql)。Compose 会依次执行这两个迁移。配置凭据后，选择授权测试群和测试账号分别验证三个群渠道及三个应用私聊渠道。重启后读回告警、通知投递、原待办和审批决定。先在独立环境验证备份恢复，再切换正式入口。
+手工管理 MySQL 时，备份运行目录和数据库，登录目标数据库执行 [运行能力迁移](../migrations/052_lumaflow_operations.sql)。继续执行 [通知投递查询迁移](../migrations/053_lumaflow_delivery_query.sql)。v0.4.0还需执行 [054 启动占用期限](../migrations/054_lumaflow_dispatch.sql) 和 [055 审批代理与会签](../migrations/055_lumaflow_approvals.sql)。Compose 会按顺序执行。配置凭据后，选择授权测试群和测试账号分别验证三个群渠道及三个应用私聊渠道。重启后读回告警、通知投递、原待办和审批决定。先在独立环境验证备份恢复，再切换正式入口。
