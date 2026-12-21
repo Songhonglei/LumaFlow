@@ -4,6 +4,8 @@ Luma Flow 平台代码位于仓库根目录，上游本地工作流版本位于 
 
 平台改动应保留上游 engine、repo 与 handler 的分层；身份、外部提供商和部署差异应通过明确适配实现。修复行为问题时附带回归测试，说明 schema 与 runner 协议兼容性。
 
+通用版需要 Node.js 22+。下方构建脚本会准备聊天前端和 Code-OSS 工作区，校验固定版本的 npm 包。离线时可用 `LOOPFORGE_IDE_ARCHIVE` 指向 `vscode-web-1.91.1.tgz`。只开发业务版时，运行 `LUMAFLOW_BUILD=1 bash scripts/build-chatbot.sh` 跳过编辑器，Go 构建加 `-tags=lumaflow`。
+
 ```bash
 bash scripts/build-chatbot.sh
 go test -p=2 ./... -count=1 -timeout=180s

@@ -23,6 +23,9 @@ playwright-report/
 test-results/
 .DS_Store
 
-# Code-OSS has vendored runtime dependencies embedded by Go.
-!web/vscode-web/**/node_modules/
-!web/vscode-web/**
+# Generated Code-OSS distribution for the development platform.
+web/.ide-*/
+web/vscode-web/*
+!web/vscode-web/LICENSE.txt
+!web/vscode-web/ThirdPartyNotices.txt
+!web/vscode-web/VERSION

@@ -14,6 +14,9 @@ esac
 output="${1:-$PWD/.local/bin}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
+if [[ $mode != helpers && ${LUMAFLOW_BUILD:-0} != 1 && ! -f web/vscode-web/out/vs/workbench/workbench.web.main.js ]]; then
+  node scripts/prepare-workspace-ide.mjs
+fi
 if [[ $mode != helpers && ! -f web/native-chat/index.html ]]; then
   npm --prefix chatbot ci --include=dev --no-audit --no-fund
   npm --prefix chatbot run build

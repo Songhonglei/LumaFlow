@@ -18,8 +18,11 @@ bin
 web/native-chat
 *.log
 
-!web/vscode-web/**/node_modules/
-!web/vscode-web/**
+web/.ide-*
+web/vscode-web/*
+!web/vscode-web/LICENSE.txt
+!web/vscode-web/ThirdPartyNotices.txt
+!web/vscode-web/VERSION
 
 # Local acceptance credentials and generated reports never enter build layers.
 e2e/.auth

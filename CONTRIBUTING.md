@@ -4,7 +4,7 @@ Luma Flow extends the platform at the repository root. The upstream local workfl
 
 For platform changes, preserve upstream engine, repository and handler boundaries. Keep identity, provider and deployment adaptations explicit. Add a regression test for a behavioral fix and document schema or runner-protocol compatibility changes.
 
-The platform binary embeds the chatbot frontend from `web/native-chat`, so build it (Node 22+) before the Go checks; this also runs the chatbot tests.
+Build the embedded chatbot and development workspace with Node 22+ before the Go checks. The script tests the chatbot and verifies the pinned Code-OSS npm archive. For offline IDE setup, point `LOOPFORGE_IDE_ARCHIVE` at `vscode-web-1.91.1.tgz`. For a business-only build, run `LUMAFLOW_BUILD=1 bash scripts/build-chatbot.sh` and pass `-tags=lumaflow` to Go to skip the IDE.
 
 ```bash
 bash scripts/build-chatbot.sh
